@@ -176,7 +176,7 @@ Parallel audits can consume AI-provider quota faster than sequential reviews.
 
 A single review, from your account, that cannot be mistaken for you:
 
-> ![Sift](https://img.shields.io/badge/Sift-sifts%20every%20PR%20until%20nothing%20new%20turns%20up-2f6f3e?style=flat-square&labelColor=1b3d24)
+> <img src="share/ui/sift.png" width="20" align="top" alt="Sift"> ![Sift](https://img.shields.io/badge/Sift-sifts%20every%20PR%20until%20nothing%20new%20turns%20up-3b6fb6?style=flat-square&labelColor=1c2b4a)
 >
 > ### Sift has notes.
 > `claude/sonnet` · inspected `fd4e602` — 12 files, +142 −38 against `main`
@@ -186,7 +186,7 @@ A single review, from your account, that cannot be mistaken for you:
 > …summary…
 >
 > ---
-> <sub>Sift posted automatically, running on @you's machine — this is
+> <sub>posted automatically by **Sift** running on @you's machine — this is
 > **not** a human review from @you. advisory only: it neither approves nor blocks.</sub>
 
 His verdict line tells you how bad it is before you read a word:
@@ -204,7 +204,7 @@ Plus inline comments on the exact lines, and an intent check against the linked 
 
 Sift uses **your repo's existing review guidance**, in this order:
 
-1. `.sift/config.json` → `{"promptPath": "..."}` (`.goblin/` still honoured)
+1. `.sift/config.json` → `{"promptPath": "..."}`
 2. a review skill under `.agents/skills/*pr-review*/SKILL.md`
 3. `.github/PULL_REQUEST_REVIEW.md`, `.github/CODE_REVIEW.md`, `CONTRIBUTING.md`
 4. convention sections your guide points at (e.g. a named section of `AGENTS.md`)
