@@ -1,5 +1,5 @@
 'use strict';
-/* panel.js — The Merge Goblin's control panel.
+/* panel.js — Sift's control panel.
  *
  * Two rules hold this file together, and both are structural rather than
  * conventional:
@@ -17,16 +17,16 @@
  *     javascript: or data: URL never reaches an attribute at all.
  *
  * The transport is the native bridge, not HTTP: no session token, no polling.
- * The app pushes state into window.__goblin._state() whenever ~/.goblin changes.
+ * The app pushes state into window.__sift._state() whenever ~/.sift changes.
  */
 (function () {
 
   /* =====================================================================
-   * 1. bridge — window.goblin.call(cmd, argsObject) -> Promise<reply>
+   * 1. bridge — window.sift.call(cmd, argsObject) -> Promise<reply>
    * ===================================================================== */
 
   const handler =
-    (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.goblin) || null;
+    (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sift) || null;
   const MOCK = !handler;
 
   function normalizeReply(raw) {
@@ -60,15 +60,15 @@
     }
   }
 
-  window.goblin = window.goblin || {};
-  window.goblin.call = call;
+  window.sift = window.sift || {};
+  window.sift.call = call;
 
   /* ---- state pushes from the app ------------------------------------- */
   let booted = false;
   let queuedPush = null;
 
-  window.__goblin = window.__goblin || {};
-  window.__goblin._state = function (obj) {
+  window.__sift = window.__sift || {};
+  window.__sift._state = function (obj) {
     let raw = obj;
     if (typeof raw === 'string') {
       try { raw = JSON.parse(raw); } catch (_e) { return; }
@@ -83,7 +83,7 @@
   /* The menu's "Settings… / Set-up wizard… / Health check…" items call this
    * (WebPanel.request(view:)). The view name is a Swift literal, but treat it as
    * input anyway: an unknown value scrolls nowhere rather than throwing. */
-  window.__goblin._open = function (arg) {
+  window.__sift._open = function (arg) {
     const view = lower(obj(arg).view);
     const target = view === 'health' ? 'h-health'
       : view === 'wizard' ? 'wizard'
@@ -376,7 +376,7 @@
       providerId,
       history,
       home: str(app.home || s.home || status.home || ''),
-      goblin: obj(status.goblin),
+      sift: obj(status.sift),
       // absent means "assume the install is fine": trapping a month-old user in
       // a first-run wizard is far worse than never showing it
       setupComplete: app.setupComplete !== undefined
@@ -464,7 +464,7 @@
     try {
       S = normalizeState(input);
     } catch (e) {
-      pushError('panel could not read the Goblin\'s state', String((e && e.message) || e));
+      pushError('panel could not read Sift\'s state', String((e && e.message) || e));
       return;
     }
     render();
@@ -481,7 +481,7 @@
 
     if (off) {
       return {
-        key: 'off', tone: 'off', label: 'off duty', on: false,
+        key: 'off', tone: 'off', label: 'off', on: false,
         hint: 'switched off — stays off across restarts',
         actions: [{ id: 'turnOn', text: 'Turn on', primary: true }],
       };
@@ -526,12 +526,12 @@
     if (S.agent.running === false) {
       return {
         key: 'unscheduled', tone: 'warn', label: 'not scheduled', on: true,
-        hint: 'on duty, but nothing is waking it up',
+        hint: 'on, but nothing is waking it up',
         actions: [{ id: 'startAgent', text: 'Start the schedule', primary: true }],
       };
     }
     return {
-      key: 'on', tone: 'on', label: 'on duty', on: true,
+      key: 'on', tone: 'on', label: 'on', on: true,
       hint: 'checks every ' + S.intervalMinutes + ' min for review requests',
       actions: [{ id: 'pause', text: 'Pause' }],
     };
@@ -558,7 +558,7 @@
    * the app builds itself, and adding a "copy this arbitrary text" verb would
    * hand the web layer the pasteboard. So it happens in-page.
    *
-   * The panel is served over goblin://, which is NOT a secure context, so
+   * The panel is served over sift://, which is NOT a secure context, so
    * navigator.clipboard is usually absent — hence the execCommand path. Both are
    * best-effort: the command is always rendered as selectable text as well, so a
    * failure here is an inconvenience, never a dead end. Returns a Promise<bool>. */
@@ -660,7 +660,7 @@
         const e = obj(r.error);
         const msg = str(e.message || e.code || 'that did not work');
         if (!o.quiet) toast(msg, true);
-        if (e.code === 'bridge') pushError('lost contact with the Goblin', msg);
+        if (e.code === 'bridge') pushError('lost contact with Sift', msg);
       }
       return r;
     } finally {
@@ -693,17 +693,17 @@
   async function runPowerAction(id, node) {
     if (id === 'turnOn') {
       const ok = await confirmAsk({
-        title: 'Put the Goblin back on duty?',
+        title: 'Turn Sift back on?',
         body: 'It starts reviewing the PRs waiting on you, which spends your own '
           + 'AI subscription quota right away.',
         yes: 'Turn on',
       });
       if (!ok) return;
-      await act(node, 'power', { on: true }, { done: 'on duty' });
+      await act(node, 'power', { on: true }, { done: 'on' });
       return;
     }
     if (id === 'pause') { await act(node, 'pause', {}, { done: 'paused' }); return; }
-    if (id === 'resume') { await act(node, 'resume', {}, { done: 'back on duty' }); return; }
+    if (id === 'resume') { await act(node, 'resume', {}, { done: 'back on' }); return; }
     if (id === 'wake') { await act(node, 'snooze', { kind: 'clear' }, { done: 'awake' }); return; }
     if (id === 'startAgent') { await act(node, 'agent', { action: 'start' }, { done: 'schedule started' }); return; }
     if (id === 'fixAccount') { await act(node, 'fixAccount', {}, { done: 'switched' }); return; }
@@ -714,12 +714,12 @@
       const ok = await confirmAsk({
         title: 'Raise today\'s cap?',
         body: 'Reviews per day goes from ' + (current || 'no cap') + ' to ' + next
-          + ', and the Goblin goes straight back to work. That spends more of your quota.',
+          + ', and Sift goes straight back to work. That spends more of your quota.',
         yes: 'Raise and resume',
       });
       if (!ok) return;
       const r = await act(node, 'setMaxReviewsPerDay', { value: next }, { quiet: true });
-      if (r.ok) await act(node, 'resume', {}, { done: 'cap raised, back on duty' });
+      if (r.ok) await act(node, 'resume', {}, { done: 'cap raised, back on' });
       return;
     }
   }
@@ -770,16 +770,16 @@
     renderDoctor();
     renderHistory();
     renderAccount();
-    const version = str(S.goblin.version || S.appVersion);
+    const version = str(S.sift.version || S.appVersion);
     setText('foot', [
-      str(S.goblin.name || 'The Merge Goblin'),
+      str(S.sift.name || 'Sift'),
       version ? 'v' + version : '',
       S.home,
     ].filter((x) => x).join(' · '));
   }
 
   function renderHeader(d) {
-    setText('appName', S.goblin.name || 'The Merge Goblin');
+    setText('appName', S.sift.name || 'Sift');
     setText('stateTx', d.label);
     const dot = $('dot');
     if (dot) dot.className = 'dot ' + d.tone;
@@ -911,7 +911,7 @@
         notes.push(bannerNode({
           title: 'GitHub account mismatch',
           detail: 'your active account is ' + (str(S.identity.ghActive) || '?')
-            + ', the Goblin reviews as ' + (str(S.identity.login) || '?')
+            + ', Sift reviews as ' + (str(S.identity.login) || '?')
             + '. Reviews still work — this only affects your own terminal.',
           tone: 'warn', icon: '👤',
           actions: [{ text: 'Switch', run: (n) => runPowerAction('fixAccount', n) }],
@@ -921,7 +921,7 @@
       if (!S.repos.length) {
         notes.push(bannerNode({
           title: 'No repositories yet',
-          detail: 'add one below and the Goblin starts watching for review requests',
+          detail: 'add one below and Sift starts watching for review requests',
           tone: 'warn', icon: '📁',
         }));
       }
@@ -945,8 +945,8 @@
       if (dismissedAgentKey && dismissedAgentKey !== notWorking) dismissedAgentKey = '';
       if (notWorking && dismissedAgentKey !== notWorking) {
         notes.push(bannerNode({
-          title: d.key === 'off' ? 'The Goblin has left his post'
-            : d.key === 'unscheduled' ? 'Nothing is waking the Goblin up'
+          title: d.key === 'off' ? 'Sift is off'
+            : d.key === 'unscheduled' ? 'Nothing is waking Sift up'
               : d.key === 'snoozed' ? 'Snoozing' : 'Not reviewing right now',
           detail: d.hint,
           tone: d.key === 'snoozed' ? 'info' : 'warn',
@@ -989,7 +989,7 @@
   }
 
   function nextRunText(d) {
-    if (d.key === 'off') return 'nothing is scheduled while the Goblin is off';
+    if (d.key === 'off') return 'nothing is scheduled while Sift is off';
     if (d.key === 'reviewing') return 'a review is running now';
     const now = Date.now();
     let next = S.nextRunEstimate;
@@ -1242,7 +1242,7 @@
     // ids verified against `cursor-agent models`. The list here was previously
     // guessed, and the guesses were not ids cursor knows — so choosing one saved
     // happily and only failed later, at review time, as an opaque provider error.
-    // Grok 4.6 leads because it is what the Goblin now configures by default; a
+    // Grok 4.6 leads because it is what Sift now configures by default; a
     // build of cursor-agent too old to know it falls back to the CLI's own pick.
     cursor: ['cursor-grok-4.6-high', 'cursor-grok-4.6-xhigh', 'cursor-grok-4.5-high',
       'claude-opus-5-thinking-high', 'gpt-5.3-codex', 'composer-2.5', ''],
@@ -1500,10 +1500,10 @@
   function renderBehaviour() {
     setVal('verdict', S.verdictMode);
     setText('verdictHint', S.verdictMode === 'comment'
-      ? 'reviews post as comments — the Goblin never approves or blocks'
+      ? 'reviews post as comments — Sift never approves or blocks'
       : S.verdictMode === 'request-changes'
-        ? 'the Goblin can formally request changes under your account'
-        : 'the Goblin may approve — that counts as YOUR approval on GitHub');
+        ? 'Sift can formally request changes under your account'
+        : 'Sift may approve — that counts as YOUR approval on GitHub');
 
     setChk('fIncr', S.flags.incrementalReview);
     setChk('fSkipReviewed', S.flags.skipIfHumanReviewed);
@@ -1599,7 +1599,7 @@
     const ok = await confirmAsk({
       title: 'Hide these ' + rows.length + (rows.length === 1 ? ' entry?' : ' entries?'),
       body: 'This only clears the list in this panel. Nothing is deleted — every review '
-        + 'stays in the Goblin\'s ledger, and newer reviews will appear here as they happen.',
+        + 'stays in Sift\'s ledger, and newer reviews will appear here as they happen.',
       yes: 'Hide them',
     });
     if (!ok) return;
@@ -1662,7 +1662,7 @@
     const remaining = all.length - rows.length;
     setText('histHint', cleared
       ? 'hidden in this panel — the ledger still has every review'
-      : 'what the Goblin has posted lately');
+      : 'what Sift has posted lately');
     const clearBtn = $('clearHist');
     if (clearBtn) clearBtn.disabled = !all.length;
 
@@ -1875,7 +1875,7 @@
         const want = power.checked;
         if (want) {
           const ok = await confirmAsk({
-            title: 'Put the Goblin on duty?',
+            title: 'Turn Sift on?',
             body: 'It starts reviewing the PRs waiting on you, which spends your own '
               + 'AI subscription quota right away.',
             yes: 'Turn on',
@@ -1885,7 +1885,7 @@
         inflight.add('power');
         try {
           const r = await call('power', { on: want });
-          if (r.ok) toast(want ? 'on duty' : 'off duty');
+          if (r.ok) toast(want ? 'on' : 'off');
           else { power.checked = !want; toast(str(obj(r.error).message || 'could not switch'), true); }
         } finally {
           inflight.delete('power');
@@ -1988,7 +1988,7 @@
         const previous = S ? S.verdictMode : 'comment';
         if (value === 'full') {
           const ok = await confirmAsk({
-            title: 'Let the Goblin approve pull requests?',
+            title: 'Let Sift approve pull requests?',
             body: 'Reviews post from your own GitHub account, so an approval counts as '
               + 'yours and clears the review request. Only do this if you are happy '
               + 'signing off on what it approves.',
@@ -2020,8 +2020,8 @@
     wireFlag('fSkipReviewed', 'skipIfHumanReviewed', {
       confirmOff: {
         title: 'Review PRs a teammate has already reviewed?',
-        body: 'Right now the Goblin leaves those alone. Turn this off and he will '
-          + 'also review PRs someone has already looked at, so he reviews more '
+        body: 'Right now Sift leaves those alone. Turn this off and Sift will '
+          + 'also review PRs someone has already looked at, so Sift reviews more '
           + 'often and spends more of your AI subscription quota.',
         yes: 'Review them too',
       },
@@ -2151,7 +2151,7 @@
   }
 
   /* Merge a verb's payload into the snapshot when the app answers with data but
-   * no full state (inbox/providers are refreshed independently of ~/.goblin). */
+   * no full state (inbox/providers are refreshed independently of ~/.sift). */
   function mergeInbox(data) {
     if (!S) return;
     const d = obj(data);
@@ -2199,7 +2199,7 @@
 
     const initial = await call('state', {});
     if (initial.ok) applyState(initial.state || initial.data);
-    else pushError('the Goblin did not answer', str(obj(initial.error).message || ''));
+    else pushError('Sift did not answer', str(obj(initial.error).message || ''));
 
     // cheap read, no GitHub round trip unless the app decides to
     const box = await call('inbox', { refresh: false });
@@ -2225,9 +2225,9 @@
   /* Returns false if the wizard could not be shown, so the caller can fall back
    * to the normal panel instead of leaving a blank popover. */
   function startWizard(wdata) {
-    if (!window.GoblinWizard || typeof window.GoblinWizard.start !== 'function') return false;
+    if (!window.SiftWizard || typeof window.SiftWizard.start !== 'function') return false;
     showWizard(true);
-    window.GoblinWizard.start({
+    window.SiftWizard.start({
       state: () => S,
       data: obj(wdata),
       finish: async () => {
@@ -2235,7 +2235,7 @@
         showWizard(false);
         const s = await call('state', {});
         if (s.ok) applyState(s.state || s.data);
-        toast('all set — the Goblin is watching');
+        toast('all set — Sift is watching');
       },
     });
     return true;
@@ -2243,7 +2243,7 @@
 
   /* Public kit for wizard.js. Deliberately small: the wizard gets the same
    * el()/call() so it cannot invent its own DOM or transport. */
-  window.Goblin = {
+  window.Sift = {
     el, call, toast, confirmAsk, truncate, openLink, fill, setText, searchable,
     snapshot: () => S,
     isSlug,
@@ -2331,12 +2331,12 @@
         pass: 6, warn: 1, fail: args.fix ? 0 : 1,
         checks: [
           { status: 'ok', check: 'gh', detail: 'MOCK gh 2.0.0' },
-          { status: 'warn', check: 'scratch clone', detail: 'MOCK dirty tree', fix: 'goblin doctor --fix' },
+          { status: 'warn', check: 'scratch clone', detail: 'MOCK dirty tree', fix: 'sift doctor --fix' },
           {
             status: args.fix ? 'ok' : 'fail',
             check: 'provider bin',
             detail: 'MOCK "><img src=x onerror=1> \' " </script>',
-            fix: 'goblin provider use claude',
+            fix: 'sift provider use claude',
           },
         ],
       };
@@ -2382,7 +2382,7 @@
       });
     }
     return {
-      home: '/tmp/mock-goblin',
+      home: '/tmp/mock-sift',
       loginItem: false,
       status: {
         state: 'idle', pausedReason: '', activity: 'MOCK — idle',
@@ -2390,7 +2390,7 @@
         reviews: { today: 3, week: 11, total: 128 },
         spendUsd: { today: 1.42, week: 6.1, total: 88.4 },
         recentFailures: [{ number: 41, reason: nasty, at: secs - 900 }],
-        goblin: { name: 'The Merge Goblin', version: '0.0.0-mock' },
+        sift: { name: 'Sift', version: '0.0.0-mock' },
         provider: { id: 'claude', model: 'sonnet' },
         identity: { login: 'mock-user', ghActive: 'mock-other', ok: false },
         agent: { running: true, disabled: false },

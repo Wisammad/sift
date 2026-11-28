@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The Merge Goblin's control panel — a local web UI.
+"""Sift's control panel — a local web UI.
 
 Deliberately boring: python3 stdlib only, binds to 127.0.0.1, and every action
 shells out to the CLI rather than reimplementing anything. The CLI stays
 the single source of truth; this is just a face for it.
 
-Started by `goblin ui`. Not intended to be run directly.
+Started by `sift ui`. Not intended to be run directly.
 """
 
 import http.server
@@ -19,10 +19,10 @@ import threading
 import time
 import urllib.parse
 
-BOB = os.environ.get("GOBLIN_CLI") or "goblin"
-GOBLIN_HOME = os.environ.get("GOBLIN_HOME") or os.path.expanduser("~/.goblin")
+BOB = os.environ.get("SIFT_CLI") or "sift"
+SIFT_HOME = os.environ.get("SIFT_HOME") or os.path.expanduser("~/.sift")
 UI_DIR = os.path.dirname(os.path.abspath(__file__))
-TOKEN = os.environ.get("GOBLIN_UI_TOKEN") or secrets.token_urlsafe(24)
+TOKEN = os.environ.get("SIFT_UI_TOKEN") or secrets.token_urlsafe(24)
 
 # Verbs the UI is allowed to invoke. Anything not listed is refused, so a stray
 # request can never turn into arbitrary command execution.
@@ -42,7 +42,7 @@ def run_bob(args, timeout=120):
         p = subprocess.run(
             [BOB] + args,
             capture_output=True, text=True, timeout=timeout,
-            env={**os.environ, "GOBLIN_HOME": GOBLIN_HOME},
+            env={**os.environ, "SIFT_HOME": SIFT_HOME},
         )
         return {"ok": p.returncode == 0, "code": p.returncode,
                 "out": p.stdout.strip(), "err": p.stderr.strip()}
@@ -95,7 +95,7 @@ def providers(force=False):
 
 
 def history(limit=25):
-    path = os.path.join(GOBLIN_HOME, "events.jsonl")
+    path = os.path.join(SIFT_HOME, "events.jsonl")
     rows = []
     try:
         with open(path) as fh:
@@ -113,19 +113,19 @@ def history(limit=25):
 
 def state(force_providers=False):
     run_bob(["status", "--json"], timeout=20)          # refreshes the state cache
-    st = read_json(os.path.join(GOBLIN_HOME, "uistate.json"), {})
-    cfg = read_json(os.path.join(GOBLIN_HOME, "config.json"), {})
+    st = read_json(os.path.join(SIFT_HOME, "uistate.json"), {})
+    cfg = read_json(os.path.join(SIFT_HOME, "config.json"), {})
     return {
         "status": st,
         "config": cfg,
         "providers": providers(force=force_providers),
         "history": history(),
-        "home": GOBLIN_HOME,
+        "home": SIFT_HOME,
     }
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    server_version = "goblin-ui"
+    server_version = "sift-ui"
 
     def log_message(self, *_args):
         pass                                            # don't spam the terminal
@@ -137,7 +137,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").split(":")[0]
         if host not in ("127.0.0.1", "localhost"):
             return False
-        tok = params.get("token", [None])[0] or self.headers.get("X-Goblin-Token")
+        tok = params.get("token", [None])[0] or self.headers.get("X-Sift-Token")
         return secrets.compare_digest(str(tok or ""), TOKEN)
 
     def _send(self, code, body, ctype="application/json"):
@@ -164,9 +164,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 page = fh.read().replace(b"__TOKEN__", TOKEN.encode())
             return self._send(200, page, "text/html; charset=utf-8")
 
-        if u.path == "/goblin.svg":
+        if u.path == "/sift.svg":
             try:
-                with open(os.path.join(UI_DIR, "goblin.svg"), "rb") as fh:
+                with open(os.path.join(UI_DIR, "sift.svg"), "rb") as fh:
                     return self._send(200, fh.read(), "image/svg+xml")
             except OSError:
                 return self._send(404, "")
@@ -201,7 +201,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if verb == "run" and "--plan" not in args:
             subprocess.Popen([BOB, "run"] + args,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             env={**os.environ, "GOBLIN_HOME": GOBLIN_HOME})
+                             env={**os.environ, "SIFT_HOME": SIFT_HOME})
             return self._send(200, json.dumps({"ok": True, "out": "review started", "state": state()}))
 
         res = run_bob([verb] + args)
@@ -222,12 +222,12 @@ def pick_port(preferred=0):
 
 
 def main():
-    port = int(os.environ.get("GOBLIN_UI_PORT") or 0) or pick_port()
+    port = int(os.environ.get("SIFT_UI_PORT") or 0) or pick_port()
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{port}/?token={TOKEN}"
     print(url, flush=True)
 
-    urlfile = os.environ.get("GOBLIN_UI_URLFILE")
+    urlfile = os.environ.get("SIFT_UI_URLFILE")
     if urlfile:
         try:
             with open(urlfile, "w") as fh:
@@ -235,7 +235,7 @@ def main():
         except OSError:
             urlfile = None
 
-    if os.environ.get("GOBLIN_UI_OPEN", "1") == "1":
+    if os.environ.get("SIFT_UI_OPEN", "1") == "1":
         subprocess.Popen(["open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         httpd.serve_forever()

@@ -10,7 +10,7 @@
 //     branch on NSApp.currentEvent, popping the menu up manually.
 //
 //  2. `autosaveName` makes macOS remember where the user dragged the item to.
-//     Without it the goblin jumps back to the right-hand end of the menu bar on
+//     Without it the sift jumps back to the right-hand end of the menu bar on
 //     every launch, which for a login item means every morning.
 
 import AppKit
@@ -32,7 +32,7 @@ final class StatusItemController: NSObject {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
 
-        statusItem.autosaveName = "goblin.bar"
+        statusItem.autosaveName = "sift.bar"
         statusItem.behavior = [.terminationOnRemoval]
 
         if let button = statusItem.button {
@@ -45,7 +45,7 @@ final class StatusItemController: NSObject {
             // shuffle sideways every time the count crosses 9 -> 10.
             button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
             button.image = BarIcon.image(for: .idle)
-            button.setAccessibilityLabel("Merge Goblin, starting up")
+            button.setAccessibilityLabel("Sift, starting up")
         }
     }
 
@@ -68,7 +68,7 @@ final class StatusItemController: NSObject {
 
     // MARK: - Drawing
 
-    func update(with state: GoblinState) {
+    func update(with state: SiftState) {
         guard let button = statusItem.button else { return }
 
         let glyph = state.glyph
@@ -97,7 +97,7 @@ final class StatusItemController: NSObject {
     /// A full sentence, rebuilt on every update. All the information in the menu
     /// bar lives in a silhouette and a numeral, so this is not a nicety — it is
     /// the only way VoiceOver can convey the state at all.
-    private func accessibilityLabel(for state: GoblinState) -> String {
+    private func accessibilityLabel(for state: SiftState) -> String {
         var parts = [state.shortName]
         let count = state.barCount
         switch count {

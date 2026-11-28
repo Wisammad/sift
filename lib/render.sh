@@ -1,31 +1,31 @@
 #!/usr/bin/env bash
-# render.sh — the Goblin's voice.
+# render.sh — Sift's voice.
 #
 # These reviews post from a HUMAN's GitHub account (subscription CLIs have no bot
 # identity), so every artifact has to work hard to not be mistaken for that
 # person's own review:
-#   1. it opens as the Goblin, naming the model that wrote it
+#   1. it opens as Sift, naming the model that wrote it
 #   2. it closes by naming the account and explicitly disclaiming it
 #   3. it never uses first person about the code
 # The hidden marker on each artifact is what makes re-runs idempotent.
 
 # A badge acts as the avatar: GitHub comments can't reference a private repo's
 # SVG, and shields.io is already how the other bots on these PRs identify.
-goblin_badge() {
+sift_badge() {
   printf '![%s](https://img.shields.io/badge/%s-%s-2f6f3e?style=flat-square&labelColor=1b3d24)' \
-    "$GOBLIN_SHORT" \
-    "$(printf '%s' "$GOBLIN_EMOJI $GOBLIN_SHORT" | sed 's/ /%20/g')" \
+    "$SIFT_SHORT" \
+    "$(printf '%s' "$SIFT_SHORT" | sed 's/ /%20/g')" \
     "$(printf '%s' "${1:-automated review}" | sed 's/ /%20/g')"
 }
 
-goblin_footer() {
+sift_footer() {
   local login="$1" extra="${2:-}"
-  printf '<sub>%s posted automatically by the **%s** running on @%s'"'"'s machine — this is **not** a human review from @%s. advisory only: it neither approves nor blocks. re-runs on every push.%s</sub>' \
-    "$GOBLIN_EMOJI" "$GOBLIN_SHORT" "$login" "$login" "${extra:+ $extra}"
+  printf '<sub>%s %s posted automatically, running on @%s'"'"'s machine — this is **not** a human review from @%s. advisory only: it neither approves nor blocks. re-runs on every push.%s</sub>' \
+    "$SIFT_ICON_IMG" "$SIFT_SHORT" "$login" "$login" "${extra:+ $extra}"
 }
 
 # render_marker <type> <json-object>
-render_marker() { printf '<!-- %s:%s %s -->' "$GOBLIN_MARKER_NS" "$1" "$(printf '%s' "$2" | jq -c .)"; }
+render_marker() { printf '<!-- %s:%s %s -->' "$SIFT_MARKER_NS" "$1" "$(printf '%s' "$2" | jq -c .)"; }
 
 # render_counts <findings.json> — "🔴 1 blocker · 🟠 2 convention"
 render_counts() {
@@ -51,17 +51,17 @@ render_inline_body() {
     --argjson pr "$pr" --arg head "$head" --argjson reviewers "${agents:-[]}" \
     '{v:1,id:$id,pr:$pr,headSha:$head,severity:$sev,model:$m,reviewers:$reviewers}')")"
 
-  printf '%s\n%s **%s**\n\n%s\n' "$marker" "$(goblin_severity_label "$sev")" "$title" "$body"
+  printf '%s\n%s **%s**\n\n%s\n' "$marker" "$(sift_severity_label "$sev")" "$title" "$body"
   # A suggestion block only renders as applyable if it replaces exactly the
   # commented range, so only emit one when the model gave a clean replacement.
   if [ -n "$sug" ] && [ "$sug" != "null" ]; then
     printf '\n```suggestion\n%s\n```\n' "$sug"
   fi
   if [ "$(printf '%s' "${agents:-[]}" | jq 'length' 2>/dev/null)" -gt 0 ] 2>/dev/null; then
-    printf '\n<sub>%s %s · independently reported by %s</sub>' "$GOBLIN_EMOJI" "$GOBLIN_SHORT" \
+    printf '\n<sub>%s · independently reported by %s</sub>' "$SIFT_SHORT" \
       "$(printf '%s' "$agents" | jq -r 'map("`" + .provider + "/" + .model + "`") | join(" + ")')"
   else
-    printf '\n<sub>%s %s · `%s/%s`</sub>' "$GOBLIN_EMOJI" "$GOBLIN_SHORT" "$provider" "$model"
+    printf '\n<sub>%s · `%s/%s`</sub>' "$SIFT_SHORT" "$provider" "$model"
   fi
 }
 
@@ -79,11 +79,11 @@ render_review_body() {
   total="$(jq '.findings | length' "$norm" 2>/dev/null)"
 
   render_marker review "$(jq -nc \
-    --arg bot "$GOBLIN_SHORT" --arg p "$provider" --arg m "$model" --argjson pr "$pr" \
+    --arg bot "$SIFT_SHORT" --arg p "$provider" --arg m "$model" --argjson pr "$pr" \
     --arg head "$head" --arg by "$login" --argjson at "$(now_epoch)" \
     --argjson counts "${counts:-{\}}" --argjson ids "${ids:-[]}" \
     '{v:1,type:"review",bot:$bot,provider:$p,model:$m,pr:$pr,headSha:$head,by:$by,at:$at,counts:$counts,findingIds:$ids}')"
-  printf '\n%s\n\n' "$(goblin_badge "$GOBLIN_TAGLINE")"
+  printf '\n%s\n\n' "$(sift_badge "$SIFT_TAGLINE")"
 
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
     local detected contributor signal routed opus_used
@@ -93,7 +93,7 @@ render_review_body() {
     # fallback: reviewers_plan also falls through that branch to whatever is
     # actually installed when Opus's companion is not available, and this
     # banner used to keep naming Opus regardless — false attribution on a
-    # posted review. An opus override with no note is that branch; `goblin
+    # posted review. An opus override with no note is that branch; `sift
     # claude` also forces opus, but always explains itself in .note.
     opus_used="$(jq -r '([.reviewers[]? | select(.modelOverride == "opus")] | length > 0)
       and ((.note // "") == "")' "$plan")"
@@ -132,7 +132,7 @@ render_review_body() {
 
   # The verdict line first — it tells a reader how bad this is before they read
   # a single finding.
-  printf '### %s\n\n' "$(goblin_verdict_line "${blockers:-0}" "${total:-0}" "$event")"
+  printf '### %s\n\n' "$(sift_verdict_line "${blockers:-0}" "${total:-0}" "$event")"
   printf '`%s/%s` · inspected `%s` — %s files, +%s −%s against `%s`\n\n' \
     "$provider" "$model" "$(trunc "$head" 7)" \
     "$(jq 'length' "$files" 2>/dev/null)" "$adds" "$dels" "$base"
@@ -145,13 +145,13 @@ render_review_body() {
   # than silently dropped.
   local ndem; ndem="$(jq '.demoted | length' "$split" 2>/dev/null || echo 0)"
   if [ "${ndem:-0}" -gt 0 ]; then
-    printf '<details><summary><b>%s finding(s) the Goblin could not pin to a diff line</b></summary>\n\n' "$ndem"
+    printf '<details><summary><b>%s finding(s) Sift could not pin to a diff line</b></summary>\n\n' "$ndem"
     jq -r '.demoted[] | "- `\(.path // "repo")\(if .line then ":\(.line)" else "" end)` — **\(.title)**\n\n  \(.body | gsub("\n"; "\n  "))\n"' \
       "$split" 2>/dev/null
     printf '\n</details>\n\n'
   fi
 
-  printf -- '---\n%s\n' "$(goblin_footer "$login")"
+  printf -- '---\n%s\n' "$(sift_footer "$login")"
 }
 
 # render_intent_body <intent-json> <pr> <head> <provider> <model> <login>
@@ -163,19 +163,19 @@ render_intent_body() {
   body="$(printf '%s'    "$intent" | jq -r '.body // ""')"
 
   case "$verdict" in
-    fulfils)  vlabel="✅ the offering matches what was asked" ;;
-    partial)  vlabel="🟡 the offering is incomplete" ;;
+    fulfils)  vlabel="✅ the change matches what was asked" ;;
+    partial)  vlabel="🟡 the change is incomplete" ;;
     diverges) vlabel="🔴 this is not what was asked for" ;;
-    *)        vlabel="❔ the Goblin could not tell" ;;
+    *)        vlabel="❔ Sift could not tell" ;;
   esac
 
   render_marker intent "$(jq -nc --argjson pr "$pr" --arg head "$head" --arg i "$issue" \
     --arg v "$verdict" --arg m "$model" --arg by "$login" --argjson at "$(now_epoch)" \
     '{v:1,type:"intent",pr:$pr,headSha:$head,issue:$i,verdict:$v,model:$m,by:$by,at:$at}')"
-  printf '\n%s\n\n' "$(goblin_badge "intent check")"
+  printf '\n%s\n\n' "$(sift_badge "intent check")"
   printf '### %s\n\n' "$vlabel"
   printf 'does this pull request do what its issue asked? · `%s/%s`\n' "$provider" "$model"
   [ -n "$issue" ] && printf '\nissue: **%s**\n' "$issue"
   printf '\n%s\n\n' "$body"
-  printf -- '---\n%s\n' "$(goblin_footer "$login" 'updated in place on each push.')"
+  printf -- '---\n%s\n' "$(sift_footer "$login" 'updated in place on each push.')"
 }

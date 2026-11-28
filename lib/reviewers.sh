@@ -2,7 +2,7 @@
 # reviewers.sh — detect the coding agent, run independent reviewers in parallel,
 # and merge their normalized findings into one review.
 
-# The reviewer list (GOBLIN_PROVIDERS) lives in the provider registry.
+# The reviewer list (SIFT_PROVIDERS) lives in the provider registry.
 . "$(dirname "${BASH_SOURCE[0]}")/providers.sh"
 
 reviewer_label() {
@@ -22,7 +22,7 @@ reviewers_plan() {
   local contributors="" independent="" best="" best_n=0 signal=""
   local counts='{}' sigs='[]'
 
-  for p in $GOBLIN_PROVIDERS; do
+  for p in $SIFT_PROVIDERS; do
     case "$p" in
       claude) pattern='co-authored-by:.*(claude|anthropic)|noreply@anthropic\.com|generated (with|by).*claude|claude code' ;;
       codex)  pattern='co-authored-by:.*(codex|openai)|noreply@openai\.com|generated (with|by).*codex|written by codex' ;;
@@ -59,7 +59,7 @@ reviewers_plan() {
   # "every agent contributed" fallback below already does.
   local n_ind_raw=0; for p in $independent; do n_ind_raw=$((n_ind_raw + 1)); done
   local avail="" probe
-  for p in $GOBLIN_PROVIDERS; do
+  for p in $SIFT_PROVIDERS; do
     command -v "provider_${p}_probe" >/dev/null 2>&1 || continue
     probe="$("provider_${p}_probe" 2>/dev/null)"
     [ "$(printf '%s' "$probe" | jq -r '.available and .authed' 2>/dev/null)" = true ] \
@@ -73,7 +73,7 @@ reviewers_plan() {
   local n_ind=0; for p in $independent; do n_ind=$((n_ind + 1)); done
 
   local reviewers="" overrides='' note='' is_independent=true
-  local only="${GOBLIN_ONLY_REVIEWER:-}"
+  local only="${SIFT_ONLY_REVIEWER:-}"
 
   if [ -n "$only" ]; then
     reviewers="$only"
@@ -152,19 +152,19 @@ reviewer_run_one() {
     return 1
   fi
 
-  if [ -n "$override" ]; then export GOBLIN_MODEL_OVERRIDE="$override"
-  else unset GOBLIN_MODEL_OVERRIDE
+  if [ -n "$override" ]; then export SIFT_MODEL_OVERRIDE="$override"
+  else unset SIFT_MODEL_OVERRIDE
   fi
   # Timed here, around findings_run, so a failed run and any retry inside it count too.
   local t0; t0="$(now_epoch)"
   if findings_run "$provider" "$prompt" "$dir" "$out" "$raw"; then
-    jq -n --arg p "$provider" --arg m "${GOBLIN_P_MODEL:-$provider}" \
-      --argjson cost "${GOBLIN_P_COST_USD:-0}" --argjson ms "$(( ($(now_epoch) - t0) * 1000 ))" \
+    jq -n --arg p "$provider" --arg m "${SIFT_P_MODEL:-$provider}" \
+      --argjson cost "${SIFT_P_COST_USD:-0}" --argjson ms "$(( ($(now_epoch) - t0) * 1000 ))" \
       '{provider:$p,ok:true,model:$m,costUsd:$cost,durationMs:$ms}' > "$meta"
     return 0
   fi
-  jq -n --arg p "$provider" --arg e "${GOBLIN_P_ERRMSG:-review failed}" \
-    --arg k "${GOBLIN_P_ERRKIND:-other}" --argjson ms "$(( ($(now_epoch) - t0) * 1000 ))" \
+  jq -n --arg p "$provider" --arg e "${SIFT_P_ERRMSG:-review failed}" \
+    --arg k "${SIFT_P_ERRKIND:-other}" --argjson ms "$(( ($(now_epoch) - t0) * 1000 ))" \
     '{provider:$p,ok:false,kind:$k,error:$e,durationMs:$ms}' > "$meta"
   return 1
 }
@@ -196,7 +196,7 @@ reviewer_checkout() {
 # Installed and signed in right now — not whether a subscription still has quota.
 reviewers_available() {
   local p probe avail=""
-  for p in $GOBLIN_PROVIDERS; do
+  for p in $SIFT_PROVIDERS; do
     command -v "provider_${p}_probe" >/dev/null 2>&1 || continue
     probe="$("provider_${p}_probe" 2>/dev/null)"
     [ "$(printf '%s' "$probe" | jq -r '.available and .authed' 2>/dev/null)" = true ] \
@@ -222,7 +222,7 @@ reviewers_spare_list() {
   local avail fallbacks ordered="" p pp
   avail="$(reviewers_available)"
   fallbacks="$(cfg_read | jq -r '.providerFallback[]?' 2>/dev/null)"
-  for pp in $fallbacks $GOBLIN_PROVIDERS; do
+  for pp in $fallbacks $SIFT_PROVIDERS; do
     case " $ordered " in *" $pp "*) continue ;; esac
     case " $avail " in *" $pp "*) ;; *) continue ;; esac
     case " $tried " in *" $pp "*) continue ;; esac
@@ -285,7 +285,7 @@ EOF
   fi
 
   # A reviewer the user asked for by name is never silently swapped for another.
-  [ -n "${GOBLIN_ONLY_REVIEWER:-}" ] && return 1
+  [ -n "${SIFT_ONLY_REVIEWER:-}" ] && return 1
 
   # Every planned reviewer failed — often quota on one subscription and a local
   # setup fault on another, while a third CLI was never in the plan at all.

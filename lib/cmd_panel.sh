@@ -66,10 +66,10 @@ cmd_panel() {
     dry-run)
       # Detached, like run-now: a dry run can take a minute and must not hold the
       # UI open waiting for it.
-      nohup "$GOBLIN_APP/bin/$GOBLIN_SLUG" run --plan >/dev/null 2>&1 &
+      nohup "$SIFT_APP/bin/$SIFT_SLUG" run --plan >/dev/null 2>&1 &
       echo "dry run started" ;;
 
-    *) echo "usage: $GOBLIN_SLUG panel set <key> <value> | $GOBLIN_SLUG panel dry-run" >&2
+    *) echo "usage: $SIFT_SLUG panel set <key> <value> | $SIFT_SLUG panel dry-run" >&2
        return 2 ;;
   esac
 }
@@ -93,7 +93,7 @@ _panel_set() {
       # only takes effect once the agent is rewritten — say so rather than lying.
       out="$(_panel_int "$v" 1 1440)"   || { echo "interval must be 1-1440 minutes" >&2; return 2; }
       cfg_set ".intervalSeconds = $((out * 60))"
-      echo "interval saved — run '$GOBLIN_SLUG agent reload' (or reinstall) to apply it" ;;
+      echo "interval saved — run '$SIFT_SLUG agent reload' (or reinstall) to apply it" ;;
     timeout)
       echo "review timeouts have been removed; reviews run until the provider finishes or you stop them" >&2
       return 2 ;;

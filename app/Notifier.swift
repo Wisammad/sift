@@ -1,4 +1,4 @@
-//  Notifier.swift — post the engine's notifications, wearing the Goblin's face.
+//  Notifier.swift — post the engine's notifications, wearing Sift's face.
 //
 //  WHY THIS EXISTS AT ALL.
 //
@@ -9,7 +9,7 @@
 //  like the tool you installed, and there is no osascript flag that changes it:
 //  only a real app bundle can put its own icon on a notification.
 //
-//  So the engine appends a request to ~/.goblin/notify.jsonl and this class posts
+//  So the engine appends a request to ~/.sift/notify.jsonl and this class posts
 //  it. The app already watches that directory for state changes, so the queue costs
 //  no new file-watching machinery. bash falls back to osascript when the app is not
 //  running, on the grounds that a wrong icon beats a missing notification.
@@ -33,8 +33,8 @@ final class Notifier {
 
     static let shared = Notifier()
 
-    private let log = Logger(subsystem: "goblin.bar", category: "notify")
-    private let queue = DispatchQueue(label: "goblin.notify")
+    private let log = Logger(subsystem: "sift.bar", category: "notify")
+    private let queue = DispatchQueue(label: "sift.notify")
 
     /// How far into notify.jsonl we have already read.
     private var offset: UInt64 = 0
@@ -67,7 +67,7 @@ final class Notifier {
 
     // MARK: - Draining
 
-    /// Called on every ~/.goblin change (the StateStore watcher already fires) and
+    /// Called on every ~/.sift change (the StateStore watcher already fires) and
     /// once at launch to establish the offset without replaying anything.
     func drain() {
         queue.async { [weak self] in self?.drainLocked() }
@@ -109,7 +109,7 @@ final class Notifier {
             let at = (obj["at"] as? Double) ?? (obj["at"] as? NSNumber)?.doubleValue ?? now
             guard now - at <= maxAge else { continue }
 
-            let title = (obj["title"] as? String) ?? "The Merge Goblin"
+            let title = (obj["title"] as? String) ?? "Sift"
             let body = (obj["message"] as? String) ?? ""
             let sound = (obj["sound"] as? String) ?? ""
             post(title: title, body: body, sound: !sound.isEmpty)

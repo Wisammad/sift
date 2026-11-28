@@ -2,17 +2,17 @@
 //
 //  Rules that are not negotiable:
 //
-//    * executableURL comes from the Info.plist key GBLCLIPath, written at install
+//    * executableURL comes from the Info.plist key SFTCLIPath, written at install
 //      time. A GUI-launched app inherits PATH=/usr/bin:/bin:/usr/sbin:/sbin, so
-//      "goblin" is not on it. Searching for the CLI would mean picking up
+//      "sift" is not on it. Searching for the CLI would mean picking up
 //      whatever is first on some path we do not control — the plist pins it.
 //    * no shell. Ever. No `bash -c`, no string interpolation, no `sh -lc`.
 //      Process + argv array, and the argv only ever comes from Command.swift.
 //    * `environment` is an explicit fixed dictionary. Inheriting
 //      ProcessInfo.processInfo.environment would hand the CLI whatever the
-//      launching context happened to have (a stale GOBLIN_HOME from a shell, a
+//      launching context happened to have (a stale SIFT_HOME from a shell, a
 //      GIT_* override, a poisoned PATH from a login item).
-//    * two serial queues. `goblin status --json` is itself a read-modify-write of
+//    * two serial queues. `sift status --json` is itself a read-modify-write of
 //      uistate.json, so two "reads" in flight can lose one of them; reads
 //      serialise for correctness, not just politeness.
 //    * long reviews are not our children. `run-now` detaches inside bash, so
@@ -41,27 +41,27 @@ final class CLI {
     /// bound and never trip the timeout, because it is making progress.
     static let outputCap = 1024 * 1024
 
-    private let mutations = DispatchQueue(label: "goblin.cli.mutations")
-    private let reads = DispatchQueue(label: "goblin.cli.reads")
-    private let watchdogQueue = DispatchQueue(label: "goblin.cli.watchdog", attributes: .concurrent)
-    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "goblin", category: "cli")
+    private let mutations = DispatchQueue(label: "sift.cli.mutations")
+    private let reads = DispatchQueue(label: "sift.cli.reads")
+    private let watchdogQueue = DispatchQueue(label: "sift.cli.watchdog", attributes: .concurrent)
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "sift", category: "cli")
 
-    /// Absolute path to bin/goblin, from Info.plist. nil means the bundle was
+    /// Absolute path to bin/sift, from Info.plist. nil means the bundle was
     /// built by hand or the installer changed shape — every call fails closed.
     let executable: URL?
-    /// GOBLIN_HOME, from Info.plist, falling back to the documented default.
+    /// SIFT_HOME, from Info.plist, falling back to the documented default.
     let home: String
-    /// GOBLIN_APP: the installed copy of bin/ lib/ share/ templates/, which is
-    /// two levels above bin/goblin.
+    /// SIFT_APP: the installed copy of bin/ lib/ share/ templates/, which is
+    /// two levels above bin/sift.
     let appRoot: String
 
     private init() {
         let info = Bundle.main.infoDictionary ?? [:]
-        let cliPath = (info["GBLCLIPath"] as? String) ?? ""
-        let plistHome = (info["GBLHome"] as? String) ?? ""
+        let cliPath = (info["SFTCLIPath"] as? String) ?? ""
+        let plistHome = (info["SFTHome"] as? String) ?? ""
 
         home = plistHome.isEmpty
-            ? (NSHomeDirectory() as NSString).appendingPathComponent(".goblin")
+            ? (NSHomeDirectory() as NSString).appendingPathComponent(".sift")
             : plistHome
 
         if cliPath.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: cliPath) {
@@ -76,7 +76,7 @@ final class CLI {
     /// Deliberately fixed, but NOT minimal. See the file header.
     ///
     /// The point of pinning this is to avoid inheriting a POISONED value — a stale
-    /// GOBLIN_HOME from a shell, a GIT_* override, a rewritten PATH. It was never to
+    /// SIFT_HOME from a shell, a GIT_* override, a rewritten PATH. It was never to
     /// prove how few variables a process can survive on, and stripping the basic
     /// identity variables broke provider detection in a way that looked like a login
     /// problem:
@@ -97,8 +97,8 @@ final class CLI {
         var env = [
             "HOME": h,
             "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:\(h)/.local/bin",
-            "GOBLIN_HOME": home,
-            "GOBLIN_APP": appRoot,
+            "SIFT_HOME": home,
+            "SIFT_APP": appRoot,
             "LANG": "en_US.UTF-8",
             "USER": user,
             "LOGNAME": inherited["LOGNAME"] ?? user,
@@ -112,7 +112,7 @@ final class CLI {
 
     var isConfigured: Bool { executable != nil }
 
-    var logPath: String { (home as NSString).appendingPathComponent("goblin.log") }
+    var logPath: String { (home as NSString).appendingPathComponent("sift.log") }
     var configPath: String { (home as NSString).appendingPathComponent("config.json") }
     var uiStatePath: String { (home as NSString).appendingPathComponent("uistate.json") }
     var inboxPath: String { (home as NSString).appendingPathComponent("inbox.json") }
@@ -138,7 +138,7 @@ final class CLI {
 
     private func exec(argv: [String], timeout: TimeInterval) -> Result<Output, Failure> {
         guard let exe = executable else {
-            return .failure(.notFound("the Merge Goblin CLI path is missing from the app bundle"))
+            return .failure(.notFound("Sift CLI path is missing from the app bundle"))
         }
 
         let process = Process()

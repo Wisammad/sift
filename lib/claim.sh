@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# claim.sh — make sure exactly one teammate's Goblin reviews a given PR.
+# claim.sh — make sure exactly one teammate's Sift reviews a given PR.
 #
 # Two layers:
 #   1. deterministic assignment — free, no API calls, spreads work across the
@@ -13,8 +13,8 @@
 
 CLAIM_REF=""; CLAIM_SLUG=""; CLAIM_PR=""; CLAIM_HEAD=""
 
-claim_ref_name()  { printf 'refs/%s/claim/pr-%s/%s' "$GOBLIN_SLUG" "$1" "$2"; }
-claim_meta_glob() { printf '%s/meta/pr-%s/%s' "$GOBLIN_SLUG" "$1" "$2"; }
+claim_ref_name()  { printf 'refs/%s/claim/pr-%s/%s' "$SIFT_SLUG" "$1" "$2"; }
+claim_meta_glob() { printf '%s/meta/pr-%s/%s' "$SIFT_SLUG" "$1" "$2"; }
 
 # Which fleet member owns this PR. Hashing on pr:headSha (not lowest login)
 # spreads load evenly and re-rolls on each push so re-reviews rebalance too.
@@ -26,7 +26,7 @@ claim_assignee() {
   n="$(printf '%s' "${n:-0}" | tr -dc '0-9')"
   [ "${n:-0}" -eq 0 ] 2>/dev/null && return 1
   [ -z "$n" ] && return 1
-  h="$(goblin_hash "$pr:$head" | tr -cd '0-9a-f' | cut -c1-6)"
+  h="$(sift_hash "$pr:$head" | tr -cd '0-9a-f' | cut -c1-6)"
   idx=$(( 0x$h % n + 1 ))
   printf '%s\n' "$eligible" | sort | sed -n "${idx}p"
 }
@@ -34,7 +34,7 @@ claim_assignee() {
 # claim_eligible <pr.json-entry> — fleet ∩ requested reviewers, minus the author.
 claim_eligible() {
   local entry="$1" fleet me author out="" k kind
-  me="$GOBLIN_LOGIN"
+  me="$SIFT_LOGIN"
   author="$(printf '%s' "$entry" | jq -r '.author // ""')"
   fleet="$(cfg_read | jq -r '.fleet[]?' 2>/dev/null)"
   [ -z "$fleet" ] && fleet="$me"
@@ -83,7 +83,7 @@ claim_try() {
       # A ref carries no timestamp, so record one alongside it. Without this a
       # crashed run's lock could never be told apart from a live one.
       gh api -X POST "repos/$slug/git/refs" \
-        -f ref="refs/$(claim_meta_glob "$pr" "$head")/$(now_epoch)-$GOBLIN_LOGIN" \
+        -f ref="refs/$(claim_meta_glob "$pr" "$head")/$(now_epoch)-$SIFT_LOGIN" \
         -f sha="$head" --silent >/dev/null 2>&1 || true
       return 0 ;;
     403|404)
@@ -113,7 +113,7 @@ claim_reclaim_if_stale() {
     # writing one, or it died in between. Adopt — start the clock without
     # stealing — and let the next poll decide.
     gh api -X POST "repos/$slug/git/refs" \
-      -f ref="refs/$(claim_meta_glob "$pr" "$head")/${now}-${GOBLIN_LOGIN}.adopted" \
+      -f ref="refs/$(claim_meta_glob "$pr" "$head")/${now}-${SIFT_LOGIN}.adopted" \
       -f sha="$head" --silent >/dev/null 2>&1 || true
     return 1
   fi
@@ -129,7 +129,7 @@ claim_reclaim_if_stale() {
   if [ "$code" = "201" ]; then
     CLAIM_REF="$(claim_ref_name "$pr" "$head")"; CLAIM_SLUG="$slug"; CLAIM_PR="$pr"; CLAIM_HEAD="$head"
     gh api -X POST "repos/$slug/git/refs" \
-      -f ref="refs/$(claim_meta_glob "$pr" "$head")/${now}-${GOBLIN_LOGIN}" -f sha="$head" \
+      -f ref="refs/$(claim_meta_glob "$pr" "$head")/${now}-${SIFT_LOGIN}" -f sha="$head" \
       --silent >/dev/null 2>&1 || true
     return 0
   fi
@@ -155,7 +155,7 @@ claim_release() {
 # Drop claims left behind for commits that have since been superseded.
 claim_sweep() {
   local slug="$1" pr="$2" head="$3"
-  gh api "repos/$slug/git/matching-refs/$GOBLIN_SLUG/claim/pr-$pr" --jq '.[].ref' 2>/dev/null \
+  gh api "repos/$slug/git/matching-refs/$SIFT_SLUG/claim/pr-$pr" --jq '.[].ref' 2>/dev/null \
     | grep -v "/${head}$" \
     | while IFS= read -r r; do [ -n "$r" ] && claim_delete_ref "$slug" "$r"; done
 }
@@ -167,9 +167,9 @@ claim_sweep() {
 claim_try_comment() {
   local slug="$1" pr="$2" head="$3" mine body
   body="$(render_marker claim "$(jq -nc --argjson pr "$pr" --arg head "$head" \
-            --arg by "$GOBLIN_LOGIN" --argjson at "$(now_epoch)" \
+            --arg by "$SIFT_LOGIN" --argjson at "$(now_epoch)" \
             '{v:1,pr:$pr,headSha:$head,by:$by,at:$at}')")
-🤖 $GOBLIN_NAME is reviewing this commit…"
+🤖 $SIFT_NAME is reviewing this commit…"
   mine="$(gh api -X POST "repos/$slug/issues/$pr/comments" -f body="$body" --jq '.id' 2>/dev/null)"
   [ -z "$mine" ] && return 1
 
@@ -177,7 +177,7 @@ claim_try_comment() {
 
   local winner
   winner="$(gh api --paginate "repos/$slug/issues/$pr/comments?per_page=100" --jq \
-    "[.[] | select(.body != null and (.body | contains(\"$GOBLIN_MARKER_NS:claim\")) and (.body | contains(\"$head\"))) | .id] | min" 2>/dev/null)"
+    "[.[] | select(.body != null and (.body | contains(\"$SIFT_MARKER_NS:claim\")) and (.body | contains(\"$head\"))) | .id] | min" 2>/dev/null)"
   if [ "$winner" = "$mine" ]; then
     CLAIM_COMMENT_ID="$mine"; CLAIM_SLUG="$slug"
     return 0

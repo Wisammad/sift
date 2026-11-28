@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Merge Goblin</title>
+<title>Sift</title>
 <style>
   :root{
     --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#272c37;
@@ -124,10 +124,10 @@
 <div class="wrap">
 
   <header>
-    <div class="logo"><img src="/goblin.svg" alt="The Merge Goblin"></div>
+    <div class="logo"><img src="/sift.svg" alt="Sift"></div>
     <div>
-      <h1>The Merge Goblin</h1>
-      <div class="sub" id="sub">guards the merge button</div>
+      <h1>Sift</h1>
+      <div class="sub" id="sub">sifts every PR until nothing new turns up</div>
     </div>
     <div class="spacer"></div>
     <div class="pill"><span class="dot" id="dot"></span><span id="stateTx">…</span></div>
@@ -141,7 +141,7 @@
       <h2>Power</h2>
       <div class="row">
         <div class="grow">
-          <div class="label">The Goblin is on duty</div>
+          <div class="label">Sift is on</div>
           <div class="hint" id="powerHint">reviews the PRs that request your review</div>
         </div>
         <label class="switch"><input type="checkbox" id="power"><span class="slider"></span></label>
@@ -212,7 +212,7 @@
     </div>
 
     <div class="card">
-      <h2>Teammates running the Goblin</h2>
+      <h2>Teammates running Sift</h2>
       <div class="hint" style="margin-bottom:9px">
         Each PR is assigned to exactly one of you, so nobody double-reviews and the cost spreads.
       </div>
@@ -227,7 +227,7 @@
       <h2>Behaviour</h2>
       <div class="row">
         <div class="grow"><div class="label">Verdict</div>
-          <div class="hint" id="verdictHint">what the Goblin submits the review as</div></div>
+          <div class="hint" id="verdictHint">what Sift submits the review as</div></div>
       </div>
       <select id="verdict">
         <option value="comment">Comment only — never approves or blocks (recommended)</option>
@@ -316,7 +316,7 @@ async function act(verb, args = [], quiet) {
     if (!quiet) toast(j.ok ? (j.out ? j.out.split("\n")[0] : "done") : (j.err || "failed"), !j.ok);
     return j;
   } catch (e) {
-    toast("could not reach the Goblin", true);
+    toast("could not reach Sift", true);
   } finally { busy = false; }
 }
 
@@ -346,29 +346,29 @@ function render() {
     : st.state === "reviewing" ? "busy"
       : st.state === "paused" || st.state === "snoozed" ? "warn" : "on");
   $("sub").textContent = st.activity || ((st.provider && st.provider.id)
-    ? `reviewing as @${id.login || "?"} with ${st.provider.id}` : "guards the merge button");
+    ? `reviewing as @${id.login || "?"} with ${st.provider.id}` : "sifts every PR until nothing new turns up");
 
   // banners for the things that silently break it
   const B = [];
   if (id.ok === false)
     B.push(`<div class="banner"><div>⚠️</div><div class="grow"><b>GitHub account mismatch</b>
-      <div class="hint">Your active account is <b>${id.ghActive || "?"}</b>, the Goblin reviews as <b>${id.login}</b>.
-      The Goblin pins its own token so reviews still work — this only affects your own terminal.</div></div>
+      <div class="hint">Your active account is <b>${id.ghActive || "?"}</b>, Sift reviews as <b>${id.login}</b>.
+      Sift pins its own token so reviews still work — this only affects your own terminal.</div></div>
       <button class="small" onclick="act('fix-account')">Switch</button></div>`);
   if ((cfg.repos || []).length === 0)
     B.push(`<div class="banner warn"><div>📁</div><div class="grow"><b>No repositories yet</b>
-      <div class="hint">Add one below and the Goblin starts watching for review requests.</div></div></div>`);
+      <div class="hint">Add one below and Sift starts watching for review requests.</div></div></div>`);
   if (off)
-    B.push(`<div class="banner warn"><div>⏻</div><div class="grow"><b>The Goblin has left his post</b>
-      <div class="hint">Nothing is reviewed until you put him back on duty.</div></div>
+    B.push(`<div class="banner warn"><div>⏻</div><div class="grow"><b>Sift is off</b>
+      <div class="hint">Nothing is reviewed until you turn it back on.</div></div>
       <button class="small primary" onclick="act('on')">Turn on</button></div>`);
   // Notify only — there is no button here on purpose. Applying an update
   // rewrites the running code and reloads launchd; that stays a human's call.
   const up = st.update || {};
   if (up.available && up.latest)
     B.push(`<div class="banner"><div>⬆️</div><div class="grow"><b>Version ${esc(up.latest)} is out</b>
-      <div class="hint">You're on ${esc((st.goblin || {}).version || "?")}. To update, run
-      <code>git pull &amp;&amp; ./install.sh</code> in your goblin clone.</div></div></div>`);
+      <div class="hint">You're on ${esc((st.sift || {}).version || "?")}. To update, run
+      <code>git pull &amp;&amp; ./install.sh</code> in your sift clone.</div></div></div>`);
   $("banners").innerHTML = B.join("");
 
   $("power").checked = !off;
@@ -412,10 +412,10 @@ function render() {
     $("verdict").value = cfg.verdictMode || "comment";
   }
   $("verdictHint").textContent = cfg.verdictMode === "comment"
-    ? "reviews post as comments — the Goblin never approves or blocks"
+    ? "reviews post as comments — Sift never approves or blocks"
     : cfg.verdictMode === "request-changes"
-      ? "the Goblin can formally request changes under your account"
-      : "the Goblin may approve — this counts as YOUR approval on GitHub";
+      ? "Sift can formally request changes under your account"
+      : "Sift may approve — this counts as YOUR approval on GitHub";
   $("intent").checked = cfg.postIntentComment !== false;
   $("incr").checked = cfg.incrementalReview !== false;
   const n = cfg.notify || {};
@@ -433,9 +433,9 @@ function render() {
 
   $("fleet").innerHTML = ((cfg.fleet || []).map(f =>
     `<span class="tag">${f}<button onclick="act('fleet',['rm','${f}'])" title="remove">×</button></span>`).join("")
-    || '<div class="empty">just you — add teammates who also run the Goblin</div>');
+    || '<div class="empty">just you — add teammates who also run Sift</div>');
 
-  $("foot").textContent = `${(st.goblin || {}).name || "The Merge Goblin"} v${(st.goblin || {}).version || ""} · ${S.home}`;
+  $("foot").textContent = `${(st.sift || {}).name || "Sift"} v${(st.sift || {}).version || ""} · ${S.home}`;
 
   // history
   const h = S.history || [];
@@ -488,7 +488,7 @@ $("interval").onchange = async () => {
 $("verdict").onchange = async () => {
   const v = $("verdict").value;
   if (v === "full" && !confirm(
-    "Full mode lets the Goblin APPROVE pull requests.\n\n" +
+    "Full mode lets Sift APPROVE pull requests.\n\n" +
     "Reviews post from your own GitHub account, so an approval counts as yours " +
     "and clears the review request.\n\nAre you sure?")) { render(); return; }
   await setCfg(".verdictMode", v);

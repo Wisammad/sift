@@ -1,14 +1,14 @@
-//  StateStore.swift — what the goblin currently knows, and how it finds out.
+//  StateStore.swift — what the sift currently knows, and how it finds out.
 //
 //  Two sources:
 //
-//    1. ~/.goblin/uistate.json and ~/.goblin/inbox.json, watched for changes.
+//    1. ~/.sift/uistate.json and ~/.sift/inbox.json, watched for changes.
 //       The watch is on the DIRECTORY, not the files. Every writer in lib/ ends
 //       with `mv "$X.tmp" "$X"`, so the inode we would have been watching is
 //       orphaned by the first write and we would get exactly one event, ever.
 //       Watching the directory for .write survives replacement.
 //
-//    2. `goblin status --json` every five minutes, and on popover open. Some
+//    2. `sift status --json` every five minutes, and on popover open. Some
 //       facts have no file write to hang an event off: whether launchd still has
 //       the review agent loaded, and which gh account is active. Those only
 //       become true again when something asks.
@@ -100,7 +100,7 @@ struct PullRequest {
     }
 }
 
-struct GoblinState {
+struct SiftState {
     var ui: JSON = JSON(nil)
     var inbox: JSON = JSON(nil)
     var config: JSON = JSON(nil)
@@ -111,9 +111,9 @@ struct GoblinState {
     var loginItemEnabled: Bool = false
 
     // --- identity of the product ------------------------------------------
-    var name: String { ui["goblin"]["name"].string("The Merge Goblin") }
-    var shortName: String { "Merge Goblin" }
-    var version: String { ui["goblin"]["version"].string("") }
+    var name: String { ui["sift"]["name"].string("Sift") }
+    var shortName: String { "Sift" }
+    var version: String { ui["sift"]["version"].string("") }
 
     // --- lifecycle --------------------------------------------------------
     var stateName: String { ui["state"].string("idle") }
@@ -132,13 +132,13 @@ struct GoblinState {
 
     // --- the bar ----------------------------------------------------------
     /// The glyph name comes FROM BASH. Swift is a name -> NSImage lookup and
-    /// nothing more, so changing when the goblin looks worried is a one-line
+    /// nothing more, so changing when the sift looks worried is a one-line
     /// change in lib/, not a rebuild. The fallback below only runs against a
     /// state file written by a version that does not set bar.glyph yet.
     var glyph: BarGlyph {
         // The one policy Swift keeps for itself: an unfinished set-up always looks
         // like a problem, whatever bash said. Every other state is cosmetic, but
-        // "the goblin has never been configured and is therefore doing nothing"
+        // "the sift has never been configured and is therefore doing nothing"
         // must not be able to render as a calm idle face — that is the state a
         // user would leave alone for a week.
         if !setupComplete { return .error }
@@ -242,12 +242,12 @@ final class StateStore {
 
     static let shared = StateStore()
 
-    private(set) var state = GoblinState()
+    private(set) var state = SiftState()
 
     /// Called on the main queue whenever anything changed.
-    var onChange: ((GoblinState) -> Void)?
+    var onChange: ((SiftState) -> Void)?
 
-    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "goblin", category: "state")
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "sift", category: "state")
     private var source: DispatchSourceFileSystemObject?
     private var directoryFD: Int32 = -1
     private var debounce: DispatchWorkItem?
@@ -282,7 +282,7 @@ final class StateStore {
     /// Re-reads everything from disk. Cheap: three small JSON files and the tail
     /// of one log, no subprocess.
     func reloadFromDisk(notify: Bool) {
-        var next = GoblinState()
+        var next = SiftState()
         next.ui = JSON.read(path: CLI.shared.uiStatePath)
         next.inbox = JSON.read(path: CLI.shared.inboxPath)
         next.config = JSON.read(path: CLI.shared.configPath)
@@ -403,15 +403,15 @@ final class StateStore {
 
 /// The login item is a LaunchAgent (see templates/bar-agent.plist.tmpl for why it
 /// is not SMAppService). Swift only ever reads its existence; writing it goes
-/// through `goblin app login-item on|off` so there is one implementation.
+/// through `sift app login-item on|off` so there is one implementation.
 enum LoginItem {
     static var label: String {
-        // Mirrors goblin_agent_label() in lib/paths.sh, plus ".bar".
+        // Mirrors sift_agent_label() in lib/paths.sh, plus ".bar".
         let user = NSUserName().unicodeScalars
             .filter { CharacterSet.alphanumerics.contains($0) || $0 == "." || $0 == "_" || $0 == "-" }
             .map(String.init)
             .joined()
-        return "com.\(user.isEmpty ? "user" : user).goblin.bar"
+        return "com.\(user.isEmpty ? "user" : user).sift.bar"
     }
 
     static var plistPath: String {

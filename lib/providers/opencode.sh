@@ -37,9 +37,9 @@ provider_opencode_probe() {
 provider_opencode_review() {
   local pf="$1" dir="$2" schema="$3" out="$4" raw="$5"
   local bin model t0 rc=0
-  bin="$(provider_opencode_bin)" || { GOBLIN_P_ERRKIND=other; GOBLIN_P_ERRMSG="opencode not found"; return 1; }
-  model="${GOBLIN_MODEL_OVERRIDE:-$(cfg_get '.providers.opencode.model' '')}"
-  model="${model:-$GOBLIN_OPENCODE_DEFAULT_MODEL}"
+  bin="$(provider_opencode_bin)" || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="opencode not found"; return 1; }
+  model="${SIFT_MODEL_OVERRIDE:-$(cfg_get '.providers.opencode.model' '')}"
+  model="${model:-$SIFT_OPENCODE_DEFAULT_MODEL}"
   t0="$(now_epoch)"
 
   # The `plan` agent is opencode's read-only one: the review reads the scratch
@@ -50,10 +50,10 @@ provider_opencode_review() {
       > "$raw/stdout.json" 2> "$raw/stderr.txt" < "$pf"
   ) || rc=$?
 
-  GOBLIN_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
-  GOBLIN_P_MODEL="$model"
-  GOBLIN_P_COST_KNOWN=false; GOBLIN_P_COST_USD=0
-  GOBLIN_P_TOKENS_IN=0; GOBLIN_P_TOKENS_OUT=0; GOBLIN_P_TURNS=0
+  SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
+  SIFT_P_MODEL="$model"
+  SIFT_P_COST_KNOWN=false; SIFT_P_COST_USD=0
+  SIFT_P_TOKENS_IN=0; SIFT_P_TOKENS_OUT=0; SIFT_P_TURNS=0
 
   # Errors arrive as a {"type":"error"} event on stdout (exit 1), e.g. a paid
   # model on an account with no credits.
@@ -63,8 +63,8 @@ provider_opencode_review() {
   if [ "$rc" != "0" ] || [ -n "$oc_msg" ]; then
     [ -z "$oc_msg" ] && oc_msg="$(head -c 300 "$raw/stderr.txt" 2>/dev/null)"
     [ -z "$oc_msg" ] && oc_msg="opencode exited $rc with no output on stdout or stderr"
-    GOBLIN_P_ERRKIND="$(provider_classify_error "$oc_msg")"
-    GOBLIN_P_ERRMSG="$(printf '%s' "$oc_msg" | head -c 300)"
+    SIFT_P_ERRKIND="$(provider_classify_error "$oc_msg")"
+    SIFT_P_ERRMSG="$(printf '%s' "$oc_msg" | head -c 300)"
     return 1
   fi
 
@@ -73,6 +73,6 @@ provider_opencode_review() {
     > "$raw/last.txt" 2>/dev/null
 
   findings_extract "$raw/last.txt" "$out" && return 0
-  GOBLIN_P_ERRKIND=bad_output; GOBLIN_P_ERRMSG="no JSON in response"
+  SIFT_P_ERRKIND=bad_output; SIFT_P_ERRMSG="no JSON in response"
   return 2
 }

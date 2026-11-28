@@ -25,7 +25,7 @@
 # had a changed file the API served on the next request.
 diff_fetch_files() {
   local slug="$1" pr="$2" out="$3" raw="$3.raw" err="$3.err" i=0
-  GOBLIN_FETCH_ERR=""
+  SIFT_FETCH_ERR=""
   while [ "$i" -lt 3 ]; do
     if gh api --paginate "repos/$slug/pulls/$pr/files?per_page=100" \
          --jq '.[] | {filename, status, additions, deletions, patch}' > "$raw" 2>"$err"; then
@@ -36,7 +36,7 @@ diff_fetch_files() {
       # gh succeeded and reported nothing: that is an answer, not a blip.
       echo '[]' > "$out"; rm -f "$raw" "$err"; return 1
     fi
-    GOBLIN_FETCH_ERR="$(head -c 200 "$err" 2>/dev/null)"
+    SIFT_FETCH_ERR="$(head -c 200 "$err" 2>/dev/null)"
     i=$((i + 1)); [ "$i" -lt 3 ] && sleep 2
   done
   echo '[]' > "$out"; rm -f "$raw" "$err"

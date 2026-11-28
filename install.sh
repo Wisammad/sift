@@ -1,36 +1,37 @@
 #!/usr/bin/env bash
 #
-# install.sh — put the Merge Goblin on duty. Safe to re-run; that's the upgrade path.
+# install.sh — put Sift to work. Safe to re-run; that's the upgrade path.
 #
 #   ./install.sh                       interactive
 #   ./install.sh --non-interactive     accept all defaults
 #   ./install.sh --no-agent            don't schedule it
 #   ./install.sh --no-app              skip the control panel app
-#   ./install.sh --home <dir>          state somewhere other than ~/.goblin
+#   ./install.sh --home <dir>          state somewhere other than ~/.sift
 
 set -uo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/brand.sh"
+. "$SRC/lib/legacy.sh"
 
 INTERACTIVE=true; WITH_AGENT=true; WITH_MENU=true
-GOBLIN_HOME="${GOBLIN_HOME:-$HOME/.$GOBLIN_SLUG}"
+SIFT_HOME="${SIFT_HOME:-$HOME/.$SIFT_SLUG}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --non-interactive|-y) INTERACTIVE=false; shift ;;
     --no-agent) WITH_AGENT=false; shift ;;
     --no-menu|--no-app) WITH_MENU=false; shift ;;
-    --home)     GOBLIN_HOME="$2"; shift 2 ;;
+    --home)     SIFT_HOME="$2"; shift 2 ;;
     -h|--help)  sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
 
-# The app is installed into GOBLIN_HOME/app rather than run from the clone: launchd
+# The app is installed into SIFT_HOME/app rather than run from the clone: launchd
 # cannot read ~/Documents, ~/Desktop and friends under macOS TCC, so a checkout
 # there would work by hand and silently fail on a schedule.
-APP="$GOBLIN_HOME/app"
-export GOBLIN_HOME GOBLIN_APP="$APP"
+APP="$SIFT_HOME/app"
+export SIFT_HOME SIFT_APP="$APP"
 
 say()  { printf '%s\n' "$*"; }
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
@@ -61,7 +62,12 @@ ask_valid() { # ask_valid <regex> <complaint> <prompt> <default>
   done
 }
 
-printf '\n  %s — %s\n  installing to %s\n\n' "$GOBLIN_NAME" "$GOBLIN_TAGLINE" "$GOBLIN_HOME"
+printf '\n  %s — %s\n  installing to %s\n\n' "$SIFT_NAME" "$SIFT_TAGLINE" "$SIFT_HOME"
+
+# --- 0. upgrade from the old name (goblin) ---------------------------------
+# Stop the old scheduler first so nothing writes into the state while it moves.
+sift_legacy_cleanup
+sift_migrate_state
 
 # --- 1. dependencies ------------------------------------------------------
 say "dependencies"
@@ -79,7 +85,7 @@ if ! gh auth status >/dev/null 2>&1; then
 fi
 
 # --- 2. an AI provider ----------------------------------------------------
-say ""; say "ai providers (the Goblin uses a subscription you already have)"
+say ""; say "ai providers (Sift uses a subscription you already have)"
 found=""
 command -v claude       >/dev/null 2>&1 && { ok "claude";       found="$found claude"; }
 command -v codex        >/dev/null 2>&1 && { ok "codex";        found="$found codex"; }
@@ -97,8 +103,8 @@ DEFAULT_PROVIDER="$(printf '%s' "$found" | awk '{print $1}')"
 
 # --- 3. copy the app ------------------------------------------------------
 say ""; say "installing"
-mkdir -p "$GOBLIN_HOME" "$APP" || { err "cannot create $GOBLIN_HOME"; exit 1; }
-# app/ and app-tests/ come too: `goblin app rebuild` has to work from the INSTALLED
+mkdir -p "$SIFT_HOME" "$APP" || { err "cannot create $SIFT_HOME"; exit 1; }
+# app/ and app-tests/ come too: `sift app rebuild` has to work from the INSTALLED
 # copy, because the clone may be in ~/Documents where launchd cannot read it — and
 # the whole reason the runtime lives here is that TCC restriction. Without the
 # sources, app_build silently skipped and the installer reported success while
@@ -108,13 +114,13 @@ rm -rf "${APP:?}/lib" "${APP:?}/bin" "${APP:?}/share" "${APP:?}/templates" \
        "${APP:?}/app" "${APP:?}/app-tests"
 cp -R "$SRC/lib" "$SRC/bin" "$SRC/share" "$SRC/templates" \
       "$SRC/app" "$SRC/app-tests" "$APP/" 2>/dev/null
-chmod +x "$APP/bin/$GOBLIN_SLUG"
+chmod +x "$APP/bin/$SIFT_SLUG"
 ok "app  → $APP"
 
 # CLI on PATH. ~/.local/bin doesn't need sudo and is on modern macOS PATHs.
 BINDIR="$HOME/.local/bin"; mkdir -p "$BINDIR"
-ln -sf "$APP/bin/$GOBLIN_SLUG" "$BINDIR/$GOBLIN_SLUG"
-ok "cli  → $BINDIR/$GOBLIN_SLUG"
+ln -sf "$APP/bin/$SIFT_SLUG" "$BINDIR/$SIFT_SLUG"
+ok "cli  → $BINDIR/$SIFT_SLUG"
 case ":$PATH:" in
   *":$BINDIR:"*) ;;
   *) warn "$BINDIR is not on your PATH — add to ~/.zshrc:"
@@ -145,7 +151,7 @@ if ! LOGIN="$(ask_valid '^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$' \
       "a github username is letters, digits and single dashes, never leading/trailing — an email is not one" \
       "  github username" "$CUR_LOGIN")"; then
   err "'$CUR_LOGIN' is not a github username — set one and re-run:"
-  say "        $GOBLIN_SLUG config set .identity.githubLogin <username>"
+  say "        $SIFT_SLUG config set .identity.githubLogin <username>"
   exit 1
 fi
 cfg_set --arg l "$LOGIN" '.identity.githubLogin = $l'
@@ -184,7 +190,7 @@ if [ -z "$(cfg_repos_enabled)" ]; then
   if [ -n "$GUESS" ]; then
     say "       owner/name. return accepts $GUESS — type 'none' to watch nothing yet."
   else
-    say "       owner/name — e.g. $LOGIN/my-app. return skips; add repos later with '$GOBLIN_SLUG ui'."
+    say "       owner/name — e.g. $LOGIN/my-app. return skips; add repos later with '$SIFT_SLUG ui'."
   fi
   if ! REPO="$(ask_valid '^$|^none$|^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$' \
         "a repo looks like owner/name — one slash, no url ('none' to skip)" \
@@ -194,14 +200,14 @@ if [ -z "$(cfg_repos_enabled)" ]; then
   fi
   [ "$REPO" = "none" ] && REPO=""
   if [ -n "$REPO" ]; then cfg_repo_add "$REPO"; ok "watching $REPO"
-  else ok "no repo yet — add one with '$GOBLIN_SLUG ui'"; fi
+  else ok "no repo yet — add one with '$SIFT_SLUG ui'"; fi
 fi
 
 # --- 5. migrate -----------------------------------------------------------
-if [ -f "$HOME/conductor/prauto.config.json" ] && [ ! -f "$GOBLIN_HOME/.migrated" ]; then
+if [ -f "$HOME/conductor/prauto.config.json" ] && [ ! -f "$SIFT_HOME/.migrated" ]; then
   say ""
   if [ "$(ask "  import history from the old prauto setup? (y/n)" y)" = "y" ]; then
-    "$APP/bin/$GOBLIN_SLUG" migrate || true
+    "$APP/bin/$SIFT_SLUG" migrate || true
   fi
 fi
 
@@ -211,9 +217,9 @@ if [ "$WITH_AGENT" = true ]; then
   INTERVAL="$(cfg_get '.intervalSeconds' 300)"
   mkdir -p "$HOME/Library/LaunchAgents"
   sed -e "s|__LABEL__|$AGENT_LABEL|g" \
-      -e "s|__CLI__|$APP/bin/$GOBLIN_SLUG|g" \
-      -e "s|__GOBLIN_HOME__|$GOBLIN_HOME|g" \
-      -e "s|__GOBLIN_APP__|$APP|g" \
+      -e "s|__CLI__|$APP/bin/$SIFT_SLUG|g" \
+      -e "s|__SIFT_HOME__|$SIFT_HOME|g" \
+      -e "s|__SIFT_APP__|$APP|g" \
       -e "s|__INTERVAL__|$INTERVAL|g" \
       "$APP/templates/launchd.plist.tmpl" > "$AGENT_PLIST"
   if plutil -lint "$AGENT_PLIST" >/dev/null 2>&1; then
@@ -223,7 +229,7 @@ if [ "$WITH_AGENT" = true ]; then
     if agent_running; then ok "scheduled every ${INTERVAL}s ($AGENT_LABEL)"
     else
       err "the scheduler did not load — nothing will be reviewed until it does"
-      say "        try:  $GOBLIN_SLUG agent start     then:  $GOBLIN_SLUG doctor"
+      say "        try:  $SIFT_SLUG agent start     then:  $SIFT_SLUG doctor"
     fi
   else
     err "generated plist is invalid: $AGENT_PLIST"
@@ -233,14 +239,14 @@ fi
 # --- 7. menu bar app ------------------------------------------------------
 # Built here rather than shipped: the app is ad-hoc signed on the machine it runs
 # on, so there is nothing to notarise and no Gatekeeper prompt. app_build stages
-# into $GOBLIN_HOME/build and swaps the finished bundle into place, so a running
+# into $SIFT_HOME/build and swaps the finished bundle into place, so a running
 # app is never modified underneath itself.
 #
 # It REPLACES the bundle rather than writing into it. The previous version of this
 # step wrote a plist and a launcher script into whatever already existed at that
 # path, which meant an older bundle survived in pieces: the 0.3.x app kept its
-# compiled binary while losing the GBLCLIPath key that tells it where the CLI is,
-# and every action in the panel then failed with "the Merge Goblin CLI path is
+# compiled binary while losing the SFTCLIPath key that tells it where the CLI is,
+# and every action in the panel then failed with "Sift CLI path is
 # missing from the app bundle". A bundle is replaced whole or not at all.
 if [ "$WITH_MENU" = true ]; then
   say ""; say "menu bar app"
@@ -249,25 +255,25 @@ if [ "$WITH_MENU" = true ]; then
   if app_install; then
     ok "app  → $APP_BUNDLE"
   else
-    warn "the menu bar app did not build — the CLI and 'goblin ui' work without it"
+    warn "the menu bar app did not build — the CLI and 'sift ui' work without it"
   fi
 fi
 
 # --- 8. checkup -----------------------------------------------------------
 say ""
-"$APP/bin/$GOBLIN_SLUG" doctor || true
+"$APP/bin/$SIFT_SLUG" doctor || true
 
 cat <<EOF
 
-  $GOBLIN_EMOJI  $GOBLIN_NAME is on duty.
+  $SIFT_EMOJI  $SIFT_NAME is on.
 
-    $GOBLIN_SLUG ui             open the control panel — everything is in there
-    $GOBLIN_SLUG status         where things stand
-    $GOBLIN_SLUG run --plan     dry run: see what it would post, post nothing
-    $GOBLIN_SLUG off / $GOBLIN_SLUG on   master switch
-    $GOBLIN_SLUG doctor         diagnose anything odd
+    $SIFT_SLUG ui             open the control panel — everything is in there
+    $SIFT_SLUG status         where things stand
+    $SIFT_SLUG run --plan     dry run: see what it would post, post nothing
+    $SIFT_SLUG off / $SIFT_SLUG on   master switch
+    $SIFT_SLUG doctor         diagnose anything odd
 
-  $GOBLIN_NAME reviews as @$LOGIN using your $PROVIDER subscription, posts one
+  $SIFT_NAME reviews as @$LOGIN using your $PROVIDER subscription, posts one
   clearly-labelled automated review per PR, and never approves or blocks.
 
 EOF

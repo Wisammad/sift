@@ -2,7 +2,7 @@
 //
 //  Wire protocol, matching share/ui/panel.js's `call()`:
 //
-//    request   window.webkit.messageHandlers.goblin.postMessage(
+//    request   window.webkit.messageHandlers.sift.postMessage(
 //                { v: 1, cmd: "<verb>", args: { ... } })       args is an OBJECT
 //
 //    reply     { ok: true,  data: <parsed json | string | null>, state: <push> }
@@ -15,7 +15,7 @@
 //              busy      a duplicate request was already in flight
 //
 //  A refusal RESOLVES with ok:false rather than rejecting. panel.js treats a
-//  rejected promise as "lost contact with the Goblin" and shows an alarming
+//  rejected promise as "lost contact with Sift" and shows an alarming
 //  banner, which is wrong for "you cannot do that".
 //
 //  Refusals are logged with os_log, verb name only. The payload is never logged:
@@ -29,13 +29,13 @@ import os
 @MainActor
 final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
 
-    static let handlerName = "goblin"
+    static let handlerName = "sift"
 
     /// Set by AppDelegate. Called after any mutation so the menu bar and the
     /// panel agree without waiting for the file watcher's debounce.
     var onStateChanged: (() -> Void)?
 
-    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "goblin", category: "bridge")
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "sift", category: "bridge")
     /// Collapses a user hammering a toggle into one CLI run per verb.
     private var inFlight: Set<String> = []
 
@@ -136,7 +136,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case .notFound(let message):
             return Bridge.failure(code: "notFound", message: message)
         case .timeout:
-            return Bridge.failure(code: "timeout", message: "the Goblin took too long and was stopped")
+            return Bridge.failure(code: "timeout", message: "Sift took too long and was stopped")
         case .cliError(let message, let exit):
             return Bridge.failure(code: "cliError", message: message, exit: exit)
         }
@@ -195,7 +195,7 @@ enum LocalActions {
 /// The "Copy diagnostics" payload. Built from state already in memory: no
 /// subprocess, and nothing here that is not already visible in the panel.
 enum Diagnostics {
-    static func text(for state: GoblinState) -> String {
+    static func text(for state: SiftState) -> String {
         var lines: [String] = []
         lines.append("\(state.name) \(state.version)")
         lines.append("app        \(Bundle.main.bundleIdentifier ?? "?") "

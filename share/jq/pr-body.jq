@@ -8,7 +8,7 @@
 #   1. Budget. The block is thousands of characters of URL-encoded text, and the
 #      caller truncates the body to a fixed size. The human-written description
 #      — the part that says what the change is FOR — gets pushed out.
-#   2. Noise. On PR #1440 the Goblin reported Greptile's "Fix All in Cursor"
+#   2. Noise. On PR #1440 Sift reported Greptile's "Fix All in Cursor"
 #      buttons as a prompt-injection attempt and spent a finding on it.
 #
 # Strip the machinery, keep the prose. Anything genuinely written by a person

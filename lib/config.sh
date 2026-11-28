@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # config.sh — the config plane. Ported from prauto-lib.sh, same function names.
 
-GOBLIN_CONFIG_SCHEMA_VERSION=4
+SIFT_CONFIG_SCHEMA_VERSION=4
 
 # Defaults are also the migration target: cfg_backfill adds any missing key
 # without ever overwriting a user's value.
-goblin_default_config() {
+sift_default_config() {
   cat <<JSON
 {
-  "schemaVersion": $GOBLIN_CONFIG_SCHEMA_VERSION,
+  "schemaVersion": $SIFT_CONFIG_SCHEMA_VERSION,
   "identity": { "githubLogin": "" },
   "enabled": true,
   "snoozeUntil": 0,
@@ -17,8 +17,8 @@ goblin_default_config() {
   "providers": {
     "claude": { "model": "opus", "bin": "" },
     "codex":  { "model": "", "reasoningEffort": "medium", "bin": "" },
-    "cursor": { "model": "$GOBLIN_CURSOR_DEFAULT_MODEL", "bin": "" },
-    "opencode": { "model": "$GOBLIN_OPENCODE_DEFAULT_MODEL", "bin": "" }
+    "cursor": { "model": "$SIFT_CURSOR_DEFAULT_MODEL", "bin": "" },
+    "opencode": { "model": "$SIFT_OPENCODE_DEFAULT_MODEL", "bin": "" }
   },
   "providerFallback": [],
   "timeoutSecs": 900,
@@ -54,9 +54,9 @@ JSON
 cfg_read() { cat "$CONFIG" 2>/dev/null; }
 
 cfg_ensure() {
-  goblin_ensure_dirs
+  sift_ensure_dirs
   if ! cfg_read | json_ok; then
-    goblin_default_config > "$CONFIG"
+    sift_default_config > "$CONFIG"
   fi
 }
 
@@ -95,8 +95,8 @@ cfg_backfill_defaults() {
   # Read the version BEFORE the merge stamps the new one on: cfg_migrate_values
   # needs to know where this install is coming from.
   was="$(cfg_get '.schemaVersion' 0)"
-  merged="$(jq -s '.[0] * .[1] | .schemaVersion = '"$GOBLIN_CONFIG_SCHEMA_VERSION" \
-    <(goblin_default_config) "$CONFIG" 2>/dev/null)"
+  merged="$(jq -s '.[0] * .[1] | .schemaVersion = '"$SIFT_CONFIG_SCHEMA_VERSION" \
+    <(sift_default_config) "$CONFIG" 2>/dev/null)"
   [ -n "$merged" ] && printf '%s\n' "$merged" > "$CONFIG.tmp" && mv "$CONFIG.tmp" "$CONFIG"
   cfg_migrate_values "$was"
 }
@@ -115,7 +115,7 @@ cfg_migrate_values() {
   # the same explicit default a fresh install now gets; anyone who did pick one
   # — including a deliberate blank, meaning "let the CLI decide" — keeps it.
   if [ "$was" -lt 3 ]; then
-    cfg_set --arg m "$GOBLIN_CURSOR_DEFAULT_MODEL" \
+    cfg_set --arg m "$SIFT_CURSOR_DEFAULT_MODEL" \
       'if ((.providers.cursor.model // "") == "") then .providers.cursor.model = $m else . end'
   fi
 
@@ -165,8 +165,8 @@ cfg_repo_set_field() {
 cfg_repo_rm()     { cfg_set --arg s "$1" '.repos |= map(select(.slug != $s))'; }
 cfg_repo_enable() { cfg_set --arg s "$1" --argjson e "$2" '.repos |= map(if .slug == $s then .enabled = $e else . end)'; }
 
-# The GitHub login the Goblin reviews as. Config first, then the active gh account.
-goblin_login() {
+# The GitHub login Sift reviews as. Config first, then the active gh account.
+sift_login() {
   local l; l="$(cfg_get '.identity.githubLogin' '')"
   if [ -z "$l" ]; then l="$(gh api user --jq .login 2>/dev/null)"; fi
   printf '%s' "$l"

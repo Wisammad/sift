@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# update.sh — tell people a newer Goblin exists. It NEVER installs anything.
+# update.sh — tell people a newer Sift exists. It NEVER installs anything.
 #
 # Deliberately notify-only. Applying an update means overwriting the code that
 # is currently executing, reloading launchd and replacing the .app bundle, and a
@@ -10,7 +10,7 @@
 # The check is one authenticated `gh api` call per day, to this project's own
 # repo, piggybacked on a scheduled run that was going to talk to GitHub anyway.
 # Every failure path is silent: offline, rate-limited, repo moved or renamed all
-# leave the Goblin doing its job without a word about updates.
+# leave Sift doing its job without a word about updates.
 
 UPDATE_CHECK_DEFAULT_SECS=86400
 
@@ -38,10 +38,10 @@ update_newer() {
 # you. Not a release tag: tags could sit ahead of or behind what a pull installs,
 # and the whole point is to describe the upgrade the user will actually perform.
 update_remote_version() {
-  gh api "repos/$GOBLIN_REPO_SLUG/contents/lib/brand.sh" \
+  gh api "repos/$SIFT_REPO_SLUG/contents/lib/brand.sh" \
      -H "Accept: application/vnd.github.raw" 2>/dev/null \
-    | grep -m1 '^GOBLIN_VERSION=' \
-    | sed -e 's/^GOBLIN_VERSION=//' -e 's/["'\'']//g' -e 's/[[:space:]#].*$//' \
+    | grep -m1 '^SIFT_VERSION=' \
+    | sed -e 's/^SIFT_VERSION=//' -e 's/["'\'']//g' -e 's/[[:space:]#].*$//' \
     | tr -cd '0-9.'
 }
 
@@ -58,7 +58,7 @@ update_available() {
   # A cached "available" from before an upgrade must not outlive it, so re-check
   # the recorded version against the one running right now.
   local latest; latest="$(update_field '.latest' '')"
-  update_newer "$latest" "$GOBLIN_VERSION" || return 1
+  update_newer "$latest" "$SIFT_VERSION" || return 1
   printf '%s' "$latest"
 }
 
@@ -76,36 +76,36 @@ update_check() {
     [ "$(cfg_get '.update.notify' true)" = true ] || return 0
     update_check_due || return 0
   }
-  goblin_ensure_dirs
+  sift_ensure_dirs
 
   local latest avail=false
   latest="$(update_remote_version)"
   # Stamp checkedAt even when the lookup failed, or an offline machine would
   # retry on every single run for as long as it stays offline.
-  if [ -n "$latest" ] && update_newer "$latest" "$GOBLIN_VERSION"; then avail=true; fi
+  if [ -n "$latest" ] && update_newer "$latest" "$SIFT_VERSION"; then avail=true; fi
   [ -n "$latest" ] || latest="$(update_field '.latest' '')"
 
   # Exact-PR audits can run concurrently and each calls update_check at the end
-  # of its own run; see goblin_state_lock in core.sh for why a fixed temp path
+  # of its own run; see sift_state_lock in core.sh for why a fixed temp path
   # is not safe under that even though this file is low-traffic. The lock can
   # time out and return failure while another process still holds it, so only
   # unlock when this call actually acquired it.
-  local locked=false; goblin_state_lock update && locked=true
-  jq -nc --arg latest "$latest" --arg current "$GOBLIN_VERSION" \
-     --arg url "$GOBLIN_REPO_URL" --argjson avail "$avail" \
+  local locked=false; sift_state_lock update && locked=true
+  jq -nc --arg latest "$latest" --arg current "$SIFT_VERSION" \
+     --arg url "$SIFT_REPO_URL" --argjson avail "$avail" \
      --argjson at "$(now_epoch)" \
      '{checkedAt:$at, latest:$latest, current:$current, available:$avail, url:$url}' \
      > "$UPDATE_STATE.tmp" 2>/dev/null \
     && mv "$UPDATE_STATE.tmp" "$UPDATE_STATE" \
     || rm -f "$UPDATE_STATE.tmp" 2>/dev/null
-  [ "$locked" = true ] && goblin_state_unlock update
+  [ "$locked" = true ] && sift_state_unlock update
   return 0
 }
 
 # What to tell someone to do about it. There is no recorded clone path, so this
 # names the repo rather than pretending to know where their checkout is.
 update_instructions() {
-  printf 'in your %s clone: git pull && ./install.sh' "$GOBLIN_SLUG"
+  printf 'in your %s clone: git pull && ./install.sh' "$SIFT_SLUG"
 }
 
 cmd_update() {
@@ -114,13 +114,13 @@ cmd_update() {
   local latest
   if latest="$(update_available)"; then
     printf '%s %s v%s → v%s is out\n  %s\n' \
-      "$GOBLIN_EMOJI" "$GOBLIN_NAME" "$GOBLIN_VERSION" "$latest" "$(update_instructions)"
+      "$SIFT_EMOJI" "$SIFT_NAME" "$SIFT_VERSION" "$latest" "$(update_instructions)"
     return 0
   fi
   local seen; seen="$(update_field '.latest' '')"
   if [ -z "$seen" ]; then
-    printf 'could not reach %s — nothing changed\n' "$GOBLIN_REPO_SLUG"
+    printf 'could not reach %s — nothing changed\n' "$SIFT_REPO_SLUG"
   else
-    printf '%s %s v%s is current\n' "$GOBLIN_EMOJI" "$GOBLIN_NAME" "$GOBLIN_VERSION"
+    printf '%s %s v%s is current\n' "$SIFT_EMOJI" "$SIFT_NAME" "$SIFT_VERSION"
   fi
 }

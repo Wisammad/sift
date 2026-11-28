@@ -35,7 +35,7 @@ cmd_doctor() {
   cfg_ensure; cfg_backfill_defaults
   . "$LIB_DIR/providers.sh"; . "$LIB_DIR/github.sh"
 
-  [ "$DOC_AS_JSON" = false ] && printf '\n%s %s v%s — checkup\n\n' "$GOBLIN_EMOJI" "$GOBLIN_NAME" "$GOBLIN_VERSION"
+  [ "$DOC_AS_JSON" = false ] && printf '\n%s %s v%s — checkup\n\n' "$SIFT_EMOJI" "$SIFT_NAME" "$SIFT_VERSION"
 
   doctor_deps
   doctor_identity
@@ -83,14 +83,14 @@ doctor_identity() {
   if [ -z "$want" ]; then
     if [ -n "$active" ]; then
       _doc warn "github identity" "not pinned (using active account '$active')" \
-        "$GOBLIN_SLUG config set .identity.githubLogin $active"
+        "$SIFT_SLUG config set .identity.githubLogin $active"
       want="$active"
     else
       _doc fail "github identity" "no account" "gh auth login"; return
     fi
   fi
 
-  # The token, not the active account, is what actually matters — the Goblin pins it.
+  # The token, not the active account, is what actually matters — Sift pins it.
   local tok whoami
   tok="$(gh auth token --user "$want" 2>/dev/null)"
   if [ -z "$tok" ]; then
@@ -102,7 +102,7 @@ doctor_identity() {
     # "unknown flag" error and a redundant re-login before anyone looked at config.
     if [ -n "$active" ] && [ "$active" != "$want" ]; then
       _doc fail "github identity" "set to '$want', but gh is logged in as '$active'" \
-        "$GOBLIN_SLUG config set .identity.githubLogin $active"
+        "$SIFT_SLUG config set .identity.githubLogin $active"
     else
       _doc fail "github token" "no stored token for '$want'" "gh auth login"
     fi
@@ -115,8 +115,8 @@ doctor_identity() {
     # tool you reach for when something is already wrong; sending you after the
     # wrong cause is worse here than anywhere else.
     _doc warn "github token" "could not reach the github api to check the token for '$want'" \
-      "transient — re-run $GOBLIN_SLUG doctor"
-    GOBLIN_LOGIN="$want"; export GH_TOKEN="$tok"
+      "transient — re-run $SIFT_SLUG doctor"
+    SIFT_LOGIN="$want"; export GH_TOKEN="$tok"
     return
   fi
   if [ "$idrc" -eq 0 ]; then
@@ -124,9 +124,9 @@ doctor_identity() {
     # are one GitHub account, and nudging somebody to "fix" their account over a
     # config typo's capitalisation is advice about nothing.
     if [ "$(lc "$active")" != "$(lc "$want")" ]; then
-      # Not fatal: the Goblin pins the token per call, so this only affects YOUR shell.
-      _doc warn "github account" "the Goblin uses '$want'; your shell's active account is '$active'" \
-        "$GOBLIN_SLUG fix-account   (only needed for your own gh commands)"
+      # Not fatal: Sift pins the token per call, so this only affects YOUR shell.
+      _doc warn "github account" "Sift uses '$want'; your shell's active account is '$active'" \
+        "$SIFT_SLUG fix-account   (only needed for your own gh commands)"
     else
       _doc ok "github account" "$want"
     fi
@@ -135,7 +135,7 @@ doctor_identity() {
     _doc fail "github token" "the stored token for '$want' belongs to '$whoami'" \
       "gh auth logout --user $want && gh auth login"
   fi
-  GOBLIN_LOGIN="$want"; export GH_TOKEN="$tok"
+  SIFT_LOGIN="$want"; export GH_TOKEN="$tok"
 }
 
 doctor_providers() {
@@ -152,7 +152,7 @@ doctor_providers() {
 
   local p; p="$(printf '%s' "$probes" | jq -c --arg c "$cur" '.[] | select(.name == $c)')"
   if [ -z "$p" ] || [ "$(printf '%s' "$p" | jq -r '.available')" != "true" ]; then
-    _doc fail "provider ($cur)" "selected provider is not installed" "$GOBLIN_SLUG provider use <one that is ready>"
+    _doc fail "provider ($cur)" "selected provider is not installed" "$SIFT_SLUG provider use <one that is ready>"
   elif [ "$(printf '%s' "$p" | jq -r '.authed')" != "true" ]; then
     _doc fail "provider ($cur)" "installed but not signed in" "$(printf '%s' "$p" | jq -r '.note')"
   else
@@ -164,7 +164,7 @@ doctor_providers() {
 doctor_repos() {
   local repos; repos="$(cfg_repos_enabled)"
   if [ -z "$repos" ]; then
-    _doc warn repos "none configured" "$GOBLIN_SLUG repos add owner/name"; return
+    _doc warn repos "none configured" "$SIFT_SLUG repos add owner/name"; return
   fi
   local slug dir
   for slug in $repos; do
@@ -172,12 +172,12 @@ doctor_repos() {
     case $? in
       0) _doc ok "repo $slug" "reachable" ;;
       2) _doc warn "repo $slug" "could not reach the github api to check" \
-           "transient — re-run $GOBLIN_SLUG doctor" ;;
+           "transient — re-run $SIFT_SLUG doctor" ;;
       *)
-        _doc fail "repo $slug" "not visible to this account" "check access, or: $GOBLIN_SLUG repos rm $slug"
+        _doc fail "repo $slug" "not visible to this account" "check access, or: $SIFT_SLUG repos rm $slug"
         continue ;;
     esac
-    dir="$(goblin_repo_dir "$slug")"
+    dir="$(sift_repo_dir "$slug")"
     if [ -d "$dir/.git" ] || [ -L "$dir" ]; then
       local dirty; dirty="$(git -C "$dir" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
       if [ "${dirty:-0}" -gt 0 ]; then
@@ -186,7 +186,7 @@ doctor_repos() {
           _doc ok "clone $slug" "was dirty ($dirty files) — cleaned"
         else
           # This exact state silently blocked every checkout once.
-          _doc warn "clone $slug" "$dirty uncommitted file(s) — will block checkouts" "$GOBLIN_SLUG doctor --fix"
+          _doc warn "clone $slug" "$dirty uncommitted file(s) — will block checkouts" "$SIFT_SLUG doctor --fix"
         fi
       else
         _doc ok "clone $slug" "clean"
@@ -202,17 +202,17 @@ doctor_agent() {
     _doc warn "scheduler" "not installed" "./install.sh"; return
   fi
   if agent_disabled; then
-    _doc warn "scheduler" "turned off (persistent)" "$GOBLIN_SLUG on"
+    _doc warn "scheduler" "turned off (persistent)" "$SIFT_SLUG on"
   elif agent_running; then
     _doc ok "scheduler" "loaded · every $(cfg_get '.intervalSeconds' 300)s · $AGENT_LABEL"
   else
     if [ "$DOC_FIX" = true ]; then agent_start; _doc ok "scheduler" "was not loaded — started"
-    else _doc warn "scheduler" "not loaded" "$GOBLIN_SLUG agent start"; fi
+    else _doc warn "scheduler" "not loaded" "$SIFT_SLUG agent start"; fi
   fi
   if [ -d "$LOCKDIR" ]; then
     if [ -n "$(find "$LOCKDIR" -maxdepth 0 -mmin +180 2>/dev/null)" ]; then
       if [ "$DOC_FIX" = true ]; then rm -rf "$LOCKDIR"; _doc ok "lock" "stale lock removed"
-      else _doc warn "lock" "stale lock held" "$GOBLIN_SLUG doctor --fix"; fi
+      else _doc warn "lock" "stale lock held" "$SIFT_SLUG doctor --fix"; fi
     else
       _doc ok "lock" "a run is in progress"
     fi
@@ -223,7 +223,7 @@ doctor_menu() {
   . "$LIB_DIR/ui.sh"
   local py
   if py="$(ui_python)"; then
-    _doc ok "control panel" "ready — run: $GOBLIN_SLUG ui   ($py)"
+    _doc ok "control panel" "ready — run: $SIFT_SLUG ui   ($py)"
   else
     _doc warn "control panel" "needs python3" "xcode-select --install"
   fi
@@ -238,14 +238,14 @@ doctor_state() {
     _doc ok "disk" "${free:-?}GB free"
   fi
   local ver; ver="$(cfg_get '.schemaVersion' 0)"
-  if [ "$ver" != "$GOBLIN_CONFIG_SCHEMA_VERSION" ]; then
-    _doc warn config "schema v$ver, expected v$GOBLIN_CONFIG_SCHEMA_VERSION" "$GOBLIN_SLUG doctor --fix"
+  if [ "$ver" != "$SIFT_CONFIG_SCHEMA_VERSION" ]; then
+    _doc warn config "schema v$ver, expected v$SIFT_CONFIG_SCHEMA_VERSION" "$SIFT_SLUG doctor --fix"
   else
     _doc ok config "v$ver · $CONFIG"
   fi
   local legacy="$HOME/conductor/prauto.config.json"
-  if [ -f "$legacy" ] && [ ! -f "$GOBLIN_HOME/.migrated" ]; then
-    _doc warn "legacy state" "found the old prauto setup" "$GOBLIN_SLUG migrate"
+  if [ -f "$legacy" ] && [ ! -f "$SIFT_HOME/.migrated" ]; then
+    _doc warn "legacy state" "found the old prauto setup" "$SIFT_SLUG migrate"
   fi
   local last; last="$(cat "$STATUS" 2>/dev/null | jq -r '.lastRunFinished // 0' 2>/dev/null)"
   if [ "${last:-0}" -gt 0 ] 2>/dev/null; then
@@ -263,11 +263,11 @@ doctor_update() {
   update_check --force
   local newer
   if newer="$(update_available)"; then
-    _doc warn version "v$GOBLIN_VERSION — v$newer is out" "$(update_instructions)"
+    _doc warn version "v$SIFT_VERSION — v$newer is out" "$(update_instructions)"
   elif [ -z "$(update_field '.latest' '')" ]; then
     # Could not reach GitHub. Not a problem with this install; don't cry wolf.
-    _doc ok version "v$GOBLIN_VERSION · update check unavailable"
+    _doc ok version "v$SIFT_VERSION · update check unavailable"
   else
-    _doc ok version "v$GOBLIN_VERSION is current"
+    _doc ok version "v$SIFT_VERSION is current"
   fi
 }

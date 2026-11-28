@@ -11,7 +11,7 @@
 //
 //  The review engine is a SEPARATE launchd job. This app is a window onto it.
 //  So the two highest-risk confusions are quitting the app expecting reviews to
-//  stop, and turning the goblin off expecting only the window to close. Neither
+//  stop, and turning the sift off expecting only the window to close. Neither
 //  is recoverable by exploring the UI — you find out days later, from the absence
 //  of reviews or from a surprise bill. Both are free to prevent, in the label.
 
@@ -36,7 +36,7 @@ final class MenuController: NSObject {
 
     // MARK: - Building
 
-    func menu(for state: GoblinState) -> NSMenu {
+    func menu(for state: SiftState) -> NSMenu {
         // Refreshing here rather than on a timer: the probe spawns up to three
         // CLIs, and nobody needs that when the menu is closed.
         providerProbe.refreshIfStale()
@@ -59,7 +59,7 @@ final class MenuController: NSObject {
 
     // MARK: - Sections
 
-    private func header(_ menu: NSMenu, _ state: GoblinState) {
+    private func header(_ menu: NSMenu, _ state: SiftState) {
         // bar.tooltip is a fragment ("idle — 3 waiting"), so the name goes in front
         // of it here rather than being baked into bash's string.
         menu.addItem(disabled("👺 \(state.name) — \(state.statusLine)"))
@@ -71,13 +71,13 @@ final class MenuController: NSObject {
     }
 
     /// The rows that mean "something is wrong and here is the one click that
-    /// fixes it". Each is conditional, so a healthy goblin shows none of them.
-    private func problems(_ menu: NSMenu, _ state: GoblinState) {
+    /// fixes it". Each is conditional, so a healthy sift shows none of them.
+    private func problems(_ menu: NSMenu, _ state: SiftState) {
         var added = false
 
         if !state.setupComplete {
             menu.addItem(.separator()); added = true
-            menu.addItem(action("⚠️ Finish setting up the Goblin…") { [weak self] in
+            menu.addItem(action("⚠️ Finish setting up Sift…") { [weak self] in
                 self?.onOpenPanel?(.wizard)
             })
         }
@@ -97,7 +97,7 @@ final class MenuController: NSObject {
             let item = action("⚠️ GitHub is signed in as \(active) — switch back") { [weak self] in
                 self?.run(.fixAccount)
             }
-            item.toolTip = "The Goblin reviews as @\(state.login). "
+            item.toolTip = "Sift reviews as @\(state.login). "
                 + "While another account is active it will find nothing to review."
             menu.addItem(item)
         }
@@ -107,13 +107,13 @@ final class MenuController: NSObject {
             let item = action("⚠️ Review agent is not loaded — start it") { [weak self] in
                 self?.run(.agent(.start))
             }
-            item.toolTip = "The Goblin is switched on but launchd is not running it, "
+            item.toolTip = "Sift is switched on but launchd is not running it, "
                 + "so nothing is on a schedule."
             menu.addItem(item)
         }
     }
 
-    private func inbox(_ menu: NSMenu, _ state: GoblinState) {
+    private func inbox(_ menu: NSMenu, _ state: SiftState) {
         menu.addItem(.separator())
 
         var summary = "\(state.waiting) waiting on the team · \(state.mine) yours"
@@ -141,7 +141,7 @@ final class MenuController: NSObject {
         menu.addItem(parent)
     }
 
-    private func reviewing(_ menu: NSMenu, _ state: GoblinState) {
+    private func reviewing(_ menu: NSMenu, _ state: SiftState) {
         menu.addItem(.separator())
 
         let now = action("Review now", key: "r") { [weak self] in self?.run(.reviewNow) }
@@ -152,7 +152,7 @@ final class MenuController: NSObject {
         menu.addItem(action("Dry run (posts nothing)") { [weak self] in self?.run(.dryRun) })
     }
 
-    private func power(_ menu: NSMenu, _ state: GoblinState) {
+    private func power(_ menu: NSMenu, _ state: SiftState) {
         menu.addItem(.separator())
 
         let isOff = state.agentDisabled || !state.enabled
@@ -163,7 +163,7 @@ final class MenuController: NSObject {
                 menu.addItem(action("Resume") { [weak self] in self?.run(.resume) })
             } else {
                 let pause = action("Pause") { [weak self] in self?.run(.pause) }
-                pause.toolTip = "Temporary — the Goblin comes back at your next login."
+                pause.toolTip = "Temporary — Sift comes back at your next login."
                 menu.addItem(pause)
             }
 
@@ -182,7 +182,7 @@ final class MenuController: NSObject {
 
         if isOff {
             let on = action("Turn on") { [weak self] in self?.run(.power(on: true)) }
-            on.toolTip = "Puts the Goblin back on duty, and keeps him there across restarts."
+            on.toolTip = "Turns Sift back on, and keeps it on across restarts."
             menu.addItem(on)
         } else {
             // Verbatim. See the file header.
@@ -194,7 +194,7 @@ final class MenuController: NSObject {
         }
     }
 
-    private func provider(_ menu: NSMenu, _ state: GoblinState) {
+    private func provider(_ menu: NSMenu, _ state: SiftState) {
         menu.addItem(.separator())
 
         let parent = NSMenuItem(title: "Reviewing with", action: nil, keyEquivalent: "")
@@ -220,14 +220,14 @@ final class MenuController: NSObject {
         menu.addItem(parent)
     }
 
-    private func stats(_ menu: NSMenu, _ state: GoblinState) {
+    private func stats(_ menu: NSMenu, _ state: SiftState) {
         menu.addItem(.separator())
         let count = state.reviewsToday == 1 ? "1 review" : "\(state.reviewsToday) reviews"
         let spend = String(format: "$%.2f", state.spendToday)
         menu.addItem(disabled("Today: \(count) · \(spend)"))
     }
 
-    private func housekeeping(_ menu: NSMenu, _ state: GoblinState) {
+    private func housekeeping(_ menu: NSMenu, _ state: SiftState) {
         menu.addItem(.separator())
 
         menu.addItem(action("Settings…", key: ",") { [weak self] in self?.onOpenPanel?(.settings) })
@@ -249,7 +249,7 @@ final class MenuController: NSObject {
         menu.addItem(login)
     }
 
-    private func footer(_ menu: NSMenu, _ state: GoblinState) {
+    private func footer(_ menu: NSMenu, _ state: SiftState) {
         menu.addItem(.separator())
         let version = state.version.isEmpty ? "" : " \(state.version)"
         menu.addItem(disabled("\(state.name)\(version)"))
@@ -272,7 +272,7 @@ final class MenuController: NSObject {
         do {
             plan = try command.validatedPlan()
         } catch {
-            present(title: "The Goblin refused that", message: String(describing: error))
+            present(title: "Sift refused that", message: String(describing: error))
             return
         }
 
@@ -289,10 +289,10 @@ final class MenuController: NSObject {
                 case .failure(let failure):
                     switch failure {
                     case .notFound(let message):
-                        self.present(title: "The Goblin's CLI is missing", message: message)
+                        self.present(title: "Sift's CLI is missing", message: message)
                     case .timeout:
                         self.present(title: "That took too long",
-                                     message: "The Goblin was stopped after \(Int(timeout.seconds)) seconds.")
+                                     message: "Sift was stopped after \(Int(timeout.seconds)) seconds.")
                     case .cliError(let message, let code):
                         self.present(title: "That did not work", message: "\(message)\n\nexit \(code)")
                     }
@@ -360,7 +360,7 @@ private final class ClosureMenuItem: NSMenuItem {
 
 // MARK: - Provider readiness
 
-/// Caches `goblin provider list --json` so the menu can grey out a provider that
+/// Caches `sift provider list --json` so the menu can grey out a provider that
 /// is not installed or not signed in, and say why in the tooltip.
 ///
 /// Probing spawns one process per provider, so it is cached for a minute and only

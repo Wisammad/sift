@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# uninstall.sh — send the Goblin home. Keeps your state unless you ask otherwise.
+# uninstall.sh — send Sift home. Keeps your state unless you ask otherwise.
 #
 #   ./uninstall.sh            remove the app, scheduler and panel; keep history
 #   ./uninstall.sh --purge    also delete config, history and scratch clones
@@ -9,15 +9,16 @@ set -uo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/brand.sh"
-GOBLIN_HOME="${GOBLIN_HOME:-$HOME/.$GOBLIN_SLUG}"
-export GOBLIN_HOME GOBLIN_APP="$GOBLIN_HOME/app"
-[ -f "$GOBLIN_APP/lib/paths.sh" ] && SRC="$GOBLIN_APP"
+. "$SRC/lib/legacy.sh"
+SIFT_HOME="${SIFT_HOME:-$HOME/.$SIFT_SLUG}"
+export SIFT_HOME SIFT_APP="$SIFT_HOME/app"
+[ -f "$SIFT_APP/lib/paths.sh" ] && SRC="$SIFT_APP"
 . "$SRC/lib/paths.sh"; . "$SRC/lib/core.sh" 2>/dev/null; . "$SRC/lib/agent.sh"
 
 PURGE=false
 [ "${1:-}" = "--purge" ] && PURGE=true
 
-printf '\n  removing %s\n\n' "$GOBLIN_NAME"
+printf '\n  removing %s\n\n' "$SIFT_NAME"
 
 # scheduler: bootout AND clear the persistent disable override, so a later
 # reinstall isn't silently dead on arrival.
@@ -37,21 +38,22 @@ if [ -f "$SRC/lib/app.sh" ]; then
   . "$SRC/lib/app.sh"
   app_remove && echo "  ✓ menu bar app removed"
 else
-  rm -rf "$HOME/Applications/$GOBLIN_SHORT.app" 2>/dev/null && echo "  ✓ app removed"
+  rm -rf "$HOME/Applications/$SIFT_SHORT.app" 2>/dev/null && echo "  ✓ app removed"
 fi
 
-rm -f "$HOME/.local/bin/$GOBLIN_SLUG" 2>/dev/null && echo "  ✓ cli unlinked"
-rm -rf "$GOBLIN_HOME/app" 2>/dev/null && echo "  ✓ app removed"
+sift_legacy_cleanup
+rm -f "$HOME/.local/bin/$SIFT_SLUG" 2>/dev/null && echo "  ✓ cli unlinked"
+rm -rf "$SIFT_HOME/app" 2>/dev/null && echo "  ✓ app removed"
 
 if [ "$PURGE" = true ]; then
-  rm -rf "$GOBLIN_HOME"
-  echo "  ✓ all state deleted ($GOBLIN_HOME)"
+  rm -rf "$SIFT_HOME"
+  echo "  ✓ all state deleted ($SIFT_HOME)"
 else
   cat <<EOF
 
-  your history and config are still at $GOBLIN_HOME
+  your history and config are still at $SIFT_HOME
     config.json · events.jsonl · ledger · repos/
-  delete them with:  ./uninstall.sh --purge   (or: rm -rf $GOBLIN_HOME)
+  delete them with:  ./uninstall.sh --purge   (or: rm -rf $SIFT_HOME)
 EOF
 fi
 printf '\n'

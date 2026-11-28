@@ -3,7 +3,7 @@
  *
  * Loaded as a second classic script (no inline block, no module) so panel.html
  * can keep script-src 'self' with no unsafe-inline. It borrows panel.js's kit
- * through window.Goblin, which means it uses the same el() builder and the same
+ * through window.Sift, which means it uses the same el() builder and the same
  * bridge: it cannot invent its own DOM sink or its own transport.
  *
  * Nothing here writes markup. Every GitHub-supplied value (account logins, repo
@@ -21,7 +21,7 @@
   let repoInput = null; // kept across renders so typing survives a re-render
   let searchTimer = 0;
 
-  const kit = () => window.Goblin || null;
+  const kit = () => window.Sift || null;
   const snap = () => {
     const k = kit();
     const s = k && k.snapshot ? k.snapshot() : null;
@@ -99,10 +99,10 @@
   function welcome() {
     const k = kit();
     return card(
-      'The Goblin guards the merge button',
-      'He watches the pull requests that ask for your review, reads the diff with '
+      'Sift sifts every PR until nothing new turns up',
+      'Sift watches the pull requests that ask for your review, reads the diff with '
       + 'the AI CLI you already pay for, and posts the findings as you. Four short '
-      + 'questions and he is on duty.',
+      + 'questions and Sift is on.',
       k.el('div', { cls: 'tags' }, [
         k.el('span', { cls: 'tag' }, k.el('span', { cls: 'who', text: 'nothing leaves your Mac' })),
         k.el('span', { cls: 'tag' }, k.el('span', { cls: 'who', text: 'your own subscription' })),
@@ -262,11 +262,11 @@
     const added = list.length
       ? k.el('div', { cls: 'tags' }, list.map((r) => k.el('span', { cls: 'tag' },
         k.el('span', { cls: 'who mono', text: str(r.slug) }))))
-      : k.el('div', { cls: 'empty', text: 'none yet — the Goblin needs at least one' });
+      : k.el('div', { cls: 'empty', text: 'none yet — Sift needs at least one' });
 
     return card(
       'Which repositories?',
-      'He only looks at repos you list here, and only at PRs that request your review.',
+      'Sift only looks at repos you list here, and only at PRs that request your review.',
       k.el('div', null, [
         added,
         k.el('div', { cls: 'field tight' }, [
@@ -331,14 +331,14 @@
     const loginOn = s && s.loginItem === true;
 
     return card(
-      'Let him out',
-      'He wakes up every ' + ((s && s.intervalMinutes) || 15) + ' minutes, reviews what is '
+      'Start Sift',
+      'Sift wakes up every ' + ((s && s.intervalMinutes) || 15) + ' minutes, reviews what is '
       + 'waiting, and posts comments only. You can change any of that in the panel.',
       k.el('div', null, [
         k.el('div', { cls: 'row' }, [
           k.el('label', { cls: 'grow lbl', attrs: { for: 'wizLogin' } }, [
             k.el('span', { cls: 'label', text: 'Open at login' }),
-            k.el('span', { cls: 'hint', text: 'keeps him in your menu bar after a restart' }),
+            k.el('span', { cls: 'hint', text: 'keeps Sift in your menu bar after a restart' }),
           ]),
           k.el('span', { cls: 'switch' }, [
             k.el('input', {
@@ -362,7 +362,7 @@
             k.el('span', { cls: 'label', text: 'Schedule' }),
             k.el('span', {
               cls: 'hint',
-              text: running ? 'already loaded and waking him up' : 'not loaded yet',
+              text: running ? 'already loaded and waking Sift up' : 'not loaded yet',
             }),
           ]),
           running ? null : k.el('button', {
@@ -434,6 +434,6 @@
     host.replaceChildren(node);
   }
 
-  window.GoblinWizard = { start, render };
+  window.SiftWizard = { start, render };
 
 }());

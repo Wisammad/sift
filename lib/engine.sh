@@ -39,10 +39,10 @@ cmd_run() {
       --once)      UNTIL_CLEAN=false; shift ;;
       --max-passes)
         case "$2" in
-          ''|*[!0-9]*|0) echo "goblin run: --max-passes wants a positive number, got '$2'" >&2; return 2 ;;
+          ''|*[!0-9]*|0) echo "sift run: --max-passes wants a positive number, got '$2'" >&2; return 2 ;;
         esac
         MAX_PASSES="$2"; shift 2 ;;
-      *) echo "goblin run: unknown option $1" >&2; return 2 ;;
+      *) echo "sift run: unknown option $1" >&2; return 2 ;;
     esac
   done
 
@@ -50,7 +50,7 @@ cmd_run() {
   # find the same things forever. Say so rather than quietly doing real reviews
   # (a sweep pass never carries --plan) or quietly looping on nothing.
   if [ "$UNTIL_CLEAN" = true ] && [ "$DRY_RUN" = true ]; then
-    echo "$GOBLIN_SLUG run: --plan posts nothing, so there is nothing for a second pass to" >&2
+    echo "$SIFT_SLUG run: --plan posts nothing, so there is nothing for a second pass to" >&2
     echo "  converge on — running a single dry pass." >&2
     UNTIL_CLEAN=false
   fi
@@ -59,7 +59,7 @@ cmd_run() {
   # of the single-run setup below and delegates each pass to a fresh process.
   # No --pr means every open PR in the repo, fanned out across fanoutWorkers.
   if [ "$UNTIL_CLEAN" = true ]; then
-    cfg_ensure; cfg_backfill_defaults; goblin_ensure_dirs
+    cfg_ensure; cfg_backfill_defaults; sift_ensure_dirs
     if [ -z "$ONLY_PR" ]; then
       engine_fanout "$ONLY_REPO" "$MAX_PASSES"
     else
@@ -68,10 +68,10 @@ cmd_run() {
     return $?
   fi
 
-  cfg_ensure; cfg_backfill_defaults; goblin_ensure_dirs
+  cfg_ensure; cfg_backfill_defaults; sift_ensure_dirs
   # Before the gates, so scratch is reclaimed even on a paused or budget-capped
   # run — those are exactly the runs that leave nothing behind to clean up later.
-  goblin_tmp_gc
+  sift_tmp_gc
   # Only the scheduled path writes to the log file; interactive runs print.
   [ "$SCHEDULED" = true ] && log_open
 
@@ -110,7 +110,7 @@ cmd_run() {
     repos="$(cfg_repos_enabled)"
     [ -n "$ONLY_REPO" ] && repos="$ONLY_REPO"
     if [ -z "$repos" ]; then
-      log "no repos configured — run: goblin repos add owner/name"
+      log "no repos configured — run: sift repos add owner/name"
       return 0
     fi
 
@@ -125,7 +125,7 @@ cmd_run() {
   # picks the flag up on this run rather than the next one.
   update_check
   local newer; newer="$(update_available)" && \
-    log "update available: v$GOBLIN_VERSION → v$newer ($(update_instructions))"
+    log "update available: v$SIFT_VERSION → v$newer ($(update_instructions))"
 
   local fin; fin="$(now_epoch)"
   status_set "$(jq -nc --argjson f "$fin" \
@@ -151,7 +151,7 @@ engine_checkout_dir() {
 
 # Deletes this process's review copy and review scratch. Called when each review
 # returns and again from the EXIT/INT/TERM trap, so a killed or crashed review
-# leaves nothing behind either; goblin_tmp_gc only has to catch a SIGKILL.
+# leaves nothing behind either; sift_tmp_gc only has to catch a SIGKILL.
 engine_checkout_release() {
   [ -n "${ACTIVE_CHECKOUT:-}" ] && rm -rf "$ACTIVE_CHECKOUT"
   [ -n "${ACTIVE_WORK:-}" ] && rm -rf "$ACTIVE_WORK"
@@ -162,32 +162,32 @@ engine_checkout_release() {
 # one simple GitHub API loop alive and delegates each cycle to a fresh process so
 # the existing run lock and cleanup traps retain their one-run lifetime.
 cmd_auto() {
-  local repo="${1:-}" login interval="${GOBLIN_WATCH_INTERVAL:-30}" rc=0
+  local repo="${1:-}" login interval="${SIFT_WATCH_INTERVAL:-30}" rc=0
   if [ -n "$repo" ] && ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
-    echo "usage: $GOBLIN_SLUG --auto [OWNER/REPO]" >&2; return 2
+    echo "usage: $SIFT_SLUG --auto [OWNER/REPO]" >&2; return 2
   fi
   case "$interval" in ''|*[!0-9]*) interval=30 ;; esac
   [ "$interval" -lt 5 ] 2>/dev/null && interval=5
 
   cfg_ensure; cfg_backfill_defaults
-  login="$(goblin_login)"
-  [ -n "$login" ] || { echo "$GOBLIN_SLUG: configure a GitHub login first" >&2; return 1; }
+  login="$(sift_login)"
+  [ -n "$login" ] || { echo "$SIFT_SLUG: configure a GitHub login first" >&2; return 1; }
 
   if [ -n "$repo" ]; then
-    echo "$GOBLIN_EMOJI watching @$login's PR heads in $repo (Ctrl-C to stop)"
+    echo "$SIFT_EMOJI watching @$login's PR heads in $repo (Ctrl-C to stop)"
   else
-    echo "$GOBLIN_EMOJI watching @$login's PR heads across GitHub (Ctrl-C to stop)"
+    echo "$SIFT_EMOJI watching @$login's PR heads across GitHub (Ctrl-C to stop)"
   fi
 
   trap 'exit 0' INT TERM
   while :; do
     rc=0
     if [ -n "$repo" ]; then
-      "$GOBLIN_APP/bin/$GOBLIN_SLUG" run --author "$login" --repo "$repo" || rc=$?
+      "$SIFT_APP/bin/$SIFT_SLUG" run --author "$login" --repo "$repo" || rc=$?
     else
-      "$GOBLIN_APP/bin/$GOBLIN_SLUG" run --author "$login" || rc=$?
+      "$SIFT_APP/bin/$SIFT_SLUG" run --author "$login" || rc=$?
     fi
-    [ "${GOBLIN_AUTO_ONCE:-false}" = "true" ] && break
+    [ "${SIFT_AUTO_ONCE:-false}" = "true" ] && break
     sleep "$interval"
   done
   return "$rc"
@@ -218,25 +218,25 @@ engine_sweep() {
   local repo="$1" pr="$2" max="${3:-}"
   local result seen ids pass=0 outcome="" findings=0 fresh=0 total=0
 
-  [ -n "$pr" ] || { echo "$GOBLIN_SLUG run --until-clean: needs --pr N" >&2; return 2; }
+  [ -n "$pr" ] || { echo "$SIFT_SLUG run --until-clean: needs --pr N" >&2; return 2; }
   if [ -z "$repo" ]; then
     # One configured repo is not ambiguous. Several are, and guessing which PR
     # #7 someone means is exactly the kind of guess that reviews the wrong PR.
     repo="$(cfg_repos_enabled | head -2 | paste -sd' ' -)"
     case "$repo" in
-      "")    echo "$GOBLIN_SLUG run --until-clean: needs --repo OWNER/NAME" >&2; return 2 ;;
-      *" "*) echo "$GOBLIN_SLUG run --until-clean: needs --repo OWNER/NAME (several repos are configured)" >&2; return 2 ;;
+      "")    echo "$SIFT_SLUG run --until-clean: needs --repo OWNER/NAME" >&2; return 2 ;;
+      *" "*) echo "$SIFT_SLUG run --until-clean: needs --repo OWNER/NAME (several repos are configured)" >&2; return 2 ;;
     esac
   fi
 
   # A pass must never start a sweep of its own. engine_sweep_pass exports
-  # GOBLIN_SWEEP for exactly this, so a stray --until-clean reaching a child
+  # SIFT_SWEEP for exactly this, so a stray --until-clean reaching a child
   # costs one review instead of forking reviews without end.
   #
   # UNTIL_CLEAN has to be cleared before handing back to cmd_run, not just here:
   # it is a global that survives the call, so cmd_run would parse these three
   # arguments, still see it set, and come straight back into this function.
-  if [ -n "${GOBLIN_SWEEP:-}" ]; then
+  if [ -n "${SIFT_SWEEP:-}" ]; then
     log "already inside a sweep — reviewing once"
     UNTIL_CLEAN=false
     cmd_run --repo "$repo" --pr "$pr" --force
@@ -319,7 +319,7 @@ engine_sweep() {
   # sweep that would otherwise never terminate. It is a loop guard, not a quota —
   # but reaching it is a result, not a failure, so say so and exit 0.
   log "milestone: $max passes on $repo#$pr, still finding things ($total posted)"
-  log "run it again, or raise maxPassesPerPr: $GOBLIN_SLUG config set .maxPassesPerPr $((max + 3))"
+  log "run it again, or raise maxPassesPerPr: $SIFT_SLUG config set .maxPassesPerPr $((max + 3))"
   engine_sweep_summary "$repo" "$pr" "$pass" "$max" "$total" "$sweep_started" \
     "$per_pass" "hit the $max-pass ceiling, still finding things"
   return 0
@@ -353,8 +353,8 @@ engine_sweep_summary() {   # <repo> <pr> <passes> <max> <total> <started> <per-p
 # maxReviewsPerRun (5) alone would have silently capped every sweep, and the
 # cleanup trap would fire once at the very end instead of after each pass.
 engine_sweep_pass() {
-  GOBLIN_SWEEP=1 GOBLIN_PASS_RESULT="$3" GOBLIN_FANOUT="${GOBLIN_FANOUT:-}" \
-    "$GOBLIN_APP/bin/$GOBLIN_SLUG" run --repo "$1" --pr "$2" --force
+  SIFT_SWEEP=1 SIFT_PASS_RESULT="$3" SIFT_FANOUT="${SIFT_FANOUT:-}" \
+    "$SIFT_APP/bin/$SIFT_SLUG" run --repo "$1" --pr "$2" --force
 }
 
 # engine_pass_write <outcome> [findings] [head] [ids-json] [found-json] — how this run ended,
@@ -367,23 +367,23 @@ engine_sweep_pass() {
 # so a path nobody instrumented can cost a sweep its remaining passes but can
 # never make it spin.
 engine_pass_write() {
-  [ -n "${GOBLIN_PASS_RESULT:-}" ] || return 0
+  [ -n "${SIFT_PASS_RESULT:-}" ] || return 0
   local ids="${4:-[]}" found="${5:-[]}"
   printf '%s' "$ids" | jq -e 'type == "array"' >/dev/null 2>&1 || ids='[]'
   printf '%s' "$found" | jq -e 'type == "array"' >/dev/null 2>&1 || found='[]'
   jq -nc --arg o "$1" --argjson f "${2:-0}" --arg h "${3:-}" --argjson ids "$ids" \
     --argjson found "$found" \
-    '{outcome:$o, findings:$f, head:$h, ids:$ids, found:$found}' > "$GOBLIN_PASS_RESULT" 2>/dev/null || true
+    '{outcome:$o, findings:$f, head:$h, ids:$ids, found:$found}' > "$SIFT_PASS_RESULT" 2>/dev/null || true
 }
 
 # --- fanout: every open PR, N workers, each sweeping until clean -----------
 #
 # Pasting the repo's /pulls page is "audit everything", not "audit the one PR
 # in the address bar". One worker per PR would serialize a backlog; one
-# process for the whole list already exists (`goblin run --repo`) and cannot
+# process for the whole list already exists (`sift run --repo`) and cannot
 # overlap. fanoutWorkers (default 3) background workers pull from a shared
 # queue: each one sweeps a PR up to maxPassesPerPr, then takes the next PR
-# that no other worker — and no other Goblin on this machine — is holding.
+# that no other worker — and no other Sift on this machine — is holding.
 #
 # The parent keeps the global run lock so a scheduled cycle does not start
 # a second scan underneath this. The workers themselves are exact-PR sweeps,
@@ -395,8 +395,8 @@ engine_fanout() {
   if [ -z "$repo" ]; then
     repo="$(cfg_repos_enabled | head -2 | paste -sd' ' -)"
     case "$repo" in
-      "")    echo "$GOBLIN_SLUG run --until-clean: needs --repo OWNER/NAME" >&2; return 2 ;;
-      *" "*) echo "$GOBLIN_SLUG run --until-clean: needs --repo OWNER/NAME (several repos are configured)" >&2; return 2 ;;
+      "")    echo "$SIFT_SLUG run --until-clean: needs --repo OWNER/NAME" >&2; return 2 ;;
+      *" "*) echo "$SIFT_SLUG run --until-clean: needs --repo OWNER/NAME (several repos are configured)" >&2; return 2 ;;
     esac
   fi
 
@@ -413,7 +413,7 @@ engine_fanout() {
   RUN_LOCK_HELD=true
   trap 'engine_fanout_stop; engine_run_lock_release; exit 130' INT TERM
 
-  goblin_ensure_dirs
+  sift_ensure_dirs
   prs="$RUNTMP/fanout-prs-$$.json"
   queue="$RUNTMP/fanout-queue-$$.txt"
   gh_prs "$repo" "$prs" || {
@@ -466,12 +466,12 @@ engine_fanout_stop() {
 # fanout_dequeue <queue-file> — atomically pop the next PR number. Empty → "".
 fanout_dequeue() {
   local queue="$1" pr="" locked=false
-  goblin_state_lock fanout-queue && locked=true
+  sift_state_lock fanout-queue && locked=true
   if [ -s "$queue" ]; then
     pr="$(head -1 "$queue" | tr -d '\r\n')"
     tail -n +2 "$queue" > "$queue.t" 2>/dev/null && mv "$queue.t" "$queue"
   fi
-  [ "$locked" = true ] && goblin_state_unlock fanout-queue
+  [ "$locked" = true ] && sift_state_unlock fanout-queue
   printf '%s' "$pr"
 }
 
@@ -485,21 +485,21 @@ engine_fanout_worker() {
       continue
     fi
     log "fanout $id: taking $repo#$pr"
-    GOBLIN_FANOUT=1 engine_sweep "$repo" "$pr" "$max" || true
+    SIFT_FANOUT=1 engine_sweep "$repo" "$pr" "$max" || true
     log "fanout $id: finished $repo#$pr"
   done
   log "fanout $id: queue empty, stopping"
 }
 
-# `goblin <PR_URL>` — review exactly the pull request someone pasted.
-# `goblin <repo>/pulls` — fan the same sweep out across every open PR.
+# `sift <PR_URL>` — review exactly the pull request someone pasted.
+# `sift <repo>/pulls` — fan the same sweep out across every open PR.
 #
 # This was one branch of a `--manual` command that also took OWNER/REPO and
 # OWNER/REPO#N, and prompted for a target when given neither. All of it ended in
-# the same `goblin run --repo … --pr … --force` that `goblin run` already spells
+# the same `sift run --repo … --pr … --force` that `sift run` already spells
 # out, so --manual added a second syntax and an interactive prompt on top of a
 # link people can paste straight from the browser. Repo-wide and exact-PR runs
-# without a link are `goblin run --repo OWNER/NAME [--pr N] --force`.
+# without a link are `sift run --repo OWNER/NAME [--pr N] --force`.
 cmd_url() {
   local url="${1:-}" parsed repo pr arg once=false
   shift 2>/dev/null || true
@@ -517,12 +517,12 @@ cmd_url() {
         --plan|--dry-run)
           # A dry run posts nothing, so there is nothing for a sweep to converge
           # on and nothing for three workers to overlap. One sequential preview.
-          cfg_ensure; cfg_backfill_defaults; goblin_ensure_dirs
+          cfg_ensure; cfg_backfill_defaults; sift_ensure_dirs
           cmd_run --repo "$repo" --force "$@"
           return $? ;;
       esac
     done
-    cfg_ensure; cfg_backfill_defaults; goblin_ensure_dirs
+    cfg_ensure; cfg_backfill_defaults; sift_ensure_dirs
     if [ "$once" = true ] || [ "$(cfg_get '.sweepUntilClean' true)" != "true" ]; then
       engine_fanout "$repo" 1
     else
@@ -551,8 +551,8 @@ cmd_url() {
 
   # A pasted link is someone asking about one specific PR, which is the one case
   # where reviewing it exhaustively is worth several passes — see engine_sweep.
-  cfg_ensure; cfg_backfill_defaults; goblin_ensure_dirs
-  goblin_tmp_gc
+  cfg_ensure; cfg_backfill_defaults; sift_ensure_dirs
+  sift_tmp_gc
   if [ "$once" != true ] && [ "$(cfg_get '.sweepUntilClean' true)" = "true" ]; then
     engine_sweep "$repo" "$pr" ""
     return $?
@@ -593,13 +593,13 @@ engine_gates() {
 # is the ONLY real guard for a subscription provider — `cost not reported` pins
 # today_spend() at 0 forever, so budgetCapUsd can never fire, and the failure it
 # was protecting against is tripping the provider's own quota, which takes the
-# Goblin down for every repo rather than for the PR that caused it.
+# Sift down for every repo rather than for the PR that caused it.
 caps_advisory() { [ "$(cfg_get '.capsAdvisory' false)" = "true" ]; }
 
 # Report a milestone once per day per multiple, so an advisory cap marks progress
 # (80, 160, 240 reviews) instead of reprinting on every run once it is past.
 engine_milestone() {   # <kind> <multiple> <message>
-  local marker="$GOBLIN_HOME/.milestone-$1" stamp; stamp="$(date +%Y-%m-%d):$2"
+  local marker="$SIFT_HOME/.milestone-$1" stamp; stamp="$(date +%Y-%m-%d):$2"
   [ "$(cat "$marker" 2>/dev/null)" = "$stamp" ] && return 0
   printf '%s' "$stamp" > "$marker" 2>/dev/null
   log "milestone: $3"
@@ -625,7 +625,7 @@ engine_budget_ok() {
   # subscription provider: `cost not reported` means today_spend() stays at 0
   # forever and budgetCapUsd never fires. On a repo with a large backlog that is
   # an unbounded number of reviews against a subscription with its own hidden
-  # quota — and hitting a provider's quota is the failure that takes the Goblin
+  # quota — and hitting a provider's quota is the failure that takes Sift
   # down for everyone on the team, not just for the PR that tripped it.
   if [ "${max_day:-0}" -gt 0 ] 2>/dev/null; then
     # Add in-flight reservations, not just posted events, so this cheap
@@ -653,9 +653,9 @@ engine_budget_ok() {
       return 0
     fi
     log "daily budget reached (\$$spent >= \$$cap)"
-    local marker="$GOBLIN_HOME/.budget-notified" today; today="$(date +%Y-%m-%d)"
+    local marker="$SIFT_HOME/.budget-notified" today; today="$(date +%Y-%m-%d)"
     if [ "$(cat "$marker" 2>/dev/null)" != "$today" ]; then
-      notify budget "$GOBLIN_NAME paused 💸" "daily budget \$$cap reached (\$$spent) — resumes tomorrow"
+      notify budget "$SIFT_NAME paused 💸" "daily budget \$$cap reached (\$$spent) — resumes tomorrow"
       echo "$today" > "$marker"
     fi
     status_set '{"state":"paused","pausedReason":"budget","activity":""}'
@@ -668,20 +668,20 @@ engine_budget_ok() {
 engine_auth() {
   command -v gh  >/dev/null 2>&1 || { log "gh not found"; return 1; }
   command -v git >/dev/null 2>&1 || { log "git not found"; return 1; }
-  GOBLIN_LOGIN="$(goblin_login)"
-  gh_pin_token "$GOBLIN_LOGIN" || { log "could not obtain a gh token for '$GOBLIN_LOGIN'"; return 1; }
-  gh_assert_identity "$GOBLIN_LOGIN"
+  SIFT_LOGIN="$(sift_login)"
+  gh_pin_token "$SIFT_LOGIN" || { log "could not obtain a gh token for '$SIFT_LOGIN'"; return 1; }
+  gh_assert_identity "$SIFT_LOGIN"
   case $? in
     1)
-      log "token identity mismatch: token is '$GH_IDENTITY_ACTUAL', expected '$GOBLIN_LOGIN' — abort"
-      notify failed "$GOBLIN_NAME ⚠️" "github token is not $GOBLIN_LOGIN"
+      log "token identity mismatch: token is '$GH_IDENTITY_ACTUAL', expected '$SIFT_LOGIN' — abort"
+      notify failed "$SIFT_NAME ⚠️" "github token is not $SIFT_LOGIN"
       return 1 ;;
     2)
       # Abort, but do not blame the token: every later step is an API call too, so
       # there is nothing useful to do this pass. No notify — an unreachable API is
       # transient by nature and the next run is seconds away; the old code fired a
       # "your token is wrong" alert here, which is the wrong thing to go fix.
-      log "cannot reach the github api to confirm the token is '$GOBLIN_LOGIN' — abort, retrying next run"
+      log "cannot reach the github api to confirm the token is '$SIFT_LOGIN' — abort, retrying next run"
       return 1 ;;
   esac
   # launchd can't reach the macOS keychain, so git gets its credentials from the
@@ -798,7 +798,7 @@ engine_pr_unlocked() {
       return 0   # nobody in the fleet was asked — not ours
     fi
     assignee="$(claim_assignee "$pr" "$head" "$eligible")"
-    if [ "$assignee" != "$GOBLIN_LOGIN" ]; then
+    if [ "$assignee" != "$SIFT_LOGIN" ]; then
       # Unless the assignee looks offline: without this, reviews vanish whenever
       # someone's laptop is asleep.
       local updated grace now
@@ -825,12 +825,12 @@ engine_pr_unlocked() {
   fi
 
   # --- gate: has a person already reviewed it? ---
-  # Free: reuses the reviews page fetched for the gate above. The Goblin exists to
+  # Free: reuses the reviews page fetched for the gate above. Sift exists to
   # look at PRs nobody has looked at; once a colleague has left a real review,
   # adding an automated one on top is noise on a thread that already has a human
   # owner. Its own reviews are excluded by marker inside gh_human_reviewers — they
   # are posted under a human token and are otherwise indistinguishable, and without
-  # that exclusion the Goblin sees itself and never reviews the repo again.
+  # that exclusion Sift sees itself and never reviews the repo again.
   if [ "$(cfg_get '.skipIfHumanReviewed' true)" = "true" ] && [ "$FORCE" != true ] \
      && [ -z "$ONLY_PR" ] && [ -z "$AUTHOR_SCOPE" ]; then
     local rj humans; rj="$RUNTMP/reviews-$pr-$$.json"
@@ -852,7 +852,7 @@ engine_pr_unlocked() {
   # ONE locked step, so only as many concurrent audits as maxReviewsPerDay
   # allows ever get past it, whatever engine_budget_ok itself saw.
   engine_budget_ok || return 1
-  # A dry run (`goblin run --plan`) never posts anything, so it must never
+  # A dry run (`sift run --plan`) never posts anything, so it must never
   # occupy a real quota slot — reserving one here blocked a genuine
   # concurrent audit with a quota error over a run that was only previewing.
   if [ "$DRY_RUN" != true ]; then
@@ -879,8 +879,8 @@ engine_pr_unlocked() {
   # --- gate: atomic claim (authoritative) ---
   # Exact-PR pastes skip this: "review THIS one now" is allowed to overlap a
   # teammate. Fanout workers must not — they are the same "every open PR" scan
-  # a scheduled run does, just parallel, and GOBLIN_FANOUT marks them.
-  if [ "$DRY_RUN" != true ] && { [ -z "$ONLY_PR" ] || [ -n "${GOBLIN_FANOUT:-}" ]; }; then
+  # a scheduled run does, just parallel, and SIFT_FANOUT marks them.
+  if [ "$DRY_RUN" != true ] && { [ -z "$ONLY_PR" ] || [ -n "${SIFT_FANOUT:-}" ]; }; then
     if [ "$(cfg_get '.refsForbidden' false)" = "true" ]; then
       claim_try_comment "$slug" "$pr" "$head" || { log "  #$pr: another bot claimed it"; return 0; }
     else
@@ -909,7 +909,7 @@ engine_review_pr() {
 
   log "  #$pr: reviewing ($title)"
   status_set "$(jq -nc --arg a "reviewing #$pr — $title" '{state:"reviewing",activity:$a}')"
-  notify started "$GOBLIN_NAME is reviewing" "#$pr — $title"
+  notify started "$SIFT_NAME is reviewing" "#$pr — $title"
   [ "$DRY_RUN" != true ] && gh_status "$slug" "$head" pending "selecting independent reviewers"
 
   # 1. the diff, from GitHub (source of truth for what is commentable)
@@ -918,7 +918,7 @@ engine_review_pr() {
     1) log "  #$pr: GitHub reports no changed files"
        engine_pass_write "GitHub returned no changed files"
        rm -rf "$work"; return 1 ;;
-    2) log "  #$pr: could not read the changed files from GitHub${GOBLIN_FETCH_ERR:+ — $GOBLIN_FETCH_ERR}"
+    2) log "  #$pr: could not read the changed files from GitHub${SIFT_FETCH_ERR:+ — $SIFT_FETCH_ERR}"
        engine_pass_write "could not read the changed files from GitHub"
        rm -rf "$work"; return 1 ;;
   esac
@@ -993,11 +993,11 @@ engine_review_pr() {
     log "  #$pr: reviewers: $(reviewers_timings "$work" text)"
     # Keep the evidence. Without this a failure is unreproducible — you'd have
     # to pay for another review just to see what the model actually said.
-    rm -rf "$GOBLIN_HOME/last-failure"
-    cp -R "$work" "$GOBLIN_HOME/last-failure" 2>/dev/null \
-      && log "  #$pr: raw output kept at $GOBLIN_HOME/last-failure"
+    rm -rf "$SIFT_HOME/last-failure"
+    cp -R "$work" "$SIFT_HOME/last-failure" 2>/dev/null \
+      && log "  #$pr: raw output kept at $SIFT_HOME/last-failure"
     events_append failed "$pr" "$title" "$url" 0 "$kind" "$slug" "$provider" "$reviewer_names" "$(reviewers_timings "$work")"
-    notify failed "$GOBLIN_NAME failed ⚠️" "#$pr — $kind"
+    notify failed "$SIFT_NAME failed ⚠️" "#$pr — $kind"
     gh_status "$slug" "$head" error "review failed: $kind"
     attempt_record "${slug}#${pr}:${head}" "$kind"
     status_set '{"state":"idle","activity":""}'
@@ -1031,7 +1031,7 @@ engine_publish() {
   local event requested_event author
   requested_event="$(findings_verdict "$work/norm.json")"
   author="$(jq -r '.author // ""' "$work/pr.json" 2>/dev/null)"
-  event="$(findings_review_event "$work/norm.json" "$author" "$GOBLIN_LOGIN")"
+  event="$(findings_review_event "$work/norm.json" "$author" "$SIFT_LOGIN")"
   if [ "$event" != "$requested_event" ]; then
     if [ -n "$author" ]; then
       log "  #$pr: PR is authored by @$author — posting findings as COMMENT, not $requested_event"
@@ -1040,11 +1040,11 @@ engine_publish() {
     fi
   fi
   render_review_body "$work/norm.json" "$work/split.json" "$pr" "$head" "$base" \
-                     "$provider" "$model" "$GOBLIN_LOGIN" "$work/files.json" "$event" "$plan" > "$work/body.md"
+                     "$provider" "$model" "$SIFT_LOGIN" "$work/files.json" "$event" "$plan" > "$work/body.md"
   if ! post_build_review "$work/split.json" "$work/body.md" "$head" "$event" \
                          "$provider" "$model" "$pr" "$work/review.json"; then
     events_append failed "$pr" "$title" "$url" "$cost" "payload incomplete" "$slug" "$provider" "$model" "$(reviewers_timings "$work")"
-    notify failed "$GOBLIN_NAME failed ⚠️" "#$pr — review payload was incomplete"
+    notify failed "$SIFT_NAME failed ⚠️" "#$pr — review payload was incomplete"
     gh_status "$slug" "$head" error "review payload was incomplete"
     attempt_record "${slug}#${pr}:${head}" "payload"
     engine_pass_write "the review payload was incomplete" 0 "$head"
@@ -1064,11 +1064,11 @@ engine_publish() {
   local review_url
   if ! review_url="$(post_review "$slug" "$pr" "$work/review.json" "$work/err.json")"; then
     log "  #$pr: posting failed — $(head -c 200 "$work/err.json" 2>/dev/null)"
-    rm -rf "$GOBLIN_HOME/last-failure"
-    cp -R "$work" "$GOBLIN_HOME/last-failure" 2>/dev/null \
-      && log "  #$pr: failed payload kept at $GOBLIN_HOME/last-failure"
+    rm -rf "$SIFT_HOME/last-failure"
+    cp -R "$work" "$SIFT_HOME/last-failure" 2>/dev/null \
+      && log "  #$pr: failed payload kept at $SIFT_HOME/last-failure"
     events_append failed "$pr" "$title" "$url" "$cost" "post failed" "$slug" "$provider" "$model" "$(reviewers_timings "$work")"
-    notify failed "$GOBLIN_NAME failed ⚠️" "#$pr — could not post review"
+    notify failed "$SIFT_NAME failed ⚠️" "#$pr — could not post review"
     gh_status "$slug" "$head" error "could not post review"
     attempt_record "${slug}#${pr}:${head}" "post"
     engine_pass_write "the review could not be posted" 0 "$head"
@@ -1078,7 +1078,7 @@ engine_publish() {
   # the second comment: does this do what the ticket asked?
   local intent; intent="$(jq -c '.intent_note // empty' "$work/norm.json" 2>/dev/null)"
   if [ -n "$intent" ] && [ "$(printf '%s' "$intent" | jq -r '.verdict')" != "no_ticket" ]; then
-    render_intent_body "$intent" "$pr" "$head" "$provider" "$model" "$GOBLIN_LOGIN" > "$work/intent.md"
+    render_intent_body "$intent" "$pr" "$head" "$provider" "$model" "$SIFT_LOGIN" > "$work/intent.md"
     post_intent "$slug" "$pr" "$work/intent.md"
   fi
 
@@ -1119,7 +1119,7 @@ engine_publish() {
   reservation_release
   REVIEWS_THIS_RUN=$((REVIEWS_THIS_RUN + 1))
   log "  #$pr: posted — $counts ($inline_n inline)${cost:+, \$$cost}"
-  notify posted "$GOBLIN_NAME posted ✅" "#$pr — $counts"
+  notify posted "$SIFT_NAME posted ✅" "#$pr — $counts"
   status_set '{"state":"idle","activity":""}'
   return 0
 }
@@ -1148,8 +1148,8 @@ engine_dry_run() {
   # Keep the workdir for inspection. Remove any previous copy first: `cp -R src
   # dst` nests src INSIDE dst when dst already exists, which silently leaves the
   # stale run in place.
-  rm -rf "$GOBLIN_HOME/last-dry-run"
-  cp -R "$work" "$GOBLIN_HOME/last-dry-run" 2>/dev/null && echo "copy kept at: $GOBLIN_HOME/last-dry-run"
+  rm -rf "$SIFT_HOME/last-dry-run"
+  cp -R "$work" "$SIFT_HOME/last-dry-run" 2>/dev/null && echo "copy kept at: $SIFT_HOME/last-dry-run"
 }
 
 # Bring the shared base up to date before an isolated checkout borrows from it.
@@ -1170,7 +1170,7 @@ engine_dry_run() {
 # so a flaky network costs no more than it did without this.
 engine_base_refresh() {
   local base="$1" lock err tries=0
-  lock="$STATE_LOCKS_DIR/base-fetch-$(goblin_hash "$base")"
+  lock="$STATE_LOCKS_DIR/base-fetch-$(sift_hash "$base")"
   mkdir -p "$STATE_LOCKS_DIR" 2>/dev/null
   while ! lock_acquire "$lock" 20; do
     tries=$((tries + 1))
@@ -1196,7 +1196,7 @@ engine_base_refresh() {
 # `.git` at <base> always means a whole repository — even after a crash.
 engine_base_init() {
   local slug="$1" base="$2" lock tmp cerr tries=0
-  lock="$STATE_LOCKS_DIR/base-init-$(goblin_hash "$base")"
+  lock="$STATE_LOCKS_DIR/base-init-$(sift_hash "$base")"
   mkdir -p "$STATE_LOCKS_DIR" "$(dirname "$base")" 2>/dev/null
   while ! lock_acquire "$lock" 60; do
     tries=$((tries + 1))
@@ -1205,7 +1205,7 @@ engine_base_init() {
   done
   # A clone killed mid-way (INT, TERM, SIGKILL, power loss) leaves its temp dir
   # beside the base, and nothing else reaps it. Holding the lock means no live
-  # init is using one. '+' is a character goblin_repo_dir strips, so this glob
+  # init is using one. '+' is a character sift_repo_dir strips, so this glob
   # cannot match another repository's base (a repo named "x.cloning-5" could).
   rm -rf "$base"+cloning-* 2>/dev/null
   if [ -d "$base/.git" ]; then lock_release "$lock"; return 0; fi
@@ -1241,7 +1241,7 @@ engine_base_init() {
 # the fetch below pulls only what was pushed in the last few seconds.
 engine_checkout() {
   local slug="$1" pr="$2" dir="$3" base cerr
-  base="$(goblin_repo_dir "$slug")"
+  base="$(sift_repo_dir "$slug")"
   cerr="${RUNTMP:-/tmp}/.clone-err-$$"
   if [ ! -d "$base/.git" ]; then
     engine_base_init "$slug" "$base" || return 1

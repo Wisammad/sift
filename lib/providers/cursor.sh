@@ -75,15 +75,15 @@ provider_cursor_invoke() {
 provider_cursor_review() {
   local pf="$1" dir="$2" schema="$3" out="$4" raw="$5"
   local bin model t0 rc=0
-  bin="$(provider_cursor_bin)" || { GOBLIN_P_ERRKIND=other; GOBLIN_P_ERRMSG="cursor-agent not found"; return 1; }
-  model="${GOBLIN_MODEL_OVERRIDE:-$(cfg_get '.providers.cursor.model' '')}"
+  bin="$(provider_cursor_bin)" || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="cursor-agent not found"; return 1; }
+  model="${SIFT_MODEL_OVERRIDE:-$(cfg_get '.providers.cursor.model' '')}"
   t0="$(now_epoch)"
 
   provider_cursor_invoke "$bin" "$dir" "$pf" "$raw" "$model" || rc=$?
 
   # A model id this cursor-agent build does not know is a hard, immediate refusal
   # ("Cannot use this model: X. Available models: ..."), not a review that failed.
-  # The Goblin names a model by default now, so an older CLI than the one that
+  # Sift names a model by default now, so an older CLI than the one that
   # default was chosen against would otherwise fail every review it is asked for
   # with an opaque provider error. Fall back to the CLI's own pick and say so,
   # rather than reviewing nothing at all.
@@ -94,10 +94,10 @@ provider_cursor_review() {
     provider_cursor_invoke "$bin" "$dir" "$pf" "$raw" "" || rc=$?
   fi
 
-  GOBLIN_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
-  GOBLIN_P_MODEL="${model:-cursor-auto}"
-  GOBLIN_P_COST_KNOWN=false; GOBLIN_P_COST_USD=0
-  GOBLIN_P_TOKENS_IN=0; GOBLIN_P_TOKENS_OUT=0; GOBLIN_P_TURNS=0
+  SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
+  SIFT_P_MODEL="${model:-cursor-auto}"
+  SIFT_P_COST_KNOWN=false; SIFT_P_COST_USD=0
+  SIFT_P_TOKENS_IN=0; SIFT_P_TOKENS_OUT=0; SIFT_P_TURNS=0
 
   if [ "$rc" != "0" ]; then
     local cu_msg
@@ -108,8 +108,8 @@ provider_cursor_review() {
     # with an empty message, which the caller rendered as the placeholder
     # "review failed" -- a reviewer that vanished, described as nothing at all.
     [ -z "$cu_msg" ] && cu_msg="cursor-agent exited $rc with no output on stdout or stderr"
-    GOBLIN_P_ERRKIND="$(provider_classify_error "$cu_msg")"
-    GOBLIN_P_ERRMSG="$(printf '%s' "$cu_msg" | head -c 300)"
+    SIFT_P_ERRKIND="$(provider_classify_error "$cu_msg")"
+    SIFT_P_ERRMSG="$(printf '%s' "$cu_msg" | head -c 300)"
     return 1
   fi
 
@@ -119,6 +119,6 @@ provider_cursor_review() {
   [ -s "$raw/last.txt" ] || cp "$raw/stdout.json" "$raw/last.txt" 2>/dev/null
 
   findings_extract "$raw/last.txt" "$out" && return 0
-  GOBLIN_P_ERRKIND=bad_output; GOBLIN_P_ERRMSG="no JSON in response"
+  SIFT_P_ERRKIND=bad_output; SIFT_P_ERRMSG="no JSON in response"
   return 2
 }

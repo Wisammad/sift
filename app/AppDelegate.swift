@@ -2,9 +2,9 @@
 //
 //  The single-instance guard is not defensive programming, it is the expected
 //  case: the login item (a LaunchAgent) starts one copy at login, and then
-//  double-clicking Merge Goblin.app in ~/Applications — or Spotlight, or `open
+//  double-clicking Sift.app in ~/Applications — or Spotlight, or `open
 //  -a` — starts a second. Two copies means two status items, two file watchers,
-//  and a user who cannot tell which goblin they are talking to.
+//  and a user who cannot tell which sift they are talking to.
 
 import AppKit
 import os
@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuController: MenuController?
     private var panelController: PanelController?
     private var bridge: Bridge?
-    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "goblin", category: "app")
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "sift", category: "app")
 
     // MARK: - Launch
 
@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !CLI.shared.isConfigured {
             // Nothing will work, and the reason is an install problem rather than
             // anything the user did. Say so once, at launch, not on first click.
-            log.error("GBLCLIPath is missing or not executable; every action will fail")
+            log.error("SFTCLIPath is missing or not executable; every action will fail")
             warnAboutMissingCLI()
         }
 
@@ -108,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = statusItem?.button else { return }
 
         // An unfinished setup opens the wizard, not settings. Someone who has not
-        // told the Goblin which account to review as cannot make any sense of a
+        // told Sift which account to review as cannot make any sense of a
         // settings panel, and the wizard is the only screen that can fix it.
         if !StateStore.shared.state.setupComplete {
             openPanel(.wizard)
@@ -139,14 +139,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func warnAboutMissingCLI() {
         let alert = NSAlert()
-        alert.messageText = "The Merge Goblin's command line tool is missing"
+        alert.messageText = "Sift's command line tool is missing"
         alert.informativeText = """
-            This app talks to the goblin CLI, and the path baked into it at install \
+            This app talks to the sift CLI, and the path baked into it at install \
             time is not there any more.
 
             Re-run the installer, or rebuild the app with:
 
-                goblin app rebuild
+                sift app rebuild
             """
         alert.alertStyle = .critical
         alert.addButton(withTitle: "OK")

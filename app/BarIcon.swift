@@ -28,7 +28,7 @@ enum BarGlyph: String, CaseIterable {
     case idle
     case reviewing
     case paused
-    /// What lib/state.sh emits when the daily cap has stopped the goblin.
+    /// What lib/state.sh emits when the daily cap has stopped the sift.
     case quota
     /// The old name for `quota`, from when the cap was measured in dollars. Kept
     /// so a state file written before the rename does not fall through to the
@@ -40,7 +40,7 @@ enum BarGlyph: String, CaseIterable {
 
     /// A sentence fragment for the accessibility label. All of the information in
     /// the menu bar is in an 18-point silhouette, so without this VoiceOver reads
-    /// "Merge Goblin" and stops — the state is simply unavailable.
+    /// "Sift" and stops — the state is simply unavailable.
     var spokenState: String {
         switch self {
         case .idle:      return "idle"
@@ -81,11 +81,11 @@ enum BarIcon {
 
     private static var cache: [String: NSImage] = [:]
 
-    /// The bundled vector goblin. Loaded once; nil is survivable (see fallback).
+    /// The bundled vector sift. Loaded once; nil is survivable (see fallback).
     private static let pdf: NSPDFImageRep? = {
         guard let url = Bundle.main.resourceURL?
                 .appendingPathComponent("ui", isDirectory: true)
-                .appendingPathComponent("goblin-bar.pdf"),
+                .appendingPathComponent("sift-bar.pdf"),
               let data = try? Data(contentsOf: url) else { return nil }
         return NSPDFImageRep(data: data)
     }()
@@ -96,23 +96,23 @@ enum BarIcon {
         let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return true }
 
-            // The goblin sits up and to the left, leaving the bottom-right corner
+            // The sift sits up and to the left, leaving the bottom-right corner
             // for the badge. Both boxes are in the 18x18 image's coordinates.
-            let goblinRect = NSRect(x: 0.0, y: 3.0, width: 15.0, height: 15.0)
+            let siftRect = NSRect(x: 0.0, y: 3.0, width: 15.0, height: 15.0)
             let badgeRect = NSRect(x: 9.5, y: 0.0, width: 8.5, height: 8.5)
 
             ctx.saveGState()
-            // "off" reads as a dimmed goblin. The spec asked for an outline; at
+            // "off" reads as a dimmed sift. The spec asked for an outline; at
             // 18 points a stroked silhouette with cut-out eyes turns to mush, so
-            // this is a 40%-alpha fill instead — same "he is not here" read, and
+            // this is a 40%-alpha fill instead — same "Sift is not here" read, and
             // it survives Reduce Transparency.
             if glyph == .off { ctx.setAlpha(0.4) }
-            drawGoblin(in: goblinRect)
+            drawSift(in: siftRect)
             ctx.restoreGState()
 
             if let badge = badgePath(for: glyph, in: badgeRect, frame: frame) {
                 // Punch a transparent moat so the badge does not merge into the
-                // goblin's chin. Legal here because the drawing handler backs a
+                // sift's chin. Legal here because the drawing handler backs a
                 // real bitmap with an alpha channel; the result is still a pure
                 // mask, so template tinting is unaffected.
                 ctx.saveGState()
@@ -126,18 +126,18 @@ enum BarIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Merge Goblin, \(glyph.spokenState)"
+        image.accessibilityDescription = "Sift, \(glyph.spokenState)"
         return image
     }
 
-    private static func drawGoblin(in rect: NSRect) {
+    private static func drawSift(in rect: NSRect) {
         if let pdf {
             // NSPDFImageRep scales its own media box to the destination rect, and
             // it is vector, so this is crisp at 1x, 2x and 3x with no @2x asset.
             pdf.draw(in: rect)
         } else {
             NSColor.black.setFill()
-            fallbackGoblin(in: rect).fill()
+            fallbackSift(in: rect).fill()
         }
     }
 
@@ -146,11 +146,11 @@ enum BarIcon {
     // A missing or corrupt PDF must never produce an INVISIBLE status item: the
     // app would look like it had failed to launch, and the only way to quit it
     // would be `killall`. This is deliberately simpler than the PDF — it only has
-    // to say "goblin" at 18 points.
+    // to say "sift" at 18 points.
 
-    private static func fallbackGoblin(in rect: NSRect) -> NSBezierPath {
-        // Design space is 64x64 with y pointing DOWN, matching share/ui/goblin.svg
-        // and the generator that produced goblin-bar.pdf, so the two shapes agree.
+    private static func fallbackSift(in rect: NSRect) -> NSBezierPath {
+        // Design space is 64x64 with y pointing DOWN, matching share/ui/sift.svg
+        // and the generator that produced sift-bar.pdf, so the two shapes agree.
         let path = NSBezierPath()
         func p(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
             NSPoint(x: rect.minX + (x / 64.0) * rect.width,

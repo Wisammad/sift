@@ -22,7 +22,7 @@ INBOX_SCHEMA_VERSION=1
 #
 # States, in the order they are decided:
 #   draft               — not ready, never counted
-#   not_ours            — nobody the goblin fleet covers was asked to review
+#   not_ours            — nobody the sift fleet covers was asked to review
 #   reviewed            — this exact commit is in our ledger
 #   reviewed_by_other   — a teammate already reviewed it; not ours to touch
 #   blocked             — failed too often / waiting out a backoff
@@ -132,7 +132,7 @@ cmd_inbox() {
     esac
   done
 
-  cfg_ensure; cfg_backfill_defaults; goblin_ensure_dirs
+  cfg_ensure; cfg_backfill_defaults; sift_ensure_dirs
 
   if [ "$refresh" = true ]; then
     # Rate limit: the panel polls, and gh_prs is a real API call per repo.
@@ -176,7 +176,7 @@ inbox_refresh() {
       # off — and "the engine is off" is exactly when someone stares at the bar.
       # Bounded by the number of genuinely-waiting PRs, which is normally a handful.
       local row humans pr_n
-      row="$(inbox_classify "$entry" "$GOBLIN_LOGIN" "$eligible" "$assignee")"
+      row="$(inbox_classify "$entry" "$SIFT_LOGIN" "$eligible" "$assignee")"
       if [ "$(printf '%s' "$row" | jq -r '.state')" = "waiting" ] \
          && [ "$(cfg_get '.skipIfHumanReviewed' true)" = "true" ]; then
         pr_n="$(printf '%s' "$entry" | jq -r '.number')"

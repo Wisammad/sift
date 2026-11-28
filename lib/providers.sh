@@ -2,11 +2,11 @@
 # providers.sh — the provider registry. The engine talks only to this file, so
 # adding a new AI CLI means dropping one adapter into lib/providers/.
 
-GOBLIN_PROVIDERS="claude codex cursor opencode"
+SIFT_PROVIDERS="claude codex cursor opencode"
 
 providers_load() {
   local p
-  for p in $GOBLIN_PROVIDERS; do
+  for p in $SIFT_PROVIDERS; do
     # shellcheck source=/dev/null
     [ -f "$PROVIDER_DIR/$p.sh" ] && . "$PROVIDER_DIR/$p.sh"
   done
@@ -34,7 +34,7 @@ provider_classify_error() {
 providers_probe_all() {
   providers_load
   local p out=""
-  for p in $GOBLIN_PROVIDERS; do
+  for p in $SIFT_PROVIDERS; do
     out="$out$("provider_${p}_probe" 2>/dev/null)
 "
   done
@@ -54,9 +54,9 @@ providers_report() {
 
 providers_set() {
   local want="$1" ok=false p
-  for p in $GOBLIN_PROVIDERS; do [ "$p" = "$want" ] && ok=true; done
+  for p in $SIFT_PROVIDERS; do [ "$p" = "$want" ] && ok=true; done
   if [ "$ok" != true ]; then
-    echo "unknown provider '$want' (choose: $GOBLIN_PROVIDERS)" >&2; return 2
+    echo "unknown provider '$want' (choose: $SIFT_PROVIDERS)" >&2; return 2
   fi
   providers_load
   local probe; probe="$("provider_${want}_probe")"

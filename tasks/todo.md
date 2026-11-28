@@ -1,7 +1,7 @@
 # Autonomous re-review sweep + Grok 4.6 for Cursor
 
 ## Goal
-1. `goblin <PR_URL>` keeps re-reviewing the PR until a pass finds nothing new,
+1. `sift <PR_URL>` keeps re-reviewing the PR until a pass finds nothing new,
    instead of needing a manual restart per pass.
 2. The Cursor adapter reviews with Grok 4.6 instead of the CLI's auto pick.
 
@@ -17,7 +17,7 @@ automated.
   In-process iteration would carry `REVIEWS_THIS_RUN`, the EXIT trap and the
   claim/reservation state of pass 1 into pass 2 — `maxReviewsPerRun` (5) alone
   would have silently capped every sweep with no explanation.
-- **The pass reports back through a file** named by `GOBLIN_PASS_RESULT`, created
+- **The pass reports back through a file** named by `SIFT_PASS_RESULT`, created
   per pass by the parent. Missing or unparseable file = stop. Fail-safe: the loop
   only ever continues on an explicit `posted` with `findings > 0`.
 - **Every other outcome stops the loop** — failure, quota, budget, merged, claimed
@@ -33,13 +33,13 @@ automated.
 ## Tasks
 - [x] `lib/config.sh`: schema v3, `cfg_migrate_values`, `sweepUntilClean`,
       `maxPassesPerPr`, cursor model default
-- [x] `lib/brand.sh`: `GOBLIN_CURSOR_DEFAULT_MODEL` constant
-- [x] `lib/providers/cursor.sh`: honour `GOBLIN_MODEL_OVERRIDE`; retry without
+- [x] `lib/brand.sh`: `SIFT_CURSOR_DEFAULT_MODEL` constant
+- [x] `lib/providers/cursor.sh`: honour `SIFT_MODEL_OVERRIDE`; retry without
       `--model` when the CLI rejects the id
 - [x] `lib/engine.sh`: `engine_sweep`, `engine_sweep_pass`, `engine_pass_write`,
       `--until-clean` / `--once` / `--max-passes`, sweep by default from `cmd_url`
 - [x] `lib/engine.sh`: fixed-replies gated on the head actually changing
-- [x] `bin/goblin`, `share/ui/panel.js`, `README.md`
+- [x] `bin/sift`, `share/ui/panel.js`, `README.md`
 - [x] `tests/run.sh` — 15 new tests
 - [x] `./tests/run.sh` green (120 passed), bash 3.2 parse, jq compile, no new
       shellcheck warnings
@@ -47,10 +47,10 @@ automated.
 ## Review
 
 ### What shipped
-`goblin <PR_URL>` now sweeps: it re-reviews the PR in a fresh process per pass
+`sift <PR_URL>` now sweeps: it re-reviews the PR in a fresh process per pass
 until a pass raises no finding the sweep has not already seen. `--once` opts out,
 `sweepUntilClean: false` opts out permanently, `maxPassesPerPr` (5) caps it.
-`goblin run --pr N --repo R --until-clean [--max-passes N]` is the same thing
+`sift run --pr N --repo R --until-clean [--max-passes N]` is the same thing
 without a link. Cursor reviews with `cursor-grok-4.6-high`.
 
 ### Three problems found while building, all fixed

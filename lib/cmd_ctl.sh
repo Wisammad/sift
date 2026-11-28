@@ -11,17 +11,17 @@ cmd_ctl() {
     off|disable-agent)
       cfg_set '.enabled=false'; agent_off
       status_set '{"state":"disabled","pausedReason":"manual","activity":""}'
-      echo "$GOBLIN_EMOJI the $GOBLIN_SHORT has left his post (stays off across reboots — '$GOBLIN_SLUG on' to recall him)" ;;
+      echo "$SIFT_EMOJI $SIFT_SHORT is off (stays off across reboots — '$SIFT_SLUG on' to turn it back on)" ;;
 
     on|enable-agent)
       cfg_set '.enabled=true | .snoozeUntil=0'; agent_on
       status_set '{"state":"idle","pausedReason":"","activity":""}'
-      echo "$GOBLIN_EMOJI the $GOBLIN_SHORT is on duty" ;;
+      echo "$SIFT_EMOJI $SIFT_SHORT is on" ;;
 
     pause)
       cfg_set '.enabled=false'; agent_stop
       status_set '{"state":"paused","pausedReason":"manual","activity":""}'
-      echo "paused (temporary — returns at next login; use '$GOBLIN_SLUG off' for a hard stop)" ;;
+      echo "paused (temporary — returns at next login; use '$SIFT_SLUG off' for a hard stop)" ;;
 
     resume)
       cfg_set '.enabled=true | .snoozeUntil=0'; agent_start
@@ -75,7 +75,7 @@ cmd_ctl() {
         rm)      cfg_repo_rm "$1";  status_set '{}'; echo "removed $1" ;;
         enable)  cfg_repo_enable "$1" true;  status_set '{}'; echo "enabled $1" ;;
         disable) cfg_repo_enable "$1" false; status_set '{}'; echo "disabled $1" ;;
-        *) echo "usage: $GOBLIN_SLUG repos [list|search|add SLUG|rm SLUG|enable SLUG|disable SLUG]" >&2; return 2 ;;
+        *) echo "usage: $SIFT_SLUG repos [list|search|add SLUG|rm SLUG|enable SLUG|disable SLUG]" >&2; return 2 ;;
       esac ;;
 
     provider)
@@ -85,7 +85,7 @@ cmd_ctl() {
         list)  providers_report ;;
         use)   providers_set "$1" ;;
         which|"") echo "$(cfg_get '.provider' claude) ($(cfg_get ".providers.$(cfg_get '.provider' claude).model" 'default model'))" ;;
-        *) echo "usage: $GOBLIN_SLUG provider [list|use <id>|which]" >&2; return 2 ;;
+        *) echo "usage: $SIFT_SLUG provider [list|use <id>|which]" >&2; return 2 ;;
       esac ;;
 
     fleet)
@@ -94,7 +94,7 @@ cmd_ctl() {
         list|"") cfg_read | jq -r '.fleet[]?' ;;
         add) cfg_set --arg l "$1" 'if (.fleet | index($l)) then . else .fleet += [$l] end'; echo "fleet: $(cfg_read | jq -r '.fleet | join(", ")')" ;;
         rm)  cfg_set --arg l "$1" '.fleet |= map(select(. != $l))'; echo "fleet: $(cfg_read | jq -r '.fleet | join(", ")')" ;;
-        *) echo "usage: $GOBLIN_SLUG fleet [list|add LOGIN|rm LOGIN]" >&2; return 2 ;;
+        *) echo "usage: $SIFT_SLUG fleet [list|add LOGIN|rm LOGIN]" >&2; return 2 ;;
       esac ;;
 
     config)
@@ -104,7 +104,7 @@ cmd_ctl() {
         get)     cfg_read | jq -r "${1:-.}" ;;
         set)     cfg_set "$1 = $(printf '%s' "$2" | jq -R 'tonumber? // (if . == "true" then true elif . == "false" then false else . end)')" && cfg_read | jq -r "$1" ;;
         edit)    "${EDITOR:-open}" "$CONFIG" ;;
-        *) echo "usage: $GOBLIN_SLUG config [get <jq-path>|set <jq-path> <value>|edit|path]" >&2; return 2 ;;
+        *) echo "usage: $SIFT_SLUG config [get <jq-path>|set <jq-path> <value>|edit|path]" >&2; return 2 ;;
       esac ;;
 
     log)
@@ -124,19 +124,19 @@ cmd_ctl() {
         stop)   agent_stop;   echo "stopped" ;;
         reload) agent_reload; echo "reloaded" ;;
         label)  echo "$AGENT_LABEL" ;;
-        *) echo "usage: $GOBLIN_SLUG agent [status|start|stop|reload|label]" >&2; return 2 ;;
+        *) echo "usage: $SIFT_SLUG agent [status|start|stop|reload|label]" >&2; return 2 ;;
       esac ;;
 
     fix-account)
-      local want; want="$(goblin_login)"
+      local want; want="$(sift_login)"
       [ -z "$want" ] && { echo "no login configured" >&2; return 1; }
       gh auth switch --user "$want" >/dev/null 2>&1 && echo "active github account is now $want"
       status_set '{}' ;;
 
     run-now)
-      nohup "$GOBLIN_APP/bin/$GOBLIN_SLUG" run --scheduled >/dev/null 2>&1 &
+      nohup "$SIFT_APP/bin/$SIFT_SLUG" run --scheduled >/dev/null 2>&1 &
       echo "started a run in the background" ;;
 
-    *) echo "$GOBLIN_SLUG: unknown control verb '$cmd'" >&2; return 2 ;;
+    *) echo "$SIFT_SLUG: unknown control verb '$cmd'" >&2; return 2 ;;
   esac
 }

@@ -37,7 +37,7 @@ enum MainMenu {
     }
 
     private static func appMenuItem() -> NSMenuItem {
-        let name = "Merge Goblin"
+        let name = "Sift"
         let item = NSMenuItem()
         let menu = NSMenu(title: name)
 

@@ -9,7 +9,7 @@ cmd_migrate() {
   while [ $# -gt 0 ]; do
     case "$1" in --from) from="$2"; shift 2 ;; *) shift ;; esac
   done
-  cfg_ensure; goblin_ensure_dirs
+  cfg_ensure; sift_ensure_dirs
   # Create the destinations up front: a redirect from a missing file is reported
   # by the shell itself, before the command's own 2>/dev/null can suppress it.
   touch "$LEDGER" "$EVENTS" 2>/dev/null
@@ -67,13 +67,13 @@ cmd_migrate() {
 
   # The old scratch clone is multiple GB, so adopting it beats re-cloning — but
   # MOVING it out from under a still-installed old tool is destructive, and into
-  # a throwaway GOBLIN_HOME it is data loss. Only adopt when this is the real
+  # a throwaway SIFT_HOME it is data loss. Only adopt when this is the real
   # install and the old scheduler is already stopped; otherwise leave it and let
   # Bob clone on first use.
   local old_scratch="$from/pr-review-scratch" newdir
-  newdir="$(goblin_repo_dir "${old_repo:-unknown/unknown}")"
+  newdir="$(sift_repo_dir "${old_repo:-unknown/unknown}")"
   if [ -n "${old_repo:-}" ] && [ -d "$old_scratch/.git" ] && [ ! -e "$newdir" ]; then
-    if [ "$GOBLIN_HOME" = "$HOME/.$GOBLIN_SLUG" ] \
+    if [ "$SIFT_HOME" = "$HOME/.$SIFT_SLUG" ] \
        && ! launchctl print "gui/$(id -u)/com.kiril.review-requested-prs" >/dev/null 2>&1; then
       mv "$old_scratch" "$newdir" 2>/dev/null && echo "  clone:   adopted the existing scratch clone (saved a re-clone)"
     else
@@ -81,7 +81,7 @@ cmd_migrate() {
     fi
   fi
 
-  touch "$GOBLIN_HOME/.migrated"
+  touch "$SIFT_HOME/.migrated"
   status_set '{}'
   echo
   echo "done. the old setup is untouched — disable it with:"

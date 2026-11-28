@@ -16,7 +16,7 @@ final class WebPanel: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     let webView: WKWebView
     private let bridge: Bridge
-    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "goblin", category: "panel")
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "sift", category: "panel")
 
     /// The one URL that is allowed to load. Everything else is cancelled.
     private let initialURL = URL(string: ResourceScheme.indexPath)!
@@ -58,10 +58,10 @@ final class WebPanel: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.underPageBackgroundColor = .windowBackgroundColor
 
         // An inspectable web view is itself a bridge-access primitive: the
-        // inspector's console can call window.webkit.messageHandlers.goblin
+        // inspector's console can call window.webkit.messageHandlers.sift
         // directly, from outside the CSP. Opt in per-launch, never by default.
         if #available(macOS 13.3, *) {
-            webView.isInspectable = ProcessInfo.processInfo.environment["GOBLIN_DEV"] == "1"
+            webView.isInspectable = ProcessInfo.processInfo.environment["SIFT_DEV"] == "1"
         }
     }
 
@@ -97,9 +97,9 @@ final class WebPanel: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         pendingPush = nil
         // The guard matters: pushes start as soon as the popover exists, and
-        // panel.js does not define __goblin until it has parsed. It queues
+        // panel.js does not define __sift until it has parsed. It queues
         // internally after that, so one push is never lost twice.
-        let script = "window.__goblin && window.__goblin._state && window.__goblin._state(\(json));"
+        let script = "window.__sift && window.__sift._state && window.__sift._state(\(json));"
         webView.evaluateJavaScript(script) { [weak self] _, error in
             if let error {
                 self?.log.error("state push failed: \(error.localizedDescription, privacy: .public)")
@@ -112,7 +112,7 @@ final class WebPanel: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// never anything a caller supplied, so it is safe to interpolate. The guard
     /// means a panel.js that has not implemented `_open` is simply unaffected.
     func request(view: String) {
-        let script = "window.__goblin && window.__goblin._open && window.__goblin._open("
+        let script = "window.__sift && window.__sift._open && window.__sift._open("
             + "{view:\"\(view)\"});"
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
@@ -200,7 +200,7 @@ final class WebPanel: NSObject, WKNavigationDelegate, WKUIDelegate {
                  initiatedByFrame frame: WKFrameInfo,
                  completionHandler: @escaping () -> Void) {
         let alert = NSAlert()
-        alert.messageText = "Merge Goblin"
+        alert.messageText = "Sift"
         // The message is attacker-influencable text, so it goes in informativeText
         // (plain, never parsed) and is truncated.
         alert.informativeText = String(message.prefix(500))

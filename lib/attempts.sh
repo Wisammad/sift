@@ -6,7 +6,7 @@
 # model chokes on, a provider that is signed out, an oversized PR — were retried
 # every interval, forever, at full price, with a notification each time.
 #
-# State lives in ~/.goblin/attempts.json, keyed "<repo>#<pr>:<headSha>".
+# State lives in ~/.sift/attempts.json, keyed "<repo>#<pr>:<headSha>".
 # The two-argument form remains for state written by older installs.
 #
 # Keying on the head sha means a new push resets the counter for free: the key
@@ -24,7 +24,7 @@
 #
 # attempt_reason and attempt_stuck_json are the only additions; both are readers.
 
-attempt_file() { printf '%s/attempts.json' "$GOBLIN_HOME"; }
+attempt_file() { printf '%s/attempts.json' "$SIFT_HOME"; }
 
 # The one place the key shape is written down. engine.sh and the panel disagreed
 # about it once, which meant the panel reported nothing blocked while the engine
@@ -57,11 +57,11 @@ attempt_blocked() {
 
 attempt_record() {
   local key="$1" kind="${2:-other}" f; f="$(attempt_file)"
-  # goblin_state_lock can time out and return failure while another process
+  # sift_state_lock can time out and return failure while another process
   # still holds the lock (see core.sh); unlocking unconditionally in that case
   # would rmdir the OTHER process's lock mid-write. Only the call that actually
   # acquired it may release it.
-  local locked=false; goblin_state_lock attempts && locked=true
+  local locked=false; sift_state_lock attempts && locked=true
   [ -f "$f" ] || echo '{}' > "$f"
   local maxa base cap n delay
   maxa="$(cfg_get '.failure.maxAttempts' 3)"
@@ -81,7 +81,7 @@ attempt_record() {
      --argjson next "$(( $(now_epoch) + delay ))" --arg kind "$kind" \
      '.[$k] = {n:$n, lastAt:$at, nextAt:$next, kind:$kind}' "$f" > "$f.tmp" 2>/dev/null \
      && mv "$f.tmp" "$f"
-  [ "$locked" = true ] && goblin_state_unlock attempts
+  [ "$locked" = true ] && sift_state_unlock attempts
   [ "$delay" -gt 0 ] && log "  #${key%%:*}: $n consecutive failures — holding this commit for $((delay / 60))m"
   return 0
 }
@@ -90,16 +90,16 @@ attempt_clear() {
   local key="$1" f; f="$(attempt_file)"
   [ -f "$f" ] || return 0
   local legacy="${key#*#}"
-  local locked=false; goblin_state_lock attempts && locked=true
+  local locked=false; sift_state_lock attempts && locked=true
   jq --arg k "$key" --arg k2 "$legacy" 'del(.[$k], .[$k2])' "$f" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f"
-  [ "$locked" = true ] && goblin_state_unlock attempts
+  [ "$locked" = true ] && sift_state_unlock attempts
 }
 
 # attempt_reason <key> — one human-readable line for the panel.
 #
 # The panel's job here is to answer "why is this PR just sitting there", and
 # "3 failed attempts (bad_output), next try 14:20" is the only answer that stops
-# someone concluding the Goblin is broken and switching it off.
+# someone concluding Sift is broken and switching it off.
 attempt_reason() {
   local key="$1" f; f="$(attempt_file)"
   [ -f "$f" ] || return 0

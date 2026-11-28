@@ -5,7 +5,7 @@
 # Writes two files under $OSA_FAKE_DIR (default: a temp dir):
 #   argv   — one argument per line, exactly as received
 #   stdin  — the script text, if any was piped in
-: "${OSA_FAKE_DIR:=${TMPDIR:-/tmp}/goblin-osa-fake}"
+: "${OSA_FAKE_DIR:=${TMPDIR:-/tmp}/sift-osa-fake}"
 mkdir -p "$OSA_FAKE_DIR"
 
 printf '%s\n' "$@" > "$OSA_FAKE_DIR/argv"

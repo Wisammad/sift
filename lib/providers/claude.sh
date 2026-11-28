@@ -48,8 +48,8 @@ provider_claude_probe() {
 provider_claude_review() {
   local pf="$1" dir="$2" schema="$3" out="$4" raw="$5"
   local bin model eff t0 rc=0
-  bin="$(provider_claude_bin)" || { GOBLIN_P_ERRKIND=other; GOBLIN_P_ERRMSG="claude not found"; return 1; }
-  model="${GOBLIN_MODEL_OVERRIDE:-$(cfg_get '.providers.claude.model' 'opus')}"
+  bin="$(provider_claude_bin)" || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="claude not found"; return 1; }
+  model="${SIFT_MODEL_OVERRIDE:-$(cfg_get '.providers.claude.model' 'opus')}"
   # Empty means claude's own default (settings.json effortLevel), as before.
   eff="$(cfg_get '.providers.claude.reasoningEffort' '')"
   t0="$(now_epoch)"
@@ -71,23 +71,23 @@ provider_claude_review() {
       > "$raw/stdout.json" 2> "$raw/stderr.txt" < "$pf"
   ) || rc=$?
 
-  GOBLIN_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
-  GOBLIN_P_MODEL="$model"
-  GOBLIN_P_COST_KNOWN=true
-  GOBLIN_P_COST_USD="$(jq -r '.total_cost_usd // 0' "$raw/stdout.json" 2>/dev/null)"
-  [ -z "$GOBLIN_P_COST_USD" ] || [ "$GOBLIN_P_COST_USD" = "null" ] && GOBLIN_P_COST_USD=0
-  GOBLIN_P_TOKENS_IN="$(jq -r '.usage.input_tokens // 0'  "$raw/stdout.json" 2>/dev/null)"
-  GOBLIN_P_TOKENS_OUT="$(jq -r '.usage.output_tokens // 0' "$raw/stdout.json" 2>/dev/null)"
-  GOBLIN_P_TURNS="$(jq -r '.num_turns // 0' "$raw/stdout.json" 2>/dev/null)"
+  SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
+  SIFT_P_MODEL="$model"
+  SIFT_P_COST_KNOWN=true
+  SIFT_P_COST_USD="$(jq -r '.total_cost_usd // 0' "$raw/stdout.json" 2>/dev/null)"
+  [ -z "$SIFT_P_COST_USD" ] || [ "$SIFT_P_COST_USD" = "null" ] && SIFT_P_COST_USD=0
+  SIFT_P_TOKENS_IN="$(jq -r '.usage.input_tokens // 0'  "$raw/stdout.json" 2>/dev/null)"
+  SIFT_P_TOKENS_OUT="$(jq -r '.usage.output_tokens // 0' "$raw/stdout.json" 2>/dev/null)"
+  SIFT_P_TURNS="$(jq -r '.num_turns // 0' "$raw/stdout.json" 2>/dev/null)"
 
   if [ "$rc" != "0" ]; then
-    GOBLIN_P_ERRKIND="$(provider_classify_error "$(cat "$raw/stderr.txt" 2>/dev/null)")"
-    GOBLIN_P_ERRMSG="$(head -c 300 "$raw/stderr.txt" 2>/dev/null)"
+    SIFT_P_ERRKIND="$(provider_classify_error "$(cat "$raw/stderr.txt" 2>/dev/null)")"
+    SIFT_P_ERRMSG="$(head -c 300 "$raw/stderr.txt" 2>/dev/null)"
     return 1
   fi
   if [ "$(jq -r '.is_error // false' "$raw/stdout.json" 2>/dev/null)" = "true" ]; then
-    GOBLIN_P_ERRKIND=other
-    GOBLIN_P_ERRMSG="$(jq -r '.result // "model reported an error"' "$raw/stdout.json" 2>/dev/null | head -c 300)"
+    SIFT_P_ERRKIND=other
+    SIFT_P_ERRMSG="$(jq -r '.result // "model reported an error"' "$raw/stdout.json" 2>/dev/null | head -c 300)"
     return 1
   fi
 
@@ -98,6 +98,6 @@ provider_claude_review() {
   fi
   jq -r '.result // ""' "$raw/stdout.json" > "$raw/last.txt" 2>/dev/null
   findings_extract "$raw/last.txt" "$out" && return 0
-  GOBLIN_P_ERRKIND=bad_output; GOBLIN_P_ERRMSG="no JSON in response"
+  SIFT_P_ERRKIND=bad_output; SIFT_P_ERRMSG="no JSON in response"
   return 2
 }

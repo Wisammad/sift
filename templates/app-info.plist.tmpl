@@ -11,7 +11,7 @@
     <key>CFBundleExecutable</key>
     <string>__EXEC__</string>
     <key>CFBundleIconFile</key>
-    <string>goblin</string>
+    <string>sift</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -43,7 +43,7 @@
     <!-- Both false on purpose. Sudden termination lets the system SIGKILL us
          without warning, and automatic termination lets it quit an app it thinks
          is idle — this app is "idle" almost all of the time while holding the
-         animation timer and the ~/.goblin file watcher, and losing either of
+         animation timer and the ~/.sift file watcher, and losing either of
          those silently is exactly the bug that is impossible to diagnose. -->
     <key>NSSupportsSuddenTermination</key>
     <false/>
@@ -52,13 +52,13 @@
 
     <!-- Custom keys read by app/CLI.swift.
 
-         GBLCLIPath is pinned at install time and never searched for at runtime: a
-         GUI-launched app inherits PATH=/usr/bin:/bin:/usr/sbin:/sbin, so `goblin`
+         SFTCLIPath is pinned at install time and never searched for at runtime: a
+         GUI-launched app inherits PATH=/usr/bin:/bin:/usr/sbin:/sbin, so `sift`
          is not on it, and guessing would mean running whatever happened to be
          first on a path we do not control. -->
-    <key>GBLCLIPath</key>
+    <key>SFTCLIPath</key>
     <string>__CLI__</string>
-    <key>GBLHome</key>
-    <string>__GOBLIN_HOME__</string>
+    <key>SFTHome</key>
+    <string>__SIFT_HOME__</string>
 </dict>
 </plist>

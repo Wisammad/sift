@@ -2,7 +2,7 @@
 # app.sh — the menu bar app: build, install, remove, login item.
 #
 # The app is Swift, so it needs a compile step. That step lives here rather than
-# in install.sh for three reasons: shellcheck covers lib/, `goblin app rebuild`
+# in install.sh for three reasons: shellcheck covers lib/, `sift app rebuild`
 # exists for when someone edits share/ui/panel.css and wants to see it, and
 # install.sh stays a script about installing rather than about Swift.
 #
@@ -14,10 +14,10 @@
 #
 # Written for bash 3.2, which is what /bin/bash on macOS actually is.
 
-GOBLIN_APP_SRC="${GOBLIN_APP_SRC:-$GOBLIN_APP/app}"
-GOBLIN_APP_TEST_SRC="${GOBLIN_APP_TEST_SRC:-$GOBLIN_APP/app-tests}"
-APP_EXEC_NAME="GoblinBar"
-APP_BUNDLE="${GOBLIN_APP_BUNDLE:-$HOME/Applications/$GOBLIN_SHORT.app}"
+SIFT_APP_SRC="${SIFT_APP_SRC:-$SIFT_APP/app}"
+SIFT_APP_TEST_SRC="${SIFT_APP_TEST_SRC:-$SIFT_APP/app-tests}"
+APP_EXEC_NAME="SiftBar"
+APP_BUNDLE="${SIFT_APP_BUNDLE:-$HOME/Applications/$SIFT_SHORT.app}"
 
 # LaunchServices caches an app's Info.plist by path. The bundle at this path is
 # changing its LSUIElement status (the old one was a script bundle without it), so
@@ -25,13 +25,13 @@ APP_BUNDLE="${GOBLIN_APP_BUNDLE:-$HOME/Applications/$GOBLIN_SHORT.app}"
 # app gets a phantom Dock icon it can never lose.
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-# Same sanitiser as goblin_agent_label() in paths.sh, so the two labels agree on
+# Same sanitiser as sift_agent_label() in paths.sh, so the two labels agree on
 # what a username is. The bundle identifier and the login-item label are the same
 # string on purpose: one name to grep for in `launchctl list` and Activity Monitor.
 app_bundle_id() {
   local u
   u="$(id -un 2>/dev/null | tr -cd '[:alnum:]._-')"
-  printf 'com.%s.%s.bar' "${u:-user}" "$GOBLIN_SLUG"
+  printf 'com.%s.%s.bar' "${u:-user}" "$SIFT_SLUG"
 }
 
 app_bar_plist() { printf '%s/Library/LaunchAgents/%s.plist' "$HOME" "$(app_bundle_id)"; }
@@ -59,7 +59,7 @@ app_swiftc_missing_hint() {
         xcode-select --install
 
     skipping the app for now — the CLI works without it, and
-    '$GOBLIN_SLUG app rebuild' will pick it up once the tools are installed.
+    '$SIFT_SLUG app rebuild' will pick it up once the tools are installed.
 EOF
 }
 
@@ -69,8 +69,8 @@ app_build() {
   local swiftc sdk target macos res f plist stage
   local -a flags
 
-  if [ ! -d "$GOBLIN_APP_SRC" ]; then
-    echo "  ! swift sources not found at $GOBLIN_APP_SRC — skipping the menu bar app" >&2
+  if [ ! -d "$SIFT_APP_SRC" ]; then
+    echo "  ! swift sources not found at $SIFT_APP_SRC — skipping the menu bar app" >&2
     return 0
   fi
 
@@ -94,13 +94,13 @@ app_build() {
   # and because the Info.plist is written after the resources the result was a
   # bundle with an executable and NO Info.plist. The app still launched, because the
   # LaunchAgent execs the binary directly and does not need one, but every
-  # Info.plist lookup then returned nil — surfacing as "the Merge Goblin CLI path is
+  # Info.plist lookup then returned nil — surfacing as "Sift CLI path is
   # missing from the app bundle" in the panel. Killing the app first is not a fix;
   # the agent races the build every time.
   #
   # Staging means the live bundle is untouched until a complete, signed bundle
   # exists, and the swap is a delete-and-move rather than an in-place edit.
-  stage="$GOBLIN_HOME/build/$(basename "$APP_BUNDLE")"
+  stage="$SIFT_HOME/build/$(basename "$APP_BUNDLE")"
   rm -rf "$stage"
   macos="$stage/Contents/MacOS"
   res="$stage/Contents/Resources"
@@ -111,7 +111,7 @@ app_build() {
   flags=(-O -whole-module-optimization -target "$target" -framework AppKit -framework WebKit)
   [ -n "$sdk" ] && flags=("${flags[@]}" -sdk "$sdk")
 
-  if ! "$swiftc" "${flags[@]}" -o "$macos/$APP_EXEC_NAME" "$GOBLIN_APP_SRC"/*.swift; then
+  if ! "$swiftc" "${flags[@]}" -o "$macos/$APP_EXEC_NAME" "$SIFT_APP_SRC"/*.swift; then
     echo "  ✗ the menu bar app did not compile" >&2
     return 1
   fi
@@ -119,23 +119,23 @@ app_build() {
   # The panel is served to a WKWebView out of Contents/Resources/ui, by exact
   # filename (see app/ResourceScheme.swift). Adding a file to the panel means
   # adding it in both places.
-  for f in panel.html panel.css panel.js wizard.js goblin.svg goblin-bar.pdf; do
+  for f in panel.html panel.css panel.js wizard.js sift.svg sift-bar.pdf; do
     if [ -f "$SHARE_DIR/ui/$f" ]; then
       cp "$SHARE_DIR/ui/$f" "$res/ui/$f" || return 1
     else
       echo "  ! share/ui/$f is missing; the panel will be incomplete" >&2
     fi
   done
-  [ -f "$SHARE_DIR/ui/goblin.icns" ] && cp "$SHARE_DIR/ui/goblin.icns" "$res/goblin.icns"
+  [ -f "$SHARE_DIR/ui/sift.icns" ] && cp "$SHARE_DIR/ui/sift.icns" "$res/sift.icns"
 
   plist="$stage/Contents/Info.plist"
-  sed -e "s|__NAME__|$GOBLIN_NAME|g" \
-      -e "s|__SHORT__|$GOBLIN_SHORT|g" \
-      -e "s|__VERSION__|$GOBLIN_VERSION|g" \
+  sed -e "s|__NAME__|$SIFT_NAME|g" \
+      -e "s|__SHORT__|$SIFT_SHORT|g" \
+      -e "s|__VERSION__|$SIFT_VERSION|g" \
       -e "s|__BUNDLE_ID__|$(app_bundle_id)|g" \
       -e "s|__EXEC__|$APP_EXEC_NAME|g" \
-      -e "s|__CLI__|$GOBLIN_APP/bin/$GOBLIN_SLUG|g" \
-      -e "s|__GOBLIN_HOME__|$GOBLIN_HOME|g" \
+      -e "s|__CLI__|$SIFT_APP/bin/$SIFT_SLUG|g" \
+      -e "s|__SIFT_HOME__|$SIFT_HOME|g" \
       "$TEMPLATE_DIR/app-info.plist.tmpl" > "$plist"
   if ! plutil -lint "$plist" >/dev/null 2>&1; then
     echo "  ✗ generated Info.plist is invalid: $plist" >&2
@@ -156,7 +156,7 @@ app_build() {
     echo "  ✗ built bundle has no executable — keeping the installed app" >&2
     return 1
   fi
-  if ! plutil -extract GBLCLIPath raw "$plist" >/dev/null 2>&1; then
+  if ! plutil -extract SFTCLIPath raw "$plist" >/dev/null 2>&1; then
     echo "  ✗ built bundle has no CLI path in Info.plist — keeping the installed app" >&2
     return 1
   fi
@@ -223,10 +223,10 @@ app_test() {
   local swiftc sdk out
   local -a flags
 
-  [ -d "$GOBLIN_APP_TEST_SRC" ] || { echo "no app tests at $GOBLIN_APP_TEST_SRC" >&2; return 0; }
+  [ -d "$SIFT_APP_TEST_SRC" ] || { echo "no app tests at $SIFT_APP_TEST_SRC" >&2; return 0; }
   if ! swiftc="$(app_swiftc)"; then app_swiftc_missing_hint; return 0; fi
 
-  out="${RUNTMP:-/tmp}/goblin-app-tests"
+  out="${RUNTMP:-/tmp}/sift-app-tests"
   mkdir -p "$(dirname "$out")" 2>/dev/null || true
   sdk="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null)"
   flags=(-target "$(uname -m)-apple-macos13.0")
@@ -235,7 +235,7 @@ app_test() {
   # Command.swift only: it imports Foundation and nothing else, precisely so the
   # allowlist can be tested with no window server and no app bundle.
   "$swiftc" "${flags[@]}" -o "$out" \
-    "$GOBLIN_APP_SRC/Command.swift" "$GOBLIN_APP_TEST_SRC/main.swift" || return 1
+    "$SIFT_APP_SRC/Command.swift" "$SIFT_APP_TEST_SRC/main.swift" || return 1
   "$out"
 }
 
@@ -270,7 +270,7 @@ app_login_item_on() {
   local plist label exec_path uid
   exec_path="$(app_exec_path)"
   if [ ! -x "$exec_path" ]; then
-    echo "the menu bar app is not built — run: $GOBLIN_SLUG app rebuild" >&2
+    echo "the menu bar app is not built — run: $SIFT_SLUG app rebuild" >&2
     return 1
   fi
 
@@ -303,7 +303,7 @@ app_login_item_on() {
     launchctl bootstrap "gui/$uid" "$plist" 2>/dev/null || true
   fi
 
-  echo "the $GOBLIN_SHORT will open at login"
+  echo "$SIFT_SHORT will open at login"
 }
 
 app_login_item_off() {
@@ -315,7 +315,7 @@ app_login_item_off() {
   # "Start at login", which is about tomorrow, not about closing the thing they
   # are looking at. With the plist gone, launchd does not load it next login.
   rm -f "$plist"
-  echo "the $GOBLIN_SHORT will no longer open at login"
+  echo "$SIFT_SHORT will no longer open at login"
 }
 
 app_login_item_status() {
@@ -324,7 +324,7 @@ app_login_item_status() {
 
 # --- dispatcher -----------------------------------------------------------
 
-# `goblin ui` / `goblin open` — muscle memory, and what install.sh advertises. The
+# `sift ui` / `sift open` — muscle memory, and what install.sh advertises. The
 # panel is no longer a served web page, so this just brings the app forward.
 cmd_ui() {
   case "${1:-}" in
@@ -339,33 +339,33 @@ APPLESCRIPT
       echo "closed"; return 0 ;;
     --url|--port|--no-open)
       echo "the panel is part of the app now — there is no URL or port" >&2
-      echo "open it with: $GOBLIN_SLUG ui" >&2
+      echo "open it with: $SIFT_SLUG ui" >&2
       return 2 ;;
   esac
 
   if [ ! -x "$(app_exec_path)" ]; then
-    echo "the $GOBLIN_SHORT app is not built yet — run: $GOBLIN_SLUG app rebuild" >&2
+    echo "$SIFT_SHORT app is not built yet — run: $SIFT_SLUG app rebuild" >&2
     return 1
   fi
   open "$APP_BUNDLE" 2>/dev/null || {
     echo "could not open $APP_BUNDLE" >&2; return 1; }
 }
 
-# Open straight onto the wizard. Used by `goblin setup` and printed by install.sh
+# Open straight onto the wizard. Used by `sift setup` and printed by install.sh
 # when setup is still incomplete.
 cmd_app_open_wizard() {
   cfg_ensure; cfg_backfill_defaults
   if [ ! -x "$(app_exec_path)" ]; then
     # No GUI available: say exactly what to do rather than dead-ending.
-    echo "the app is not built (run: $GOBLIN_SLUG app rebuild)."
+    echo "the app is not built (run: $SIFT_SLUG app rebuild)."
     echo "you can also set up from the terminal:"
-    echo "  $GOBLIN_SLUG accounts                      # pick one"
-    echo "  $GOBLIN_SLUG panel set identity <login>"
-    echo "  $GOBLIN_SLUG provider list                 # pick one that says ready"
-    echo "  $GOBLIN_SLUG provider use <id>"
-    echo "  $GOBLIN_SLUG repos search -q <name>"
-    echo "  $GOBLIN_SLUG repos add owner/name"
-    echo "  $GOBLIN_SLUG panel set setup-complete 1"
+    echo "  $SIFT_SLUG accounts                      # pick one"
+    echo "  $SIFT_SLUG panel set identity <login>"
+    echo "  $SIFT_SLUG provider list                 # pick one that says ready"
+    echo "  $SIFT_SLUG provider use <id>"
+    echo "  $SIFT_SLUG repos search -q <name>"
+    echo "  $SIFT_SLUG repos add owner/name"
+    echo "  $SIFT_SLUG panel set setup-complete 1"
     return 1
   fi
   cmd_ui
@@ -388,7 +388,7 @@ cmd_app() {
         on)     app_login_item_on ;;
         off)    app_login_item_off ;;
         status) app_login_item_status ;;
-        *) echo "usage: $GOBLIN_SLUG app login-item [on|off|status]" >&2; return 2 ;;
+        *) echo "usage: $SIFT_SLUG app login-item [on|off|status]" >&2; return 2 ;;
       esac ;;
     status)
       echo "bundle:     $APP_BUNDLE"
@@ -397,7 +397,7 @@ cmd_app() {
       echo "identifier: $(app_bundle_id)"
       echo "login item: $(app_login_item_status)" ;;
     *)
-      echo "usage: $GOBLIN_SLUG app [status|rebuild|install|remove|test|path|login-item on|off]" >&2
+      echo "usage: $SIFT_SLUG app [status|rebuild|install|remove|test|path|login-item on|off]" >&2
       return 2 ;;
   esac
 }

@@ -9,7 +9,7 @@
     wants a stable code-signing identity to key the login item to. This app is
     ad-hoc signed by lib/app.sh on the machine it runs on, so its cdhash changes
     on every rebuild — and rebuilding IS the documented upgrade path (re-run
-    install.sh, or `goblin app rebuild` after editing panel.css). With
+    install.sh, or `sift app rebuild` after editing panel.css). With
     SMAppService the registration would keep pointing at an identity that no
     longer exists, and the login item would quietly stop working with no error
     anywhere the user would ever look. A plist in ~/Library/LaunchAgents keyed on
@@ -35,7 +35,7 @@
 
     <!-- Respawn a crash, but never fight a deliberate Quit. The menu's quit item
          is "Quit — reviews keep running", and a user who chooses it must not have
-         the goblin reappear two seconds later. -->
+         the sift reappear two seconds later. -->
     <key>KeepAlive</key>
     <dict>
         <key>SuccessfulExit</key>

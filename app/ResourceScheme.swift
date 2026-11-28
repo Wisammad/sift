@@ -1,10 +1,10 @@
-//  ResourceScheme.swift — serves the panel to the WKWebView over goblin://.
+//  ResourceScheme.swift — serves the panel to the WKWebView over sift://.
 //
 //  Why a custom scheme instead of file:// —
 //
 //    * a file:// document has an OPAQUE origin, which makes the panel's CSP
 //      `script-src 'self'` meaningless: 'self' matches nothing, so the policy
-//      protects nothing. goblin://panel is a real, unique, non-opaque origin, so
+//      protects nothing. sift://panel is a real, unique, non-opaque origin, so
 //      'self' means "the five files below and nothing else".
 //    * loadFileURL(_:allowingReadAccessTo:) hands the web content a directory
 //      read primitive. An XSS in the panel — a PR title is attacker-chosen text —
@@ -22,9 +22,9 @@ import os
 
 final class ResourceScheme: NSObject, WKURLSchemeHandler {
 
-    static let scheme = "goblin"
+    static let scheme = "sift"
     static let host = "panel"
-    static let indexPath = "goblin://panel/panel.html"
+    static let indexPath = "sift://panel/panel.html"
 
     /// The complete set of servable resources. Adding a file here is a deliberate
     /// act; there is no "everything in this directory" mode.
@@ -33,7 +33,7 @@ final class ResourceScheme: NSObject, WKURLSchemeHandler {
         "panel.css":  "text/css; charset=utf-8",
         "panel.js":   "text/javascript; charset=utf-8",
         "wizard.js":  "text/javascript; charset=utf-8",
-        "goblin.svg": "image/svg+xml",
+        "sift.svg": "image/svg+xml",
     ]
 
     /// Sent as a real header rather than relying on panel.html's <meta>. A header
@@ -51,7 +51,7 @@ final class ResourceScheme: NSObject, WKURLSchemeHandler {
         "frame-ancestors 'none'",
     ].joined(separator: "; ")
 
-    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "goblin", category: "scheme")
+    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "sift", category: "scheme")
 
     /// The bundle's ui directory. Resolved once; a nil here means the bundle was
     /// assembled wrong and every request 404s, which is at least visible.
@@ -62,12 +62,12 @@ final class ResourceScheme: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url else {
-            fail(task, url: URL(string: "goblin://panel/")!, status: 400)
+            fail(task, url: URL(string: "sift://panel/")!, status: 400)
             return
         }
 
         guard url.host == ResourceScheme.host else {
-            log.error("refused a goblin:// request with an unexpected host")
+            log.error("refused a sift:// request with an unexpected host")
             fail(task, url: url, status: 404)
             return
         }
@@ -77,7 +77,7 @@ final class ResourceScheme: NSObject, WKURLSchemeHandler {
         let name = url.lastPathComponent
         guard let mime = ResourceScheme.servable[name],
               let directory = ResourceScheme.uiDirectory else {
-            log.error("refused a goblin:// request for a resource that is not servable")
+            log.error("refused a sift:// request for a resource that is not servable")
             fail(task, url: url, status: 404)
             return
         }
@@ -94,7 +94,7 @@ final class ResourceScheme: NSObject, WKURLSchemeHandler {
             "Content-Security-Policy": ResourceScheme.csp,
             "X-Content-Type-Options": "nosniff",
             // The bundle is the source of truth and it changes on rebuild; a
-            // cached panel.js after `goblin app rebuild` is a support call.
+            // cached panel.js after `sift app rebuild` is a support call.
             "Cache-Control": "no-store",
         ]
         guard let response = HTTPURLResponse(url: url, statusCode: 200,

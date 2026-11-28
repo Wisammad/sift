@@ -1,4 +1,4 @@
-/* panel.css — the Merge Goblin's menu bar popover.
+/* panel.css — Sift's menu bar popover.
  *
  * Split out of app.html so the panel can run under a strict CSP with no
  * unsafe-inline (style-src 'self'). Nothing here may move back inline, and no

@@ -15,7 +15,7 @@ case "${1:-}" in
     exit 113 ;;
   print-disabled)
     if [ -n "${LC_FAKE_DISABLED:-}" ]; then
-      printf '\t"%s" => disabled\n' "${LC_FAKE_LABEL:-com.test.goblin}"
+      printf '\t"%s" => disabled\n' "${LC_FAKE_LABEL:-com.test.sift}"
     fi
     exit 0 ;;
   bootstrap)

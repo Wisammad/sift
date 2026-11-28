@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# post.sh — everything the Goblin writes to GitHub.
+# post.sh — everything Sift writes to GitHub.
 #
 # One grouped review, never N. The old design let the model call `gh pr review`
 # itself, which produced six separate review events on a single PR; here the
@@ -141,7 +141,7 @@ post_fixed_replies() {
     cid="$(printf '%s' "$gone" | jq -r --argjson i "$i" '.[$i].commentId')"
     if [ -n "$cid" ] && [ "$cid" != "null" ]; then
       gh api -X POST "repos/$slug/pulls/$pr/comments/$cid/replies" \
-        -f body="✅ no longer flagged as of \`$(trunc "$head" 7)\` — $GOBLIN_NAME" \
+        -f body="✅ no longer flagged as of \`$(trunc "$head" 7)\` — $SIFT_NAME" \
         --silent >/dev/null 2>&1 || true
     fi
     i=$((i + 1))

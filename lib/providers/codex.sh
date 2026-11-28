@@ -41,7 +41,7 @@ provider_codex_probe() {
 provider_codex_review() {
   local pf="$1" dir="$2" schema="$3" out="$4" raw="$5"
   local bin model eff t0 rc=0
-  bin="$(provider_codex_bin)" || { GOBLIN_P_ERRKIND=other; GOBLIN_P_ERRMSG="codex not found"; return 1; }
+  bin="$(provider_codex_bin)" || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="codex not found"; return 1; }
   model="$(cfg_get '.providers.codex.model' '')"
   eff="$(cfg_get '.providers.codex.reasoningEffort' 'medium')"
   t0="$(now_epoch)"
@@ -67,14 +67,14 @@ provider_codex_review() {
   "$bin" "$@" - \
     > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$pf" || rc=$?
 
-  GOBLIN_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
-  GOBLIN_P_MODEL="${model:-codex-default}"
-  GOBLIN_P_COST_KNOWN=false
-  GOBLIN_P_COST_USD=0
+  SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
+  SIFT_P_MODEL="${model:-codex-default}"
+  SIFT_P_COST_KNOWN=false
+  SIFT_P_COST_USD=0
   # Token usage does come through the event stream even though cost doesn't.
-  GOBLIN_P_TOKENS_IN="$(jq -rs '[.[]? | .. | objects | .input_tokens? // empty] | last // 0' "$raw/stdout.jsonl" 2>/dev/null)"
-  GOBLIN_P_TOKENS_OUT="$(jq -rs '[.[]? | .. | objects | .output_tokens? // empty] | last // 0' "$raw/stdout.jsonl" 2>/dev/null)"
-  GOBLIN_P_TURNS=0
+  SIFT_P_TOKENS_IN="$(jq -rs '[.[]? | .. | objects | .input_tokens? // empty] | last // 0' "$raw/stdout.jsonl" 2>/dev/null)"
+  SIFT_P_TOKENS_OUT="$(jq -rs '[.[]? | .. | objects | .output_tokens? // empty] | last // 0' "$raw/stdout.jsonl" 2>/dev/null)"
+  SIFT_P_TURNS=0
 
   if [ "$rc" != "0" ]; then
     # Codex reports the real failure as a JSON event on STDOUT; stderr carries
@@ -89,12 +89,12 @@ provider_codex_review() {
                 "$raw/stdout.jsonl" 2>/dev/null)"
     [ -z "$cx_msg" ] && cx_msg="$(head -c 300 "$raw/stderr.txt" 2>/dev/null)"
     [ -z "$cx_msg" ] && cx_msg="codex exited $rc with no output"
-    GOBLIN_P_ERRKIND="$(provider_classify_error "$cx_msg")"
-    GOBLIN_P_ERRMSG="$(printf '%s' "$cx_msg" | head -c 300)"
+    SIFT_P_ERRKIND="$(provider_classify_error "$cx_msg")"
+    SIFT_P_ERRMSG="$(printf '%s' "$cx_msg" | head -c 300)"
     return 1
   fi
 
   findings_extract "$raw/last.txt" "$out" && return 0
-  GOBLIN_P_ERRKIND=bad_output; GOBLIN_P_ERRMSG="no JSON in final message"
+  SIFT_P_ERRKIND=bad_output; SIFT_P_ERRMSG="no JSON in final message"
   return 2
 }

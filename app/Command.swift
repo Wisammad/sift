@@ -11,7 +11,7 @@
 //  Why this is stricter than the python server it replaces:
 //
 //      share/ui/server.py's ALLOWED table was  verb -> max-arg-count, e.g.
-//      "config": 3. That permits  `goblin config set <any jq path> <any value>`,
+//      "config": 3. That permits  `sift config set <any jq path> <any value>`,
 //      which is the whole config plane — including `.providers.claude.bin`,
 //      i.e. "run this binary as me, on a timer, forever". A verb+arity check can
 //      never close that; only naming the individual settings can. So there is
@@ -314,7 +314,7 @@ enum Command: Equatable {
         }
     }
 
-    /// Every named setting goes through `goblin panel set <name> <value...>`.
+    /// Every named setting goes through `sift panel set <name> <value...>`.
     /// One bash entry point, one place to audit, and no jq path in sight.
     private static func panelSet(_ name: String, _ values: String...) -> Plan {
         .cli(argv: ["panel", "set", name] + values, timeout: .mutation, mutating: true, json: false)

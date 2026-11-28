@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 #
-#   The Merge Goblin — he guards the merge button.
+#   Sift — sifts every PR until nothing new turns up.
 #
 # Watches for pull requests that request YOUR review, reviews them with whichever
 # AI CLI you're signed into (Claude / Codex / Cursor), and posts one grouped
 # review with line-anchored comments — clearly labelled as automated.
 #
-#   goblin ui              open the control panel
-#   goblin doctor          check everything and print fixes
-#   goblin run --pr 123    review one PR now
-#   goblin run --plan      dry run: show what it would post, post nothing
-#   goblin --auto [repo]   watch your PR heads everywhere, or in one repo
-#   goblin <PR_URL>        review that PR over and over until a pass finds nothing new
-#   goblin <repo>/pulls    same sweep, fanned out across every open PR (3 at a time)
-#   goblin off / on        master switch (survives reboot)
+#   sift ui              open the control panel
+#   sift doctor          check everything and print fixes
+#   sift run --pr 123    review one PR now
+#   sift run --plan      dry run: show what it would post, post nothing
+#   sift --auto [repo]   watch your PR heads everywhere, or in one repo
+#   sift <PR_URL>        review that PR over and over until a pass finds nothing new
+#   sift <repo>/pulls    same sweep, fanned out across every open PR (3 at a time)
+#   sift off / on        master switch (survives reboot)
 #
-# See `goblin help` for the full surface.
+# See `sift help` for the full surface.
 
 set -uo pipefail
 
@@ -27,61 +27,64 @@ while [ -L "$_self" ]; do
     *)  _self="$(cd "$(dirname "$_self")" && pwd)/$_link" ;;
   esac
 done
-GOBLIN_APP="${GOBLIN_APP:-$(cd "$(dirname "$_self")/.." && pwd)}"
+SIFT_APP="${SIFT_APP:-$(cd "$(dirname "$_self")/.." && pwd)}"
 
 # shellcheck source=lib/brand.sh
-. "$GOBLIN_APP/lib/brand.sh"
+. "$SIFT_APP/lib/brand.sh"
+# shellcheck source=lib/legacy.sh
+. "$SIFT_APP/lib/legacy.sh"
 # shellcheck source=lib/paths.sh
-. "$GOBLIN_APP/lib/paths.sh"
+. "$SIFT_APP/lib/paths.sh"
+sift_migrate_state
 # shellcheck source=lib/core.sh
-. "$GOBLIN_APP/lib/core.sh"
+. "$SIFT_APP/lib/core.sh"
 # shellcheck source=lib/config.sh
-. "$GOBLIN_APP/lib/config.sh"
+. "$SIFT_APP/lib/config.sh"
 # shellcheck source=lib/agent.sh
-. "$GOBLIN_APP/lib/agent.sh"
+. "$SIFT_APP/lib/agent.sh"
 # shellcheck source=lib/attempts.sh
-. "$GOBLIN_APP/lib/attempts.sh"
+. "$SIFT_APP/lib/attempts.sh"
 # shellcheck source=lib/inbox.sh
-. "$GOBLIN_APP/lib/inbox.sh"
+. "$SIFT_APP/lib/inbox.sh"
 # state.sh last: ui_state_write reads the inbox counts and the stuck list, so both
 # of the above have to exist by the time it is defined.
 # shellcheck source=lib/state.sh
-. "$GOBLIN_APP/lib/state.sh"
+. "$SIFT_APP/lib/state.sh"
 
-need() { command -v "$1" >/dev/null 2>&1 || { echo "$GOBLIN_SLUG: missing dependency '$1'" >&2; exit 1; }; }
+need() { command -v "$1" >/dev/null 2>&1 || { echo "$SIFT_SLUG: missing dependency '$1'" >&2; exit 1; }; }
 need jq
 
 usage() {
   cat <<EOF
-$GOBLIN_EMOJI $GOBLIN_NAME v$GOBLIN_VERSION — $GOBLIN_TAGLINE
+$SIFT_EMOJI $SIFT_NAME v$SIFT_VERSION — $SIFT_TAGLINE
 
-  goblin ui                        open the control panel (everything is here)
-  goblin status [--json]              current state, stats and spend
-  goblin doctor [--fix] [--json]      diagnose everything; --fix repairs the safe ones
-  goblin run [--pr N] [--repo SLUG]   review now
+  sift ui                        open the control panel (everything is here)
+  sift status [--json]              current state, stats and spend
+  sift doctor [--fix] [--json]      diagnose everything; --fix repairs the safe ones
+  sift run [--pr N] [--repo SLUG]   review now
           [--plan] [--force]       --plan = dry run (posts nothing)
           [--until-clean]          re-review until a pass finds nothing new
           [--max-passes N]         cap those passes (default: maxPassesPerPr)
                                    without --pr, fans out across every open PR
-  goblin --auto [OWNER/REPO]          watch your open PRs and review each new head
-  goblin https://github.com/O/R/pull/N review that PR until a pass finds nothing new
+  sift --auto [OWNER/REPO]          watch your open PRs and review each new head
+  sift https://github.com/O/R/pull/N review that PR until a pass finds nothing new
                                       (add --once for a single pass)
-  goblin https://github.com/O/R/pulls  every open PR, 3 at a time, same sweep
-  goblin claude|codex|cursor|opencode <cmd>  any review command above, with only that reviewer
-                                      (e.g. goblin codex <PR_URL>)
-  goblin on | off                     master switch (off survives reboot)
-  goblin pause | resume | toggle      temporary stop (agent stays scheduled)
-  goblin snooze 1h|tomorrow|<secs>|clear
-  goblin budget [show|off|<usd>]      daily spend cap
-  goblin repos [list|add SLUG|rm SLUG|enable SLUG|disable SLUG]
-  goblin provider [list|use <id>|which]
-  goblin fleet [list|add LOGIN|rm LOGIN]   teammates also running the $GOBLIN_SHORT
-  goblin config [get <path>|set <path> <value>|edit|path]
-  goblin log [-f] [-n N]              tail the log
-  goblin agent [status|start|stop|reload|label]
-  goblin migrate [--from DIR]         import state from the old prauto/conductor setup
-  goblin update                       check for a newer $GOBLIN_SHORT (never installs)
-  goblin version | help
+  sift https://github.com/O/R/pulls  every open PR, 3 at a time, same sweep
+  sift claude|codex|cursor|opencode <cmd>  any review command above, with only that reviewer
+                                      (e.g. sift codex <PR_URL>)
+  sift on | off                     master switch (off survives reboot)
+  sift pause | resume | toggle      temporary stop (agent stays scheduled)
+  sift snooze 1h|tomorrow|<secs>|clear
+  sift budget [show|off|<usd>]      daily spend cap
+  sift repos [list|add SLUG|rm SLUG|enable SLUG|disable SLUG]
+  sift provider [list|use <id>|which]
+  sift fleet [list|add LOGIN|rm LOGIN]   teammates also running $SIFT_SHORT
+  sift config [get <path>|set <path> <value>|edit|path]
+  sift log [-f] [-n N]              tail the log
+  sift agent [status|start|stop|reload|label]
+  sift migrate [--from DIR]         import state from the old prauto/conductor setup
+  sift update                       check for a newer $SIFT_SHORT (never installs)
+  sift version | help
 EOF
 }
 
@@ -89,8 +92,8 @@ cmd="${1:-status}"; shift 2>/dev/null || true
 
 case "$cmd" in
   claude|codex|cursor|opencode)
-    [ $# -gt 0 ] || { echo "$GOBLIN_SLUG $cmd: needs a command, e.g. '$GOBLIN_SLUG $cmd <PR_URL>'" >&2; exit 2; }
-    export GOBLIN_ONLY_REVIEWER="$cmd"
+    [ $# -gt 0 ] || { echo "$SIFT_SLUG $cmd: needs a command, e.g. '$SIFT_SLUG $cmd <PR_URL>'" >&2; exit 2; }
+    export SIFT_ONLY_REVIEWER="$cmd"
     cmd="$1"; shift ;;
 esac
 
@@ -110,7 +113,7 @@ case "$cmd" in
   wizard)   . "$LIB_DIR/discover.sh";    cmd_wizard_state "$@" ;;
   ui|open)  . "$LIB_DIR/ui.sh";          cmd_ui "$@" ;;
   update)   . "$LIB_DIR/update.sh";      cmd_update "$@" ;;
-  version)  echo "$GOBLIN_NAME $GOBLIN_VERSION" ;;
+  version)  echo "$SIFT_NAME $SIFT_VERSION" ;;
   help|-h|--help) usage ;;
   https://github.com/*/pull/*|https://github.com/*/pulls|https://github.com/*/pulls[/?]*)
             . "$LIB_DIR/engine.sh";      cmd_url "$cmd" "$@" ;;
@@ -118,5 +121,5 @@ case "$cmd" in
   on|off|pause|resume|toggle|toggle-power|snooze|budget|repos|provider|fleet|config|log|agent|fix-account|\
   run-now|snooze1h|snoozetomorrow|clearsnooze|budgetoff|budget2|budget5|budget10|set-budget|disable-agent|enable-agent)
             . "$LIB_DIR/cmd_ctl.sh";     cmd_ctl "$cmd" "$@" ;;
-  *)        echo "$GOBLIN_SLUG: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
+  *)        echo "$SIFT_SLUG: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
 esac

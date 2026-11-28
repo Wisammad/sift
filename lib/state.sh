@@ -95,8 +95,8 @@ RESERVATION_ID=""
 # recorded nothing, when at or over it.
 reservation_try() {
   local id="$1" max_day="${2:-0}" f="$RESERVATIONS" locked=false posted reserved ok=false
-  goblin_ensure_dirs
-  goblin_state_lock reservations && locked=true
+  sift_ensure_dirs
+  sift_state_lock reservations && locked=true
   [ -s "$f" ] || echo '{}' > "$f"
   posted="$(today_review_count)"
   reserved="$(reservation_count)"
@@ -112,7 +112,7 @@ reservation_try() {
       ok=true
     fi
   fi
-  [ "$locked" = true ] && goblin_state_unlock reservations
+  [ "$locked" = true ] && sift_state_unlock reservations
   [ "$ok" = true ]
 }
 
@@ -123,9 +123,9 @@ reservation_release() {
   local id="${1:-$RESERVATION_ID}" f="$RESERVATIONS" locked=false
   [ -n "$id" ] || return 0
   [ -s "$f" ] || { [ "$id" = "$RESERVATION_ID" ] && RESERVATION_ID=""; return 0; }
-  goblin_state_lock reservations && locked=true
+  sift_state_lock reservations && locked=true
   jq --arg id "$id" 'del(.[$id])' "$f" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f"
-  [ "$locked" = true ] && goblin_state_unlock reservations
+  [ "$locked" = true ] && sift_state_unlock reservations
   # This bookkeeping check must not become the function's own return value —
   # releasing an id that is not the currently-tracked one (or releasing twice)
   # is still a successful no-op, not a failure.
@@ -138,7 +138,7 @@ reservation_release() {
 reservation_count() {
   local f="$RESERVATIONS" out cutoff pid live='[]'
   [ -s "$f" ] || { printf '0'; return 0; }
-  cutoff=$(( $(now_epoch) - $(goblin_max_review_secs) ))
+  cutoff=$(( $(now_epoch) - $(sift_max_review_secs) ))
   for pid in $(jq -r '[.[] | .pid // empty] | unique[]' "$f" 2>/dev/null); do
     case "$pid" in ''|*[!0-9]*|0) continue ;; esac
     if kill -0 "$pid" 2>/dev/null; then
@@ -155,16 +155,16 @@ reservation_count() {
 # write atomically, then refresh the UI state cache.
 status_set() {
   local patch="${1:-\{\}}" cur stats
-  goblin_ensure_dirs
+  sift_ensure_dirs
   # Exact-PR audits run concurrently on purpose and each one patches this same
   # file (e.g. "reviewing #N" then "idle"). Read-patch-write through a fixed
   # temp path is not safe under that: two audits can both read the pre-patch
   # snapshot, and whichever mv's last wins with a patch that never saw the
-  # other's — see goblin_state_lock in core.sh. That lock can time out and
+  # other's — see sift_state_lock in core.sh. That lock can time out and
   # return failure while another process still holds it, so only unlock when
   # this call actually acquired it — unlocking unconditionally would rmdir the
   # other process's lock mid-write.
-  local locked=false; goblin_state_lock status && locked=true
+  local locked=false; sift_state_lock status && locked=true
   cur="$(cat "$STATUS" 2>/dev/null)"
   if ! printf '%s' "$cur" | json_ok; then
     cur='{"schemaVersion":1,"state":"idle","pausedReason":"","activity":"","lastRunStarted":0,"lastRunFinished":0,"nextRunEstimate":0}'
@@ -173,11 +173,11 @@ status_set() {
   if printf '%s' "$cur" | jq --argjson patch "$patch" --argjson stats "$stats" \
        '. + $patch + $stats | .schemaVersion = 1' > "$STATUS.tmp" 2>/dev/null; then
     mv "$STATUS.tmp" "$STATUS"
-    [ "$locked" = true ] && goblin_state_unlock status
+    [ "$locked" = true ] && sift_state_unlock status
     ui_state_write
   else
     rm -f "$STATUS.tmp" 2>/dev/null
-    [ "$locked" = true ] && goblin_state_unlock status
+    [ "$locked" = true ] && sift_state_unlock status
   fi
 }
 
@@ -185,7 +185,7 @@ status_set() {
 events_append() {
   local evstatus="$1" number="$2" title="$3" url="$4" cost="${5:-0}" reason="${6:-}"
   local repo="${7:-}" provider="${8:-}" model="${9:-}" reviewers="${10:-[]}"
-  goblin_ensure_dirs
+  sift_ensure_dirs
   jq -nc --arg st "$evstatus" --argjson n "${number:-0}" --arg t "$title" \
      --arg u "$url" --argjson c "${cost:-0}" --arg r "$reason" \
      --arg repo "$repo" --arg p "$provider" --arg m "$model" --argjson rv "$reviewers" \
@@ -195,7 +195,7 @@ events_append() {
 }
 
 ledger_has()  { grep -qxF "$1" "$LEDGER" 2>/dev/null; }
-ledger_add()  { goblin_ensure_dirs; printf '%s\n' "$1" >> "$LEDGER" 2>/dev/null || true; }
+ledger_add()  { sift_ensure_dirs; printf '%s\n' "$1" >> "$LEDGER" 2>/dev/null || true; }
 
 # Repository-scoped for cross-repo watching. The legacy fallback keeps existing
 # installs from forgetting reviews recorded before the repo was part of the key.
@@ -256,8 +256,8 @@ ui_state_write() {
 
   printf '%s' "$st" | jq \
     --argjson stats "$stats" \
-    --arg name "$GOBLIN_NAME" \
-    --arg version "$GOBLIN_VERSION" \
+    --arg name "$SIFT_NAME" \
+    --arg version "$SIFT_VERSION" \
     --arg provider "$(cfg_get '.provider' 'claude')" \
     --arg model "$(cfg_get ".providers.$(cfg_get '.provider' 'claude').model" '')" \
     --arg login "$(cfg_get '.identity.githubLogin' '')" \
@@ -282,7 +282,7 @@ ui_state_write() {
     --argjson update "$update" \
     --argjson checkedAt "$now" '
     . + $stats + {
-      goblin: {name: $name, version: $version},
+      sift: {name: $name, version: $version},
       update: {
         # Re-derive against the running version: a stale "available" left over
         # from before an upgrade must not keep nagging afterwards.

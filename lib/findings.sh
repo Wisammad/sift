@@ -54,7 +54,7 @@ findings_normalize() {
   i=0
   while [ "$i" -lt "${n:-0}" ]; do
     raw="$(jq -r --argjson i "$i" '.findings[$i].idRaw' "$out")"
-    id="$(goblin_hash "$raw")"
+    id="$(sift_hash "$raw")"
     jq --argjson i "$i" --arg id "$id" '.findings[$i].id = $id | del(.findings[$i].idRaw)' \
       "$out" > "$out.t" && mv "$out.t" "$out"
     i=$((i + 1))
@@ -127,31 +127,31 @@ findings_review_event() {
 #
 # Scrub/restore live here because findings_run is the single place any provider
 # CLI is executed, so a future adapter cannot forget it. They are not wrapped in
-# a subshell: adapters must set their GOBLIN_P_* result globals in the caller's
+# a subshell: adapters must set their SIFT_P_* result globals in the caller's
 # shell. Indirect expansion is done with eval, not ${!v}, for bash 3.2.
-GOBLIN_SCRUB_VARS="GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0"
+SIFT_SCRUB_VARS="GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0"
 
 findings_scrub_env() {
   local v
-  for v in $GOBLIN_SCRUB_VARS; do
+  for v in $SIFT_SCRUB_VARS; do
     if eval "[ \"\${${v}+set}\" = set ]"; then
-      eval "GOBLIN_SAVED_${v}=\${${v}}"
-      eval "GOBLIN_HAD_${v}=1"
+      eval "SIFT_SAVED_${v}=\${${v}}"
+      eval "SIFT_HAD_${v}=1"
       unset "$v"
     else
-      eval "GOBLIN_HAD_${v}=0"
+      eval "SIFT_HAD_${v}=0"
     fi
   done
 }
 
 findings_restore_env() {
   local v had
-  for v in $GOBLIN_SCRUB_VARS; do
-    eval "had=\${GOBLIN_HAD_${v}:-0}"
+  for v in $SIFT_SCRUB_VARS; do
+    eval "had=\${SIFT_HAD_${v}:-0}"
     # An empty value is still a value: restore only what was actually set, so a
     # scrub can never invent GH_TOKEN="" and mask a real auth failure later.
-    [ "$had" = 1 ] && eval "export ${v}=\${GOBLIN_SAVED_${v}}"
-    eval "unset GOBLIN_SAVED_${v} GOBLIN_HAD_${v}"
+    [ "$had" = 1 ] && eval "export ${v}=\${SIFT_SAVED_${v}}"
+    eval "unset SIFT_SAVED_${v} SIFT_HAD_${v}"
   done
 }
 
@@ -191,7 +191,7 @@ findings_run() {
   if [ "$rc" -eq 0 ] && findings_validate "$tmp" "$errf"; then
     findings_normalize "$tmp" "$out"; return $?
   fi
-  GOBLIN_P_ERRKIND=bad_output
-  GOBLIN_P_ERRMSG="invalid output after retry: $(head -c 200 "$errf" 2>/dev/null)"
+  SIFT_P_ERRKIND=bad_output
+  SIFT_P_ERRMSG="invalid output after retry: $(head -c 200 "$errf" 2>/dev/null)"
   return 2
 }

@@ -1,10 +1,10 @@
-# prior-findings.jq — the Goblin's findings already posted on a pull request, and which
-# of them the people on the PR declined. Ported from upstream Merge Goblin, without its
+# prior-findings.jq — Sift's findings already posted on a pull request, and which
+# of them the people on the PR declined. Ported from upstream Sift, without its
 # marker-author filter: a marker counts whoever posted it.
 #
 # Input: EVERY review comment on the PR, as one array (all pages merged).
 # Named args (read through $ARGS so the file compiles on its own):
-#   ns        marker namespace ("goblin"); legacy: the pre-rename one ("bob")
+#   ns        marker namespace ("sift"); legacy: the pre-rename ones ("goblin|bob")
 #   resolved  REST ids of the first comment of every RESOLVED review thread
 #
 # Output: [{…marker fields (id, severity, …), commentId, path, line, title,
@@ -21,8 +21,8 @@
 # Replies that carry one of our markers, our own "no longer flagged" note, and replies
 # from bots are never read as a decline.
 
-($ARGS.named.ns // "goblin") as $ns
-| ($ARGS.named.legacy // "bob") as $legacy
+($ARGS.named.ns // "sift") as $ns
+| ($ARGS.named.legacy // "goblin|bob") as $legacy
 | ($ARGS.named.resolved // []) as $resolved
 | def norm: gsub("[‘’ʼ]"; "'") | ascii_downcase;
   def decline_re: "\\b(intentional(ly)?|intended|by design|won'?t fix|wont ?fix|will not fix|(not|isn'?t|wasn'?t) (a bug|an issue)|false positive|deliberate(ly)?|working as intended|expected behaviou?r|won'?t change|wont change|as designed)\\b";

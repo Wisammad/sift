@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # discover.sh — the questions the first-run wizard asks GitHub and the machine.
 #
-# Everything the app needs goes through a goblin subcommand rather than the app
+# Everything the app needs goes through a sift subcommand rather than the app
 # shelling out to `gh` itself. Four reasons, in order of weight:
 #
-#   1. The identity logic is subtle and already written here. goblin_login prefers
+#   1. The identity logic is subtle and already written here. sift_login prefers
 #      the configured login and only falls back to the active account, and
 #      gh_pin_token exists *because* a second gh account becoming active silently
 #      made every run resolve to the wrong user — three separate times. Reproducing
@@ -12,7 +12,7 @@
 #   2. Offline testability: the suite already puts tests/fixtures/bin on PATH, so a
 #      gh stub makes this whole path assertable with no network and no GUI. There
 #      is no equivalent rig for Swift.
-#   3. Debuggability: `goblin repos search --json | jq` is something a teammate can
+#   3. Debuggability: `sift repos search --json | jq` is something a teammate can
 #      run. NSTask output is not.
 #   4. A gh spawn from a GUI app inherits a minimal PATH; core.sh fixes that once,
 #      here, for everything.
@@ -33,7 +33,7 @@ gh_accounts() {
   ' "$HOME/.config/gh/hosts.yml" 2>/dev/null | sort -u
 }
 
-# goblin accounts --json -> [{login, active, hasToken, configured}]
+# sift accounts --json -> [{login, active, hasToken, configured}]
 cmd_accounts() {
   local as_json=false verify=false
   while [ $# -gt 0 ]; do
@@ -86,7 +86,7 @@ EOF
 # Cached and filtered LOCALLY, so typing in the wizard costs nothing. Same shape
 # as the teams cache: fetch once, reuse for an hour.
 REPOS_CACHE_FILE=""
-repos_cache_path() { printf '%s/repos-cache.json' "$GOBLIN_HOME"; }
+repos_cache_path() { printf '%s/repos-cache.json' "$SIFT_HOME"; }
 
 repos_cache_fetch() {
   local cache; cache="$(repos_cache_path)"
@@ -132,7 +132,7 @@ repos_cache_read() {
   printf '%s' "$d" | json_ok && printf '%s' "$d" || printf '{"at":0,"repos":[]}'
 }
 
-# goblin repos search [--json] [--query Q] [--limit N] [--refresh]
+# sift repos search [--json] [--query Q] [--limit N] [--refresh]
 cmd_repos_search() {
   local as_json=false query="" limit=50 refresh=false
   while [ $# -gt 0 ]; do

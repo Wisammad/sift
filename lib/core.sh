@@ -51,7 +51,7 @@ end run"
 
 # Compatibility window for old locks/reservations with no recorded owner.
 # Current reviews have no deadline; their owner's lifetime protects them.
-goblin_max_review_secs() {
+sift_max_review_secs() {
   local to=900
   command -v cfg_get >/dev/null 2>&1 && to="$(cfg_get '.timeoutSecs' 900)"
   printf '%s' "$(( ${to:-900} * 2 + 600 ))"
@@ -93,7 +93,7 @@ lock_is_stale() {
 # Exact-PR audits can run together, but never twice for the same PR. The global
 # run lock still serializes scheduled and repo-wide scans.
 #
-# Owner liveness protects a review for as long as the Goblin process runs.
+# Owner liveness protects a review for as long as Sift process runs.
 # The age window applies only to locks left by older installations.
 #
 # Initialised here, and read with a default below, because pr_lock_release runs
@@ -103,8 +103,8 @@ lock_is_stale() {
 # lock_release that follow it never run: the safety net silently stops catching.
 PR_LOCKDIR=""
 pr_lock_acquire() {
-  local dir="$PR_LOCKS_DIR/$(goblin_hash "$1#$2")"
-  lock_acquire "$dir" "$(( $(goblin_max_review_secs) / 60 ))" || return 1
+  local dir="$PR_LOCKS_DIR/$(sift_hash "$1#$2")"
+  lock_acquire "$dir" "$(( $(sift_max_review_secs) / 60 ))" || return 1
   PR_LOCKDIR="$dir"
 }
 pr_lock_release() {
@@ -114,20 +114,20 @@ pr_lock_release() {
 }
 
 # True when another process on this machine currently holds the PR lock.
-# Does not acquire it — fanout uses this to skip a PR another Goblin (or
+# Does not acquire it — fanout uses this to skip a PR another Sift (or
 # another local worker) is already auditing, then pick a free one.
 pr_lock_busy() {
-  local dir="$PR_LOCKS_DIR/$(goblin_hash "$1#$2")" stale_mins
+  local dir="$PR_LOCKS_DIR/$(sift_hash "$1#$2")" stale_mins
   [ -d "$dir" ] || return 1
-  stale_mins="$(( $(goblin_max_review_secs) / 60 ))"
+  stale_mins="$(( $(sift_max_review_secs) / 60 ))"
   lock_is_stale "$dir" "$stale_mins" && return 1
   return 0
 }
 
 # Stable short hash of a string (used for finding ids and fleet assignment).
-goblin_hash() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -c1-12; }
+sift_hash() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -c1-12; }
 
-# goblin_state_lock <name> / goblin_state_unlock <name> — a brief mutual-exclusion
+# sift_state_lock <name> / sift_state_unlock <name> — a brief mutual-exclusion
 # lock around one shared state file's read-modify-write cycle.
 #
 # Exact-PR audits deliberately run concurrently now (see pr_lock_acquire above),
@@ -138,17 +138,17 @@ goblin_hash() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -c1-12; }
 # the other's update, silently dropping it (e.g. one PR's failure backoff).
 # Held only around the write itself, never around a whole review.
 #
-# CONTRACT: goblin_state_lock returns 1 after ~10s of contention without ever
+# CONTRACT: sift_state_lock returns 1 after ~10s of contention without ever
 # acquiring the directory. Every caller MUST check that return value and only
-# call goblin_state_unlock when it was true — unlock is an unconditional
+# call sift_state_unlock when it was true — unlock is an unconditional
 # rmdir, so unlocking after a failed acquire releases the OTHER process's
 # lock while it is still mid-write, letting a third process in behind it. The
 # idiom every call site here uses:
-#   local locked=false; goblin_state_lock NAME && locked=true
+#   local locked=false; sift_state_lock NAME && locked=true
 #   ...
-#   [ "$locked" = true ] && goblin_state_unlock NAME
-goblin_state_lock() {
-  local dir="$STATE_LOCKS_DIR/$(goblin_hash "$1")" tries=0
+#   [ "$locked" = true ] && sift_state_unlock NAME
+sift_state_lock() {
+  local dir="$STATE_LOCKS_DIR/$(sift_hash "$1")" tries=0
   mkdir -p "$STATE_LOCKS_DIR" 2>/dev/null
   while ! lock_acquire "$dir"; do
     tries=$((tries + 1))
@@ -158,7 +158,7 @@ goblin_state_lock() {
     sleep 0.1
   done
 }
-goblin_state_unlock() { lock_release "$STATE_LOCKS_DIR/$(goblin_hash "$1")"; }
+sift_state_unlock() { lock_release "$STATE_LOCKS_DIR/$(sift_hash "$1")"; }
 
 # atomic_write <dest> — write stdin to dest via a temp file in the same directory.
 #
@@ -208,8 +208,8 @@ head_bytes_utf8() {   # <max-bytes>   stdin -> stdout
   fi
   # No iconv: this is the OLD, broken behaviour, so do not let it pass for the
   # safe one. Once per process is enough to be heard without drowning the log.
-  if [ -z "${GOBLIN_NO_ICONV_WARNED:-}" ]; then
-    GOBLIN_NO_ICONV_WARNED=1
+  if [ -z "${SIFT_NO_ICONV_WARNED:-}" ]; then
+    SIFT_NO_ICONV_WARNED=1
     log "  WARNING: iconv not found — truncations can cut a UTF-8 character in half," >&2
     log "  which makes codex reject an entire prompt. Install iconv." >&2
   fi

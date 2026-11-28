@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
-<title>The Merge Goblin</title>
+<title>Sift</title>
 <link rel="stylesheet" href="panel.css">
 </head>
 <body>
@@ -13,13 +13,13 @@
      in a plain browser). Everything on screen is then invented, so say so
      loudly — mock data must never be mistaken for the real thing. -->
 <div id="mockRibbon" class="ribbon" role="status" hidden>
-  <strong>MOCK DATA</strong> — no Goblin bridge, nothing here is real
+  <strong>MOCK DATA</strong> — no Sift bridge, nothing here is real
 </div>
 
 <header class="top">
-  <span class="logo"><img src="goblin.svg" alt="" width="30" height="30"></span>
+  <span class="logo"><img src="sift.svg" alt="" width="30" height="30"></span>
   <span class="top-txt">
-    <span class="top-name" id="appName">The Merge Goblin</span>
+    <span class="top-name" id="appName">Sift</span>
     <span class="top-sub" id="activity">…</span>
   </span>
   <span class="pill" id="statePill">
@@ -42,7 +42,7 @@
     <h2 id="h-power">Power</h2>
     <div class="row">
       <label class="grow lbl" for="power">
-        <span class="label">On duty</span>
+        <span class="label">On</span>
         <span class="hint" id="powerHint">reviews the PRs that request your review</span>
       </label>
       <span class="switch"><input type="checkbox" id="power"><span class="slider" aria-hidden="true"></span></span>
@@ -163,7 +163,7 @@
     <h2 id="h-behaviour">Behaviour</h2>
     <label class="lbl block" for="verdict">
       <span class="label">Verdict</span>
-      <span class="hint" id="verdictHint">what the Goblin submits the review as</span>
+      <span class="hint" id="verdictHint">what Sift submits the review as</span>
     </label>
     <select id="verdict">
       <option value="comment">Comment only — never approves or blocks</option>
@@ -178,12 +178,12 @@
       <span class="switch"><input type="checkbox" id="fIncr"><span class="slider" aria-hidden="true"></span></span>
     </div>
     <!-- ON is the safe reading and the default: a PR a human has already looked
-         at is left alone. Switching it OFF makes the Goblin review MORE, so
+         at is left alone. Switching it OFF makes Sift review MORE, so
          panel.js confirms that direction (and only that direction). -->
     <div class="row">
       <label class="grow lbl" for="fSkipReviewed">
         <span class="label">Skip PRs a teammate already reviewed</span>
-        <span class="hint">off means he will also review PRs someone has already looked at</span>
+        <span class="hint">off means Sift will also review PRs someone has already looked at</span>
       </label>
       <span class="switch"><input type="checkbox" id="fSkipReviewed"><span class="slider" aria-hidden="true"></span></span>
     </div>
@@ -197,7 +197,7 @@
     <div class="row">
       <label class="grow lbl" for="fFleet">
         <span class="label">Share PRs with teammates</span>
-        <span class="hint">each PR goes to exactly one Goblin, so nobody double-reviews</span>
+        <span class="hint">each PR goes to exactly one Sift, so nobody double-reviews</span>
       </label>
       <span class="switch"><input type="checkbox" id="fFleet"><span class="slider" aria-hidden="true"></span></span>
     </div>
@@ -248,7 +248,7 @@
   <section class="card" aria-labelledby="h-hist">
     <h2 id="h-hist">Recent reviews</h2>
     <div class="row">
-      <span class="grow"><span class="hint" id="histHint">what the Goblin has posted lately</span></span>
+      <span class="grow"><span class="hint" id="histHint">what Sift has posted lately</span></span>
       <!-- Clear is a VIEW filter. There is no verb that deletes events.jsonl and
            there must not be: the ledger is the audit trail. -->
       <button class="small ghost" type="button" id="clearHist"
@@ -278,7 +278,7 @@
     <div class="row">
       <label class="grow lbl" for="loginItem">
         <span class="label">Open at login</span>
-        <span class="hint">keeps the Goblin in your menu bar after a restart</span>
+        <span class="hint">keeps Sift in your menu bar after a restart</span>
       </label>
       <span class="switch"><input type="checkbox" id="loginItem"><span class="slider" aria-hidden="true"></span></span>
     </div>

@@ -30,7 +30,7 @@ agent_disabled() {
 # path — so this raced every single time, and because the error was swallowed with
 # `|| true` the installer went on to report the scheduler as installed while the
 # machine had no scheduler at all. Reviews then silently stopped until someone
-# noticed and ran `goblin agent start` by hand. Retry until the old job is really
+# noticed and ran `sift agent start` by hand. Retry until the old job is really
 # gone rather than guessing at a sleep.
 agent_start() {
   local uid i=0; uid="$(id -u)"
@@ -70,13 +70,13 @@ gh_active_account() {
 # user and every run finds nothing — this happened three times before the pin.
 gh_pin_token() {
   local want="${1:-}"
-  [ -z "$want" ] && want="$(goblin_login)"
+  [ -z "$want" ] && want="$(sift_login)"
   local tok
   tok="$(gh auth token --user "$want" 2>/dev/null)"
   [ -z "$tok" ] && tok="$(gh auth token 2>/dev/null)"
   [ -z "$tok" ] && return 1
   export GH_TOKEN="$tok"
-  GOBLIN_LOGIN="$want"
+  SIFT_LOGIN="$want"
   return 0
 }
 
@@ -95,7 +95,7 @@ gh_pin_token() {
 # we actually saw rather than re-asking (a second call that can fail the same way,
 # which is why the old message printed an empty string).
 gh_assert_identity() {
-  local want="${1:-$GOBLIN_LOGIN}" i=0
+  local want="${1:-$SIFT_LOGIN}" i=0
   GH_IDENTITY_ACTUAL=""
   [ -z "$want" ] && return 0
   while [ "$i" -lt 3 ]; do
@@ -135,8 +135,8 @@ gh_repo_visible() {
 # environment, and they must not have to source the whole engine to get one.
 engine_auth_lite() {
   command -v gh >/dev/null 2>&1 || return 1
-  GOBLIN_LOGIN="$(goblin_login)"
-  gh_pin_token "$GOBLIN_LOGIN" || return 1
-  gh_assert_identity "$GOBLIN_LOGIN" || return 1
+  SIFT_LOGIN="$(sift_login)"
+  gh_pin_token "$SIFT_LOGIN" || return 1
+  gh_assert_identity "$SIFT_LOGIN" || return 1
   return 0
 }

@@ -33,9 +33,9 @@ ui_running_url() {
 }
 
 cmd_ui() {
-  # 0 = let the OS pick a free port. An inherited GOBLIN_UI_PORT still wins unless
+  # 0 = let the OS pick a free port. An inherited SIFT_UI_PORT still wins unless
   # --port says otherwise, so scripts and tests can pin it.
-  local open="${GOBLIN_UI_OPEN:-1}" port="${GOBLIN_UI_PORT:-0}" stop=0
+  local open="${SIFT_UI_OPEN:-1}" port="${SIFT_UI_PORT:-0}" stop=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-open) open=0; shift ;;
@@ -45,7 +45,7 @@ cmd_ui() {
       *) shift ;;
     esac
   done
-  cfg_ensure; cfg_backfill_defaults; goblin_ensure_dirs
+  cfg_ensure; cfg_backfill_defaults; sift_ensure_dirs
 
   if [ "$stop" = 1 ]; then
     pkill -f "$SHARE_DIR/ui/server.py" 2>/dev/null && echo "control panel stopped" \
@@ -64,14 +64,14 @@ cmd_ui() {
   local py
   if ! py="$(ui_python)"; then
     cat >&2 <<EOF
-The $GOBLIN_SHORT's control panel needs python3, which every Mac with the Xcode
+The $SIFT_SHORT's control panel needs python3, which every Mac with the Xcode
 command line tools already has. Install them with:
 
   xcode-select --install
 
 …or point it at a python you already have:
 
-  $GOBLIN_SLUG config set .ui.python /path/to/python3
+  $SIFT_SLUG config set .ui.python /path/to/python3
 EOF
     return 1
   fi
@@ -79,10 +79,10 @@ EOF
   # Refresh the state cache so the first paint isn't empty.
   status_set '{}' >/dev/null 2>&1
 
-  GOBLIN_CLI="$GOBLIN_APP/bin/$GOBLIN_SLUG" \
-  GOBLIN_HOME="$GOBLIN_HOME" \
-  GOBLIN_UI_PORT="$port" \
-  GOBLIN_UI_OPEN="$open" \
-  GOBLIN_UI_URLFILE="$UIURL" \
+  SIFT_CLI="$SIFT_APP/bin/$SIFT_SLUG" \
+  SIFT_HOME="$SIFT_HOME" \
+  SIFT_UI_PORT="$port" \
+  SIFT_UI_OPEN="$open" \
+  SIFT_UI_URLFILE="$UIURL" \
     exec "$py" "$SHARE_DIR/ui/server.py"
 }

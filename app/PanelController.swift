@@ -100,7 +100,7 @@ final class PanelController: NSObject, NSPopoverDelegate {
         }
     }
 
-    func push(_ state: GoblinState) {
+    func push(_ state: SiftState) {
         web?.push(state.pushPayload())
     }
 

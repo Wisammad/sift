@@ -4,10 +4,10 @@
 //  whole point of this app is that it builds with the Command Line Tools alone.
 //  Compile it together with app/Command.swift and run it:
 //
-//      swiftc -o /tmp/goblin-app-tests app/Command.swift app-tests/main.swift
-//      /tmp/goblin-app-tests
+//      swiftc -o /tmp/sift-app-tests app/Command.swift app-tests/main.swift
+//      /tmp/sift-app-tests
 //
-//  or just: goblin app test   (see lib/app.sh)
+//  or just: sift app test   (see lib/app.sh)
 //
 //  Exits non-zero on the first-to-last failure, printing which assertion failed
 //  and where.
@@ -150,8 +150,8 @@ expect(msg("setProviderModel", ["provider": "codex", "model": ""]),
 expect(msg("setProviderModel", ["provider": "cursor", "model": "gpt-5.1-codex-max:high"]),
        ["panel", "set", "provider-model", "cursor", "gpt-5.1-codex-max:high"])
 
-expect(msg("repoAdd",    ["slug": "Kiril-P/merge-goblin"]), ["repos", "add", "Kiril-P/merge-goblin"])
-expect(msg("repoRemove", ["slug": "Kiril-P/merge-goblin"]), ["repos", "rm", "Kiril-P/merge-goblin"])
+expect(msg("repoAdd",    ["slug": "acme/sift"]), ["repos", "add", "acme/sift"])
+expect(msg("repoRemove", ["slug": "acme/sift"]), ["repos", "rm", "acme/sift"])
 expect(msg("repoEnable", ["slug": "a/b", "on": true]),      ["repos", "enable", "a/b"])
 expect(msg("repoEnable", ["slug": "a/b", "on": false]),     ["repos", "disable", "a/b"])
 
@@ -171,8 +171,8 @@ expect(msg("inbox", ["refresh": true]), ["inbox", "--refresh", "--json"])
 expect(msg("accounts"), ["accounts", "--json"])
 expect(msg("providers"), ["provider", "list", "--json"])
 expect(msg("providers", ["refresh": true]), ["provider", "list", "--refresh", "--json"])
-expect(msg("repoSearch", ["query": "goblin"]),
-       ["repo-search", "--json", "--limit", "30", "--query", "goblin"])
+expect(msg("repoSearch", ["query": "sift"]),
+       ["repo-search", "--json", "--limit", "30", "--query", "sift"])
 expect(msg("repoSearch", ["query": "", "limit": 200]),
        ["repo-search", "--json", "--limit", "200", "--query", ""])
 
@@ -187,8 +187,8 @@ print("local actions (never subprocesses)")
 expectLocal(msg("openLog"),    .openLog)
 expectLocal(msg("openConfig"), .openConfig)
 expectLocal(msg("copyDiagnostics"), .copyDiagnostics)
-expectLocal(msg("openURL", ["url": "https://github.com/Kiril-P/merge-goblin/pull/1"]),
-            .openURL("https://github.com/Kiril-P/merge-goblin/pull/1"))
+expectLocal(msg("openURL", ["url": "https://github.com/acme/sift/pull/1"]),
+            .openURL("https://github.com/acme/sift/pull/1"))
 
 // ---------------------------------------------------------------- refusals ---
 print("refusals")
@@ -299,7 +299,7 @@ expect(msg("repoAdd", ["slug": String(repeating: "a", count: 100) + "/b"]),
 print("structural invariants")
 
 // Every verb in the advertised list must parse (with plausible args) or at least
-// not be an "unknown command" — otherwise window.goblin advertises a dead verb.
+// not be an "unknown command" — otherwise window.sift advertises a dead verb.
 let plausibleArgs: [String: [String: Any]] = [
     "power": ["on": true],
     "snooze": ["kind": "clear"],
@@ -316,7 +316,7 @@ let plausibleArgs: [String: [String: Any]] = [
     "repoRemove": ["slug": "a/b"],
     "repoEnable": ["slug": "a/b", "on": true],
     "setIdentity": ["login": "octocat"],
-    "repoSearch": ["query": "goblin", "limit": 30],
+    "repoSearch": ["query": "sift", "limit": 30],
     "loginItem": ["on": true],
     "openURL": ["url": "https://example.com"],
     "agent": ["action": "start"],

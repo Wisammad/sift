@@ -26,7 +26,7 @@ cmd_status() {
     disabled)  glyph="⚪" ;; *) glyph="🟢" ;;
   esac
 
-  echo "$glyph $GOBLIN_NAME v$GOBLIN_VERSION — $state${reason:+ ($reason)}"
+  echo "$glyph $SIFT_NAME v$SIFT_VERSION — $state${reason:+ ($reason)}"
   [ -n "$activity" ] && echo "   $activity"
   echo
   printf '   provider   %s / %s\n' \
@@ -40,12 +40,12 @@ cmd_status() {
   if [ "$ok" = "true" ]; then
     printf '   github     %s\n' "${login:-$active}"
   else
-    printf '   github     %s  ⚠️  active gh account is %s — run: %s fix-account\n' "$login" "$active" "$GOBLIN_SLUG"
+    printf '   github     %s  ⚠️  active gh account is %s — run: %s fix-account\n' "$login" "$active" "$SIFT_SLUG"
   fi
 
-  # --arg, not shell interpolation: splicing $GOBLIN_SLUG into the jq program itself
+  # --arg, not shell interpolation: splicing $SIFT_SLUG into the jq program itself
   # terminates its string literal and the whole filter fails to compile.
-  printf '   repos      %s\n' "$(printf '%s' "$m" | jq -r --arg cli "$GOBLIN_SLUG" \
+  printf '   repos      %s\n' "$(printf '%s' "$m" | jq -r --arg cli "$SIFT_SLUG" \
     '[.repos[]? | select(.enabled) | .slug] | if length == 0 then "(none — \($cli) repos add owner/name)" else join(", ") end')"
   printf '   agent      %s\n' "$(printf '%s' "$m" | jq -r 'if .agent.disabled then "off (persistent)" elif .agent.running then "scheduled" else "not loaded" end')"
   echo

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # prompt.sh — discover each repo's OWN review rules and assemble the prompt.
 #
-# He deliberately requires no changes to the repo he reviews: he reads whatever
+# Sift deliberately requires no changes to the repo it reviews: it reads whatever
 # review guidance is already there. Resolution order:
-#   1. .goblin/config.json -> {"promptPath": "..."}       (explicit opt-in)
+#   1. .sift/config.json -> {"promptPath": "..."}       (explicit opt-in)
 #   2. config repos[].promptPath                          (per-repo override)
 #   3. .agents/skills/*pr-review*/SKILL.md                (this repo's convention)
 #   4. .github/PULL_REQUEST_REVIEW.md / CONTRIBUTING.md   (common conventions)
@@ -17,19 +17,21 @@ PROMPT_MAX_GUIDE_BYTES=20000
 prompt_discover() {
   local dir="$1" slug="$2" p
 
-  # A repo can point at its review guide explicitly, via .goblin/config.json.
-  local cfgfile="$dir/.$GOBLIN_SLUG/config.json"
-  if [ -f "$cfgfile" ]; then
+  # A repo can point at its review guide explicitly, via .sift/config.json.
+  # Repos that opted in before the rename keep a .goblin/ directory; honour it too.
+  local cfgfile
+  for cfgfile in "$dir/.$SIFT_SLUG/config.json" "$dir/.goblin/config.json"; do
+    [ -f "$cfgfile" ] || continue
     p="$(jq -r '.promptPath // empty' "$cfgfile" 2>/dev/null)"
     [ -n "$p" ] && [ -f "$dir/$p" ] && { printf '%s' "$dir/$p"; return 0; }
-  fi
+  done
 
   p="$(cfg_repo_field "$slug" promptPath '')"
   [ -n "$p" ] && [ -f "$dir/$p" ] && { printf '%s' "$dir/$p"; return 0; }
 
   # Rank review skills rather than taking the first alphabetically: a repo can
   # hold several review-ish skills, including inverse ones. `address-reviews`
-  # (replying to reviews on your OWN pr) is the exact opposite of what he does,
+  # (replying to reviews on your OWN pr) is the exact opposite of what Sift does,
   # and sorts before a `pr-review` skill.
   local best="" best_rank=99 rank name
   for p in $(find "$dir/.agents/skills" -maxdepth 3 -name SKILL.md 2>/dev/null | sort); do

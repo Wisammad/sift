@@ -65,7 +65,7 @@ gh_user_prs() {
 
 # Expand a team slug to member logins, cached for a day (read:org scope needed).
 gh_team_members() {
-  local org_team="$1" cache="$GOBLIN_HOME/teams.json" org slug now
+  local org_team="$1" cache="$SIFT_HOME/teams.json" org slug now
   org="${org_team%%/*}"; slug="${org_team##*/}"
   now="$(now_epoch)"
   if [ -f "$cache" ]; then
@@ -120,13 +120,13 @@ gh_pr_agent_evidence() {
 
 # gh_prior_review <slug> <pr> — the most recent review marker on this PR, or empty.
 # Read from GitHub (not local state) so a fresh machine still knows what was posted.
-# Matches the pre-rename prefix too, else a rename would make the Goblin forget
+# Matches the pre-rename prefix too, else a rename would make Sift forget
 # every review it had already posted and duplicate all of them.
 gh_prior_review() {
   gh api --paginate "repos/$1/pulls/$2/reviews?per_page=100" --jq '
     [ .[]
       | select(.body != null)
-      | (.body | capture("<!-- (?<ns>'"$GOBLIN_MARKER_NS"'|'"$GOBLIN_MARKER_NS_LEGACY"'):review (?<j>\\{.*?\\}) -->") // empty) as $c
+      | (.body | capture("<!-- (?<ns>'"$SIFT_MARKER_NS"'|'"$SIFT_MARKER_NS_LEGACY"'):review (?<j>\\{.*?\\}) -->") // empty) as $c
       | { submitted_at, commit_id, m: ($c.j | fromjson) } ]
     | sort_by(.submitted_at) | last // empty' 2>/dev/null
 }
@@ -135,7 +135,7 @@ gh_prior_review() {
 #
 # A file rather than a pipe because two callers want two different questions
 # answered from the same page of results (has a human reviewed this, and what did
-# the Goblin last say), and paying for the round trip twice per PR per poll adds up
+# Sift last say), and paying for the round trip twice per PR per poll adds up
 # fast on a repo with twenty open PRs. Fails if the response is not an array, so a
 # rate-limit error object can never be read as "no reviews".
 gh_reviews_fetch() {
@@ -149,13 +149,13 @@ gh_reviews_fetch() {
 #   * PENDING reviews are drafts only their author can see
 #   * bots, by user.type and by the "[bot]" suffix, because a review from another
 #     automation is not a human having looked at this
-#   * the Goblin's OWN reviews, which are posted under a human token and so are
+#   * Sift's OWN reviews, which are posted under a human token and so are
 #     indistinguishable from that human's reviews except by the hidden marker.
-#     Without this the Goblin sees its own review, concludes a human is on it, and
+#     Without this Sift sees its own review, concludes a human is on it, and
 #     never reviews that repo again.
 gh_human_reviewers() {
-  jq -r --arg me "${GOBLIN_LOGIN:-}" \
-        --arg ns "$GOBLIN_MARKER_NS" '
+  jq -r --arg me "${SIFT_LOGIN:-}" \
+        --arg ns "$SIFT_MARKER_NS" '
     [ .[]
       | select((.state // "") != "PENDING")
       | select(((.user.type // "") | ascii_downcase) != "bot")
@@ -177,7 +177,7 @@ gh_prior_findings() {
   local all resolved
   all="$(gh api --paginate --slurp "repos/$1/pulls/$2/comments?per_page=100")" || return 1
   resolved="$(gh_resolved_thread_roots "$1" "$2")" || return 1
-  printf '%s' "$all" | jq -c 'add // []' | jq -c --arg ns "$GOBLIN_MARKER_NS" --arg legacy "$GOBLIN_MARKER_NS_LEGACY" \
+  printf '%s' "$all" | jq -c 'add // []' | jq -c --arg ns "$SIFT_MARKER_NS" --arg legacy "$SIFT_MARKER_NS_LEGACY" \
     --argjson resolved "$resolved" -f "$SHARE_DIR/jq/prior-findings.jq"
 }
 
@@ -194,7 +194,7 @@ gh_resolved_thread_roots() {
 # gh_find_comment <slug> <pr> <marker-type> — id of an existing comment, for upsert.
 gh_find_comment() {
   gh api --paginate "repos/$1/issues/$2/comments?per_page=100" --jq \
-    "[.[] | select(.body != null and ((.body | contains(\"$GOBLIN_MARKER_NS:$3\")) or (.body | contains(\"$GOBLIN_MARKER_NS_LEGACY:$3\")))) | .id] | first // empty" 2>/dev/null
+    "[.[] | select(.body != null and (.body | test(\"($SIFT_MARKER_NS|$SIFT_MARKER_NS_LEGACY):$3\"))) | .id] | first // empty" 2>/dev/null
 }
 
 # gh_ticket_context <slug> <pr> <pr.json> <out>
@@ -236,7 +236,7 @@ gh_status() {
   desc="$(printf '%s' "$desc" | jq -Rr 'explode
       | map(select(. < 65536 and (. < 9728 or . > 10175) and . != 65039))
       | implode | gsub(" {2,}"; " ") | ltrimstr(" ")')"
-  set -- -f state="$state" -f context="$GOBLIN_SLUG/review" -f description="$(trunc "$desc" 138)"
+  set -- -f state="$state" -f context="$SIFT_SLUG/review" -f description="$(trunc "$desc" 138)"
   [ -n "$url" ] && set -- "$@" -f target_url="$url"
   gh api -X POST "repos/$slug/statuses/$sha" "$@" --silent >/dev/null 2>&1 || true
 }
