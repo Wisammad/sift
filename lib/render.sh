@@ -9,19 +9,19 @@
 #   3. it never uses first person about the code
 # The hidden marker on each artifact is what makes re-runs idempotent.
 
-# A badge acts as the avatar: GitHub comments can't reference a private repo's
-# SVG, and shields.io is already how the other bots on these PRs identify.
+# The icon (served from this public repo) and a badge act as the avatar: shields.io is
+# already how the other bots on these PRs identify.
 sift_badge() {
-  printf '![%s](https://img.shields.io/badge/%s-%s-2f6f3e?style=flat-square&labelColor=1b3d24)' \
-    "$SIFT_SHORT" \
+  printf '%s ![%s](https://img.shields.io/badge/%s-%s-3b6fb6?style=flat-square&labelColor=1c2b4a)' \
+    "$SIFT_ICON_IMG" "$SIFT_SHORT" \
     "$(printf '%s' "$SIFT_SHORT" | sed 's/ /%20/g')" \
     "$(printf '%s' "${1:-automated review}" | sed 's/ /%20/g')"
 }
 
 sift_footer() {
   local login="$1" extra="${2:-}"
-  printf '<sub>%s %s posted automatically, running on @%s'"'"'s machine — this is **not** a human review from @%s. advisory only: it neither approves nor blocks. re-runs on every push.%s</sub>' \
-    "$SIFT_ICON_IMG" "$SIFT_SHORT" "$login" "$login" "${extra:+ $extra}"
+  printf '<sub>posted automatically by **%s** running on @%s'"'"'s machine — this is **not** a human review from @%s. advisory only: it neither approves nor blocks. re-runs on every push.%s</sub>' \
+    "$SIFT_SHORT" "$login" "$login" "${extra:+ $extra}"
 }
 
 # render_marker <type> <json-object>

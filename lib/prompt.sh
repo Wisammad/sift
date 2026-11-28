@@ -18,13 +18,11 @@ prompt_discover() {
   local dir="$1" slug="$2" p
 
   # A repo can point at its review guide explicitly, via .sift/config.json.
-  # Repos that opted in before the rename keep a .goblin/ directory; honour it too.
-  local cfgfile
-  for cfgfile in "$dir/.$SIFT_SLUG/config.json" "$dir/.goblin/config.json"; do
-    [ -f "$cfgfile" ] || continue
+  local cfgfile="$dir/.$SIFT_SLUG/config.json"
+  if [ -f "$cfgfile" ]; then
     p="$(jq -r '.promptPath // empty' "$cfgfile" 2>/dev/null)"
     [ -n "$p" ] && [ -f "$dir/$p" ] && { printf '%s' "$dir/$p"; return 0; }
-  done
+  fi
 
   p="$(cfg_repo_field "$slug" promptPath '')"
   [ -n "$p" ] && [ -f "$dir/$p" ] && { printf '%s' "$dir/$p"; return 0; }

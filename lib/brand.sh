@@ -15,7 +15,7 @@ SIFT_REPO_URL="https://github.com/Wisammad/sift"
 # Derived, never written twice: the update check asks GitHub for this repo's
 # brand.sh and compares the SIFT_VERSION it finds against the one above.
 SIFT_REPO_SLUG="${SIFT_REPO_URL#https://github.com/}"
-# The icon shown in the posted review header, served from this repo.
+# The icon at the top of every posted review, served from this public repo.
 SIFT_ICON_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/sift.png\" width=\"20\" align=\"top\" alt=\"$SIFT_SHORT\">"
 
 # Hidden HTML marker prefix. Every artifact Sift posts carries one of:

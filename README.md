@@ -1,8 +1,10 @@
+<img src="share/ui/sift.png" width="96" alt="Sift">
+
 # Sift
 
-Sift began as a fork of [merge-goblin](https://github.com/Kiril-P/merge-goblin) by Kiril-P (MIT).
+**Reviews the pull requests that ask for your review, pass after pass until nothing new turns up, on the AI subscriptions you already pay for.**
 
-**Sift sifts every PR until nothing new turns up — reviewing the pull requests that ask for your review, on the AI subscription you already pay for.**
+Sift began as a fork of [merge-goblin](https://github.com/Kiril-P/merge-goblin) by Kiril-P (MIT).
 
 Sift watches for PRs where you're a requested reviewer, reads the repo's *own* review
 guidelines, and posts one clearly-labelled automated review with line-anchored comments —
