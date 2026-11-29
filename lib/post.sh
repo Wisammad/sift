@@ -113,7 +113,6 @@ post_review() {
 # instead of stacking comments (the pattern the Linear/Vercel apps use here).
 post_intent() {
   local slug="$1" pr="$2" bodyfile="$3" id
-  [ "$(cfg_get '.postIntentComment' true)" = "true" ] || return 0
   id="$(gh_find_comment "$slug" "$pr" intent)"
   if [ -n "$id" ]; then
     gh api -X PATCH "repos/$slug/issues/comments/$id" -F body=@"$bodyfile" --silent >/dev/null 2>&1

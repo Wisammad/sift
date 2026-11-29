@@ -2,20 +2,12 @@
 #
 #   Sift — sifts every PR until nothing new turns up.
 #
-# Watches for pull requests that request YOUR review, reviews them with whichever
-# AI CLI you're signed into (Claude / Codex / Cursor), and posts one grouped
-# review with line-anchored comments — clearly labelled as automated.
+# Reviews a pull request with every AI CLI you are signed into (claude, codex,
+# cursor, opencode), in parallel, pass after pass until a pass finds nothing new,
+# and posts ONE grouped GitHub review (a comment, never an approval or a block)
+# with inline comments, plus the sift/review commit status.
 #
-#   sift ui              open the control panel
-#   sift doctor          check everything and print fixes
-#   sift run --pr 123    review one PR now
-#   sift run --plan      dry run: show what it would post, post nothing
-#   sift --auto [repo]   watch your PR heads everywhere, or in one repo
-#   sift <PR_URL>        review that PR over and over until a pass finds nothing new
-#   sift <repo>/pulls    same sweep, fanned out across every open PR (3 at a time)
-#   sift off / on        master switch (survives reboot)
-#
-# See `sift help` for the full surface.
+# See `sift help` for the verbs.
 
 set -uo pipefail
 
@@ -31,64 +23,54 @@ SIFT_APP="${SIFT_APP:-$(cd "$(dirname "$_self")/.." && pwd)}"
 
 # shellcheck source=lib/brand.sh
 . "$SIFT_APP/lib/brand.sh"
-# shellcheck source=lib/legacy.sh
-. "$SIFT_APP/lib/legacy.sh"
 # shellcheck source=lib/paths.sh
 . "$SIFT_APP/lib/paths.sh"
-sift_migrate_state
 # shellcheck source=lib/core.sh
 . "$SIFT_APP/lib/core.sh"
 # shellcheck source=lib/config.sh
 . "$SIFT_APP/lib/config.sh"
-# shellcheck source=lib/agent.sh
-. "$SIFT_APP/lib/agent.sh"
-# shellcheck source=lib/attempts.sh
-. "$SIFT_APP/lib/attempts.sh"
-# shellcheck source=lib/inbox.sh
-. "$SIFT_APP/lib/inbox.sh"
-# state.sh last: ui_state_write reads the inbox counts and the stuck list, so both
-# of the above have to exist by the time it is defined.
-# shellcheck source=lib/state.sh
-. "$SIFT_APP/lib/state.sh"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "$SIFT_SLUG: missing dependency '$1'" >&2; exit 1; }; }
-need jq
 
 usage() {
   cat <<EOF
 $SIFT_EMOJI $SIFT_NAME v$SIFT_VERSION — $SIFT_TAGLINE
 
-  sift ui                        open the control panel (everything is here)
-  sift status [--json]              current state, stats and spend
-  sift doctor [--fix] [--json]      diagnose everything; --fix repairs the safe ones
-  sift run [--pr N] [--repo SLUG]   review now
-          [--plan] [--force]       --plan = dry run (posts nothing)
-          [--until-clean]          re-review until a pass finds nothing new
-          [--max-passes N]         cap those passes (default: maxPassesPerPr)
-                                   without --pr, fans out across every open PR
-  sift --auto [OWNER/REPO]          watch your open PRs and review each new head
-  sift https://github.com/O/R/pull/N review that PR until a pass finds nothing new
-                                      (add --once for a single pass)
-  sift https://github.com/O/R/pulls  every open PR, 3 at a time, same sweep
-  sift claude|codex|cursor|opencode <cmd>  any review command above, with only that reviewer
-                                      (e.g. sift codex <PR_URL>)
-  sift on | off                     master switch (off survives reboot)
-  sift pause | resume | toggle      temporary stop (agent stays scheduled)
-  sift snooze 1h|tomorrow|<secs>|clear
-  sift budget [show|off|<usd>]      daily spend cap
-  sift repos [list|add SLUG|rm SLUG|enable SLUG|disable SLUG]
-  sift provider [list|use <id>|which]
-  sift fleet [list|add LOGIN|rm LOGIN]   teammates also running $SIFT_SHORT
-  sift config [get <path>|set <path> <value>|edit|path]
-  sift log [-f] [-n N]              tail the log
-  sift agent [status|start|stop|reload|label]
-  sift migrate [--from DIR]         import state from the old prauto/conductor setup
-  sift update                       check for a newer $SIFT_SHORT (never installs)
+Reviews a PR in passes until a pass finds nothing new. Each pass runs every
+installed reviewer (claude, codex, cursor, opencode) in parallel, skipping the
+one that wrote the PR, and posts one comment review. It never approves or blocks.
+
+  sift https://github.com/O/R/pull/N       review that PR until it is clean
+          [--plan]                           dry run: post nothing
+  sift https://github.com/O/R/pulls        every open PR, fanoutWorkers at a time
+  sift claude|codex|cursor|opencode <url>  review with only that reviewer
+  sift run --repo O/R --pr N --force       one pass (what a sweep runs per pass)
+  sift doctor                              check gh, jq, git and the reviewers
   sift version | help
+
+Settings live in $CONFIG.
 EOF
 }
 
-cmd="${1:-status}"; shift 2>/dev/null || true
+# Plain lines; non-zero when a tool is missing or gh is not logged in.
+cmd_doctor() {
+  local bad=0 c
+  for c in gh jq git; do
+    if command -v "$c" >/dev/null 2>&1; then echo "ok       $c"; else echo "MISSING  $c"; bad=1; fi
+  done
+  if command -v gh >/dev/null 2>&1; then
+    if gh auth status >/dev/null 2>&1; then echo "ok       gh is logged in"
+    else echo "FAILED   gh is not logged in (run: gh auth login)"; bad=1; fi
+  fi
+  if command -v jq >/dev/null 2>&1; then
+    echo "reviewers:"
+    . "$LIB_DIR/providers.sh"
+    providers_report
+  fi
+  return "$bad"
+}
+
+cmd="${1:-help}"; shift 2>/dev/null || true
 
 case "$cmd" in
   claude|codex|cursor|opencode)
@@ -98,28 +80,11 @@ case "$cmd" in
 esac
 
 case "$cmd" in
-  --auto)   . "$LIB_DIR/engine.sh";      cmd_auto "$@" ;;
-  status)   . "$LIB_DIR/cmd_status.sh";  cmd_status "$@" ;;
-  doctor)   . "$LIB_DIR/doctor.sh";      cmd_doctor "$@" ;;
-  run)      . "$LIB_DIR/engine.sh";      cmd_run "$@" ;;
-  migrate)  . "$LIB_DIR/migrate.sh";     cmd_migrate "$@" ;;
-  inbox)    cmd_inbox "$@" ;;
-  # `panel` is the menu bar app's settings channel — every write it makes goes
-  # through the named, validated verbs in cmd_panel.sh. It must be matched BEFORE
-  # the `ui` aliases, which used to include `panel` and would swallow it.
-  panel)    . "$LIB_DIR/cmd_panel.sh";   cmd_panel "$@" ;;
-  app)      . "$LIB_DIR/app.sh";         cmd_app "$@" ;;
-  accounts) . "$LIB_DIR/discover.sh";    cmd_accounts "$@" ;;
-  wizard)   . "$LIB_DIR/discover.sh";    cmd_wizard_state "$@" ;;
-  ui|open)  . "$LIB_DIR/ui.sh";          cmd_ui "$@" ;;
-  update)   . "$LIB_DIR/update.sh";      cmd_update "$@" ;;
+  doctor)   cmd_doctor ;;
   version)  echo "$SIFT_NAME $SIFT_VERSION" ;;
   help|-h|--help) usage ;;
+  run)      need jq; . "$LIB_DIR/engine.sh";      cmd_run "$@" ;;
   https://github.com/*/pull/*|https://github.com/*/pulls|https://github.com/*/pulls[/?]*)
-            . "$LIB_DIR/engine.sh";      cmd_url "$cmd" "$@" ;;
-  # everything else is a small control verb
-  on|off|pause|resume|toggle|toggle-power|snooze|budget|repos|provider|fleet|config|log|agent|fix-account|\
-  run-now|snooze1h|snoozetomorrow|clearsnooze|budgetoff|budget2|budget5|budget10|set-budget|disable-agent|enable-agent)
-            . "$LIB_DIR/cmd_ctl.sh";     cmd_ctl "$cmd" "$@" ;;
+            need jq; . "$LIB_DIR/engine.sh";      cmd_url "$cmd" "$@" ;;
   *)        echo "$SIFT_SLUG: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;
 esac

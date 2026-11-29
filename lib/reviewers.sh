@@ -173,7 +173,9 @@ reviewer_run_one() {
 # long it took: JSON for events.jsonl, or one line for the log with `text`.
 reviewers_timings() {
   if [ "${2:-}" = text ]; then
-    jq -rs 'map("\(.provider) \(if .durationMs then "\(.durationMs / 1000 | floor)s" else "not run" end) \(if .ok then "ok" else "failed" end)") | join(", ")' "$1"/meta-*.json
+    # A failed reviewer says why, one line, so a quota error is not silent for days.
+    jq -rs 'def why: (.error // "" | gsub("\\s+"; " ") | if length > 80 then .[0:80] + "…" else . end);
+      map("\(.provider) \(if .durationMs then "\(.durationMs / 1000 | floor)s" else "not run" end) \(if .ok then "ok" else "failed\(why | if . == "" then "" else " (" + . + ")" end)" end)") | join(", ")' "$1"/meta-*.json
   else
     jq -cs 'map({provider, ok, durationMs})' "$1"/meta-*.json
   fi
@@ -246,8 +248,8 @@ reviewers_plan_append() {
 # Succeeds when AT LEAST ONE reviewer produced a review. Failing because a single
 # provider was missing used to throw away the other's finished work: engine_review_pr
 # short-circuits on a non-zero return, so a Claude-authored PR on a machine without
-# cursor logged a failure, backed the head off through attempt_record so it would
-# not be retried, and posted nothing — while codex sat there having completed.
+# cursor logged a failure and posted nothing, while codex sat there having
+# completed.
 reviewers_run() {
   local plan="$1" prompt="$2" dir="$3" work="$4" p override pid
   local jobs="$work/reviewer-jobs"   # separate `local`: see reviewers_merge

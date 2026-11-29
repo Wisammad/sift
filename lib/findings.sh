@@ -63,59 +63,6 @@ findings_normalize() {
   return 0
 }
 
-# findings_counts <file> -> "blocker convention risk nit question total"
-findings_counts() {
-  jq -r '[.findings[]?.severity] as $s
-    | [ ($s|map(select(.=="blocker"))|length),
-        ($s|map(select(.=="convention"))|length),
-        ($s|map(select(.=="risk"))|length),
-        ($s|map(select(.=="nit"))|length),
-        ($s|map(select(.=="question"))|length),
-        ($s|length) ] | @tsv' "$1" 2>/dev/null
-}
-
-# The engine decides the verdict; the model's suggestion is only a hint.
-# Default policy never approves and never blocks under a human's account.
-findings_verdict() {
-  local file="$1" mode blockers total
-  mode="$(cfg_get '.verdictMode' 'comment')"
-  blockers="$(jq '[.findings[]? | select(.severity=="blocker")] | length' "$file" 2>/dev/null || echo 0)"
-  total="$(jq '.findings | length' "$file" 2>/dev/null || echo 0)"
-  case "$mode" in
-    request-changes)
-      if [ "${blockers:-0}" -gt 0 ]; then echo REQUEST_CHANGES; else echo COMMENT; fi ;;
-    full)
-      if [ "${blockers:-0}" -gt 0 ]; then echo REQUEST_CHANGES
-      elif [ "$(cfg_get '.allowApprove' false)" = "true" ] && [ "${total:-0}" -eq 0 ]; then echo APPROVE
-      else echo COMMENT; fi ;;
-    *) echo COMMENT ;;
-  esac
-}
-
-# GitHub only lets a pull request author leave a COMMENT review on their own PR.
-# Keep every finding and its severity; only clamp the review action GitHub would
-# reject with HTTP 422.
-findings_review_event() {
-  local file="$1" author="${2:-}" reviewer="${3:-}" event
-  event="$(findings_verdict "$file")"
-  [ "$event" = "COMMENT" ] && { printf 'COMMENT\n'; return 0; }
-
-  # An author we could not read is NOT evidence that somebody else wrote the PR.
-  # GitHub refuses REQUEST_CHANGES on your own pull request with a bare 422, so
-  # reading an empty author as "not mine" loses the entire review -- which is how
-  # two findings, one of them a blocker, went nowhere on #1955 while the very
-  # same run posted fine on a PR whose author had been read. COMMENT says
-  # everything REQUEST_CHANGES says; it just does not block the merge. Guessing
-  # the other way costs the whole review, so guess this way.
-  if [ -z "$author" ] || [ -z "$reviewer" ]; then
-    printf 'COMMENT\n'; return 0
-  fi
-  if [ "$(lc "$author")" = "$(lc "$reviewer")" ]; then
-    printf 'COMMENT\n'; return 0
-  fi
-  printf '%s\n' "$event"
-}
-
 # The model subprocess runs a third-party CLI with an untrusted PR checkout as
 # its working directory. engine_auth exports GH_TOKEN and the GIT_CONFIG_* URL
 # rewrite process-wide so git can authenticate without the keychain (launchd

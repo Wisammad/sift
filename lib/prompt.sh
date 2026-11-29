@@ -24,9 +24,6 @@ prompt_discover() {
     [ -n "$p" ] && [ -f "$dir/$p" ] && { printf '%s' "$dir/$p"; return 0; }
   fi
 
-  p="$(cfg_repo_field "$slug" promptPath '')"
-  [ -n "$p" ] && [ -f "$dir/$p" ] && { printf '%s' "$dir/$p"; return 0; }
-
   # Rank review skills rather than taking the first alphabetically: a repo can
   # hold several review-ish skills, including inverse ones. `address-reviews`
   # (replying to reviews on your OWN pr) is the exact opposite of what Sift does,

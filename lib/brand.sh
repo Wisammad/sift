@@ -2,8 +2,7 @@
 # brand.sh — the one place the product's identity lives.
 #
 # Everything derives from these, so a rename is a one-file change: the CLI name,
-# the state directory, the launchd label, the git-ref lock namespace, the hidden
-# comment markers and every string Sift says.
+# the state directory, the hidden comment markers and every string Sift says.
 
 SIFT_NAME="Sift"                  # how it introduces itself
 SIFT_SHORT="Sift"                 # when "The" reads badly mid-sentence
@@ -12,8 +11,7 @@ SIFT_VERSION="0.5.0"
 SIFT_TAGLINE="sifts every PR until nothing new turns up"
 SIFT_EMOJI="🐰"   # terminal output only
 SIFT_REPO_URL="https://github.com/Wisammad/sift"
-# Derived, never written twice: the update check asks GitHub for this repo's
-# brand.sh and compares the SIFT_VERSION it finds against the one above.
+# Derived, never written twice.
 SIFT_REPO_SLUG="${SIFT_REPO_URL#https://github.com/}"
 # The icon at the top of every posted review, served from this public repo.
 SIFT_ICON_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/sift.png\" width=\"20\" align=\"top\" alt=\"$SIFT_SHORT\">"
@@ -22,7 +20,6 @@ SIFT_ICON_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main
 #   <!-- sift:review  {...} -->   the grouped review body
 #   <!-- sift:finding {...} -->   an inline comment
 #   <!-- sift:intent  {...} -->   the "does this do what the ticket asked" comment
-#   <!-- sift:claim   {...} -->   fallback claim comment (only if git refs are refused)
 # Markers are the ONLY reliable machine identity: it runs under a human's user
 # token, so GitHub reports user.type "User" — there is no [bot] suffix to match.
 SIFT_MARKER_NS="$SIFT_SLUG"
@@ -80,14 +77,5 @@ sift_verdict_line() {
     printf '%s' "Sift has notes."
   else
     printf '%s' "Clean: nothing found."
-  fi
-}
-
-# Shorter versions for notifications and the control panel.
-sift_mood() {
-  local blockers="${1:-0}" total="${2:-0}"
-  if   [ "${blockers:-0}" -gt 0 ] 2>/dev/null; then printf '%s' "blocks the merge"
-  elif [ "${total:-0}" -gt 0 ] 2>/dev/null;    then printf '%s' "has notes"
-  else                                              printf '%s' "clean"
   fi
 }

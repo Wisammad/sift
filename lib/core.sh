@@ -1,53 +1,15 @@
 #!/usr/bin/env bash
-# core.sh — logging, time, notifications, and process locks.
+# core.sh — logging, time, and process locks.
 # Written for bash 3.2 (what /bin/bash on macOS actually is): no associative
 # arrays, no mapfile, no ${var,,}.
 
-# launchd hands us a minimal PATH. Include the usual homes for user-installed
-# CLIs (claude lives in ~/.local/bin, codex in /opt/homebrew/bin).
+# Include the usual homes for user-installed CLIs (claude lives in ~/.local/bin,
+# codex in /opt/homebrew/bin).
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin:$HOME/bin:$PATH"
 
-now_epoch()      { date +%s; }
-# BSD date first (macOS), then GNU date (Linux): the flags share no syntax, and
-# GNU `date -r` means "a file's mtime", so an epoch there is an error, not a time.
-midnight_epoch() { date -v0H -v0M -v0S +%s 2>/dev/null || date -d 'today 00:00' +%s; }
-tomorrow_epoch() { date -v+1d -v0H -v0M -v0S +%s 2>/dev/null || date -d 'tomorrow 00:00' +%s; }
-# fmt_epoch <epoch> <format> — a local time for display.
-fmt_epoch() { date -r "$1" "$2" 2>/dev/null || date -d "@$1" "$2"; }
-week_ago_epoch() { echo $(( $(date +%s) - 604800 )); }
+now_epoch() { date +%s; }
 
 log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
-
-# Send all further output to the log file, rotating first.
-log_open() {
-  if [ -f "$LOG" ] && [ "$(wc -l < "$LOG" 2>/dev/null || echo 0)" -gt 4000 ]; then
-    tail -n 1500 "$LOG" > "$LOG.tmp" 2>/dev/null && mv "$LOG.tmp" "$LOG"
-  fi
-  exec >> "$LOG" 2>&1
-}
-
-die() { log "FATAL: $*"; exit 1; }
-
-# notify <type> <title> <message> — gated on config notify.<type>.
-notify() {
-  local type="$1" title="$2" message="$3" sound="true"
-  if command -v cfg_get >/dev/null 2>&1; then
-    [ "$(cfg_get ".notify.${type}" true)" = "true" ] || return 0
-    sound="$(cfg_get '.notify.sound' true)"
-  fi
-  # The message carries attacker-controlled text — a PR title, from anyone who can
-  # open a PR on a watched repo. It is passed as argv and read with `item of argv`,
-  # never interpolated into the script source. Escaping only `"` (as this used to)
-  # leaves a backslash free to close the string literal, so a title ending in `\`
-  # turned the whole thing into an AppleScript syntax error and silently dropped
-  # the notification — `|| true` meant nobody ever found out.
-  local script='on run argv
-  display notification (item 2 of argv) with title (item 1 of argv)'
-  [ "$sound" = "true" ] && script="$script sound name \"Glass\""
-  script="$script
-end run"
-  printf '%s' "$script" | osascript - "$title" "$message" >/dev/null 2>&1 || true
-}
 
 # Compatibility window for old locks/reservations with no recorded owner.
 # Current reviews have no deadline; their owner's lifetime protects them.
@@ -98,12 +60,11 @@ lock_is_stale() {
 #
 # Initialised here, and read with a default below, because pr_lock_release runs
 # from the engine's EXIT trap — including on the paths that return before any PR
-# lock was taken (a failed auth check, a closed gate). Under `set -u` an unset
-# PR_LOCKDIR aborts the trap *mid-list*, so the reservation_release and
-# lock_release that follow it never run: the safety net silently stops catching.
+# lock was taken (a failed auth check). Under `set -u` an unset PR_LOCKDIR aborts
+# the trap *mid-list*, so the cleanup that follows it never runs.
 PR_LOCKDIR=""
 pr_lock_acquire() {
-  local dir="$PR_LOCKS_DIR/$(sift_hash "$1#$2")"
+  local dir; dir="$PR_LOCKS_DIR/$(sift_hash "$1#$2")"
   lock_acquire "$dir" "$(( $(sift_max_review_secs) / 60 ))" || return 1
   PR_LOCKDIR="$dir"
 }
@@ -117,26 +78,22 @@ pr_lock_release() {
 # Does not acquire it — fanout uses this to skip a PR another Sift (or
 # another local worker) is already auditing, then pick a free one.
 pr_lock_busy() {
-  local dir="$PR_LOCKS_DIR/$(sift_hash "$1#$2")" stale_mins
+  local dir stale_mins; dir="$PR_LOCKS_DIR/$(sift_hash "$1#$2")"
   [ -d "$dir" ] || return 1
   stale_mins="$(( $(sift_max_review_secs) / 60 ))"
   lock_is_stale "$dir" "$stale_mins" && return 1
   return 0
 }
 
-# Stable short hash of a string (used for finding ids and fleet assignment).
+# Stable short hash of a string (used for finding ids and lock names).
 sift_hash() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -c1-12; }
 
 # sift_state_lock <name> / sift_state_unlock <name> — a brief mutual-exclusion
 # lock around one shared state file's read-modify-write cycle.
 #
-# Exact-PR audits deliberately run concurrently now (see pr_lock_acquire above),
-# but every audit still reads-then-writes process-wide files — attempts.json,
-# status.json, update.json — through a fixed temp path. An atomic rename alone
-# does not protect a read-modify-write: two audits can both read the file before
-# either writes, and whichever renames last wins with a snapshot that never saw
-# the other's update, silently dropping it (e.g. one PR's failure backoff).
-# Held only around the write itself, never around a whole review.
+# Fanout workers run concurrently and share the queue file and the repo base, so
+# their read-modify-write cycles take this lock. Held only around the write
+# itself, never around a whole review.
 #
 # CONTRACT: sift_state_lock returns 1 after ~10s of contention without ever
 # acquiring the directory. Every caller MUST check that return value and only
@@ -148,7 +105,7 @@ sift_hash() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -c1-12; }
 #   ...
 #   [ "$locked" = true ] && sift_state_unlock NAME
 sift_state_lock() {
-  local dir="$STATE_LOCKS_DIR/$(sift_hash "$1")" tries=0
+  local dir tries=0; dir="$STATE_LOCKS_DIR/$(sift_hash "$1")"
   mkdir -p "$STATE_LOCKS_DIR" 2>/dev/null
   while ! lock_acquire "$dir"; do
     tries=$((tries + 1))
@@ -159,25 +116,6 @@ sift_state_lock() {
   done
 }
 sift_state_unlock() { lock_release "$STATE_LOCKS_DIR/$(sift_hash "$1")"; }
-
-# atomic_write <dest> — write stdin to dest via a temp file in the same directory.
-#
-# The menu bar app watches these files and re-reads on every change, so a reader
-# can arrive mid-write. A plain redirect truncates first, which means the app
-# reliably sees a zero-byte or half-written JSON file and renders an empty panel.
-# The empty check matters as much as the rename: a jq program that failed leaves
-# nothing on stdout, and replacing good state with an empty file is worse than
-# keeping the stale copy.
-atomic_write() {
-  local dest="$1" tmp rc
-  tmp="$(mktemp "${dest}.XXXXXX")" || return 1
-  cat > "$tmp"; rc=$?
-  if [ "$rc" -eq 0 ] && [ -s "$tmp" ]; then
-    mv -f "$tmp" "$dest" && return 0
-  fi
-  rm -f "$tmp" 2>/dev/null
-  return 1
-}
 
 # json_ok — stdin is one JSON value. Not bare `jq -e .`: on input with no value
 # in it (empty, or only whitespace) Debian's jq 1.6 exits 0, so a missing or

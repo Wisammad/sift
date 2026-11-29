@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# github.sh — all reads from GitHub. Writes live in post.sh, locking in claim.sh.
+# github.sh — all reads from GitHub. Writes live in post.sh.
 
 # gh_prs <slug> <out.json>
-# One core-API call (5000/hr) instead of the search API (30/min), and it returns
-# everything fleet assignment needs. Team review requests carry no `login` key,
-# so entries are normalised to {kind,key} rather than assuming a user.
+# One core-API call (5000/hr) instead of the search API (30/min). Team review
+# requests carry no `login` key, so entries are normalised to {kind,key}.
 gh_prs() {
   local slug="$1" out="$2"
   gh pr list --repo "$slug" --state open --limit 100 \
@@ -22,68 +21,6 @@ gh_prs() {
         | select(.key != "" and .key != "/") ]
     } ]' > "$out" 2>/dev/null
   jq -e 'type == "array"' "$out" >/dev/null 2>&1 || { echo '[]' > "$out"; return 1; }
-}
-
-# gh_user_prs <login> <out.json>
-# Find open PRs authored by one user across every repository visible to the
-# active GitHub account. Search supplies repo/number pairs; the pull endpoint
-# supplies the current head and the same normalized shape as gh_prs.
-gh_user_prs() {
-  local login="$1" out="$2" search="$RUNTMP/user-pr-search-$$.json"
-  local rows="$out.rows"   # separate `local`: one statement expands before assigning
-  : > "$rows"
-
-  gh api --paginate --slurp -X GET search/issues \
-    -f q="is:pr is:open archived:false author:$login" -f per_page=100 \
-    > "$search" 2>/dev/null || { echo '[]' > "$out"; rm -f "$search" "$rows"; return 1; }
-
-  jq -r '
-    (if type == "array" then [.[].items[]?] else [.items[]?] end)[]
-    | [(.repository_url | split("/") | .[-2:] | join("/")), (.number | tostring)]
-    | @tsv' "$search" 2>/dev/null \
-  | while IFS="$(printf '\t')" read -r slug pr; do
-      [ -n "$slug" ] && [ -n "$pr" ] || continue
-      gh api "repos/$slug/pulls/$pr" 2>/dev/null \
-      | jq -c --arg repo "$slug" '{
-          repo: $repo, number, head: .head.sha, draft: (.draft // false),
-          title, url: .html_url, base: .base.ref, author: (.user.login // ""),
-          updatedAt: (.updated_at | fromdateiso8601? // 0),
-          createdAt: (.created_at | fromdateiso8601? // 0),
-          requested: (
-            [ .requested_reviewers[]? | {kind:"user", key:(.login // "")} ] +
-            [ .requested_teams[]? | {kind:"team", key:((.organization.login // "") + "/" + (.slug // .name // ""))} ]
-            | map(select(.key != "" and .key != "/"))
-          )
-        }' >> "$rows" 2>/dev/null
-    done
-
-  jq -s 'unique_by(.repo + "#" + (.number | tostring))' "$rows" > "$out" 2>/dev/null \
-    || echo '[]' > "$out"
-  rm -f "$search" "$rows" 2>/dev/null
-  jq -e 'type == "array"' "$out" >/dev/null 2>&1
-}
-
-# Expand a team slug to member logins, cached for a day (read:org scope needed).
-gh_team_members() {
-  local org_team="$1" cache="$SIFT_HOME/teams.json" org slug now
-  org="${org_team%%/*}"; slug="${org_team##*/}"
-  now="$(now_epoch)"
-  if [ -f "$cache" ]; then
-    local age members
-    age="$(jq -r --arg k "$org_team" '.[$k].at // 0' "$cache" 2>/dev/null)"
-    if [ "$(( now - ${age:-0} ))" -lt 86400 ]; then
-      members="$(jq -r --arg k "$org_team" '.[$k].members[]?' "$cache" 2>/dev/null)"
-      [ -n "$members" ] && { printf '%s\n' "$members"; return 0; }
-    fi
-  fi
-  local list
-  list="$(gh api --paginate "orgs/$org/teams/$slug/members?per_page=100" --jq '.[].login' 2>/dev/null)"
-  [ -z "$list" ] && return 1
-  local arr; arr="$(printf '%s\n' "$list" | jq -R . | jq -s .)"
-  local cur='{}'; [ -f "$cache" ] && cur="$(cat "$cache" 2>/dev/null)"
-  printf '%s' "$cur" | jq --arg k "$org_team" --argjson m "$arr" --argjson at "$now" \
-    '.[$k] = {at:$at, members:$m}' > "$cache.tmp" 2>/dev/null && mv "$cache.tmp" "$cache"
-  printf '%s\n' "$list"
 }
 
 # gh_pr_is_open <slug> <pr> — 0 if still open, 1 if merged/closed or unknown.
@@ -129,43 +66,6 @@ gh_prior_review() {
       | (.body | capture("<!-- (?<ns>'"$SIFT_MARKER_NS"'|'"$SIFT_MARKER_NS_LEGACY"'):review (?<j>\\{.*?\\}) -->") // empty) as $c
       | { submitted_at, commit_id, m: ($c.j | fromjson) } ]
     | sort_by(.submitted_at) | last // empty' 2>/dev/null
-}
-
-# gh_reviews_fetch <slug> <pr> <dest> — the raw reviews array, to a file.
-#
-# A file rather than a pipe because two callers want two different questions
-# answered from the same page of results (has a human reviewed this, and what did
-# Sift last say), and paying for the round trip twice per PR per poll adds up
-# fast on a repo with twenty open PRs. Fails if the response is not an array, so a
-# rate-limit error object can never be read as "no reviews".
-gh_reviews_fetch() {
-  gh api --paginate "repos/$1/pulls/$2/reviews?per_page=100" > "$3" 2>/dev/null || return 1
-  jq -e 'type == "array"' "$3" >/dev/null 2>&1 || return 1
-}
-
-# gh_human_reviewers <reviews-file> — logins of real people who have reviewed.
-#
-# Three exclusions, each one a wrong answer we have seen:
-#   * PENDING reviews are drafts only their author can see
-#   * bots, by user.type and by the "[bot]" suffix, because a review from another
-#     automation is not a human having looked at this
-#   * Sift's OWN reviews, which are posted under a human token and so are
-#     indistinguishable from that human's reviews except by the hidden marker.
-#     Without this Sift sees its own review, concludes a human is on it, and
-#     never reviews that repo again.
-gh_human_reviewers() {
-  jq -r --arg me "${SIFT_LOGIN:-}" \
-        --arg ns "$SIFT_MARKER_NS" '
-    [ .[]
-      | select((.state // "") != "PENDING")
-      | select(((.user.type // "") | ascii_downcase) != "bot")
-      | select(((.user.login // "") | test("\\[bot\\]$")) | not)
-      | select(
-          ((.user.login // "") | ascii_downcase) != ($me | ascii_downcase)
-          or ((.body // "") | test("<!-- " + $ns + ":review ") | not)
-        )
-      | .user.login ]
-    | unique | .[]' "$1" 2>/dev/null
 }
 
 # gh_prior_findings <slug> <pr> — findings already posted inline, for dedupe, and
@@ -228,7 +128,6 @@ gh_ticket_context() {
 
 # gh_status <slug> <sha> <state> <desc> [url] — SHA-scoped visible marker.
 gh_status() {
-  [ "$(cfg_get '.postCommitStatus' true)" = "true" ] || return 0
   local slug="$1" sha="$2" state="$3" desc="$4" url="${5:-}"
   # GitHub refuses a 4-byte character in a status description (422) and the error is
   # swallowed below, so counts starting with 🔴/🟡 left the check pending forever
@@ -239,4 +138,51 @@ gh_status() {
   set -- -f state="$state" -f context="$SIFT_SLUG/review" -f description="$(trunc "$desc" 138)"
   [ -n "$url" ] && set -- "$@" -f target_url="$url"
   gh api -X POST "repos/$slug/statuses/$sha" "$@" --silent >/dev/null 2>&1 || true
+}
+
+# Pin GH_TOKEN to OUR login rather than whatever account happens to be active.
+# A second gh account becoming active silently makes `@me` resolve to the wrong
+# user and every run finds nothing — this happened three times before the pin.
+gh_pin_token() {
+  local want="${1:-}"
+  [ -z "$want" ] && want="$(sift_login)"
+  local tok
+  tok="$(gh auth token --user "$want" 2>/dev/null)"
+  [ -z "$tok" ] && tok="$(gh auth token 2>/dev/null)"
+  [ -z "$tok" ] && return 1
+  export GH_TOKEN="$tok"
+  SIFT_LOGIN="$want"
+  return 0
+}
+
+# Verify the pinned token really is who we think, so we never review as someone else.
+#
+# Three outcomes, not two. GitHub being briefly unreachable is not an answer about
+# who the token belongs to, and reporting it as one is a lie that costs an
+# afternoon: a blip in `gh api user` used to surface as
+#   token identity mismatch: token is '', expected 'you' - abort
+# plus a "github token is not you" push, which accuses the one thing that is
+# definitely fine and sends you off rotating a perfectly good credential.
+#   0 - confirmed: the token is $want
+#   1 - confirmed otherwise: GitHub answered, and named somebody else. Abort.
+#   2 - unknown: could not ask. Not a mismatch; the caller says so honestly.
+# GH_IDENTITY_ACTUAL carries whatever GitHub said, so the caller reports the login
+# we actually saw rather than re-asking (a second call that can fail the same way,
+# which is why the old message printed an empty string).
+gh_assert_identity() {
+  local want="${1:-$SIFT_LOGIN}" i=0
+  GH_IDENTITY_ACTUAL=""
+  [ -z "$want" ] && return 0
+  while [ "$i" -lt 3 ]; do
+    GH_IDENTITY_ACTUAL="$(gh api user --jq .login 2>/dev/null)"
+    if [ -n "$GH_IDENTITY_ACTUAL" ]; then
+      # Logins are case-insensitive on GitHub, so `you` and `You` are one account.
+      # Only a config typo ever makes the case differ, and aborting over that is a
+      # mismatch we invented rather than one GitHub reported.
+      [ "$(lc "$GH_IDENTITY_ACTUAL")" = "$(lc "$want")" ] && return 0
+      return 1
+    fi
+    i=$((i + 1)); [ "$i" -lt 3 ] && sleep 1
+  done
+  return 2
 }
