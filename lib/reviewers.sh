@@ -169,16 +169,11 @@ reviewer_run_one() {
   return 1
 }
 
-# reviewers_timings <work-dir> [text] — each reviewer, whether it answered and how
-# long it took: JSON for events.jsonl, or one line for the log with `text`.
+# reviewers_timings <work-dir> — one log line: each reviewer, how long it took, and
+# whether it answered. A failed one says why, so a quota error is not silent for days.
 reviewers_timings() {
-  if [ "${2:-}" = text ]; then
-    # A failed reviewer says why, one line, so a quota error is not silent for days.
-    jq -rs 'def why: (.error // "" | gsub("\\s+"; " ") | if length > 80 then .[0:80] + "…" else . end);
-      map("\(.provider) \(if .durationMs then "\(.durationMs / 1000 | floor)s" else "not run" end) \(if .ok then "ok" else "failed\(why | if . == "" then "" else " (" + . + ")" end)" end)") | join(", ")' "$1"/meta-*.json
-  else
-    jq -cs 'map({provider, ok, durationMs})' "$1"/meta-*.json
-  fi
+  jq -rs 'def why: (.error // "" | gsub("\\s+"; " ") | if length > 80 then .[0:80] + "…" else . end);
+    map("\(.provider) \(if .durationMs then "\(.durationMs / 1000 | floor)s" else "not run" end) \(if .ok then "ok" else "failed\(why | if . == "" then "" else " (" + . + ")" end)" end)") | join(", ")' "$1"/meta-*.json
 }
 
 reviewer_checkout() {

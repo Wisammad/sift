@@ -18,14 +18,13 @@ ACTIVE_CHECKOUT=""
 ACTIVE_WORK=""
 FANOUT_PIDS=""
 
-# One pass over one PR: the unit a sweep spawns (`sift run --repo X --pr N --force`).
+# One pass over one PR: the unit a sweep spawns (`sift run --repo X --pr N`).
 cmd_run() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --pr)        ONLY_PR="$2"; shift 2 ;;
       --repo)      ONLY_REPO="$2"; shift 2 ;;
       --plan|--dry-run) DRY_RUN=true; shift ;;
-      --force)     shift ;;   # every run is forced; the flag is kept for the callers that pass it
       *) echo "sift run: unknown option $1" >&2; return 2 ;;
     esac
   done
@@ -213,7 +212,7 @@ engine_sweep_summary() {   # <repo> <pr> <passes> <max> <total> <started> <per-p
 # REVIEWS_THIS_RUN and EXIT trap into pass 2, and the cleanup trap would fire
 # once at the very end instead of after each pass.
 engine_sweep_pass() {
-  SIFT_PASS_RESULT="$3" "$SIFT_APP/bin/$SIFT_SLUG" run --repo "$1" --pr "$2" --force
+  SIFT_PASS_RESULT="$3" "$SIFT_APP/bin/$SIFT_SLUG" run --repo "$1" --pr "$2"
 }
 
 # engine_pass_write <outcome> [findings] [head] [ids-json] [found-json] — how this run ended,
@@ -387,7 +386,7 @@ cmd_url() {
     engine_sweep "$repo" "$pr" ""
     return $?
   fi
-  cmd_run --repo "$repo" --pr "$pr" --force "$@"
+  cmd_run --repo "$repo" --pr "$pr" "$@"
 }
 
 engine_auth() {
@@ -549,7 +548,7 @@ engine_review_pr() {
     local kind="reviewer_failure" errors
     errors="$(jq -rs '[.[] | select(.ok != true) | (.provider + ": " + (.error // "failed"))] | join("; ")' "$work"/meta-*.json 2>/dev/null)"
     log "  #$pr: independent review failed ${errors:+($errors)}"
-    log "  #$pr: reviewers: $(reviewers_timings "$work" text)"
+    log "  #$pr: reviewers: $(reviewers_timings "$work")"
     # Keep the evidence. Without this a failure is unreproducible — you'd have
     # to pay for another review just to see what the model actually said.
     rm -rf "$SIFT_HOME/last-failure"
@@ -559,7 +558,7 @@ engine_review_pr() {
     engine_pass_write "the review itself failed${errors:+ ($errors)}" 0 "$head"
     rm -rf "$work"; return 1
   fi
-  log "  #$pr: reviewers: $(reviewers_timings "$work" text)"
+  log "  #$pr: reviewers: $(reviewers_timings "$work")"
 
   # 6. drop findings that were already posted and still stand
   if [ -s "$prior_json" ] && [ "$(jq 'length' "$prior_json")" != "0" ]; then
@@ -624,8 +623,8 @@ engine_publish() {
   #
   # Only the ids a reviewer positively listed in fixed_prior: the prompt says not to
   # repeat a finding that still stands, so absence from this review means nothing.
-  # And only when the code MOVED: a re-review of the SAME commit (every --force
-  # re-run, every sweep pass after the first) cannot have fixed anything.
+  # And only when the code MOVED: a re-review of the SAME commit (every sweep pass
+  # after the first) cannot have fixed anything.
   if [ -s "$prior_json" ] && [ "$(jq 'length' "$prior_json")" != "0" ] \
      && [ "$last_sha" != "$head" ]; then
     jq -c '.fixed_prior // []' "$work/norm.json" > "$work/fixedids.json"

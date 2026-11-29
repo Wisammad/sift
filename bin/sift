@@ -44,7 +44,7 @@ one that wrote the PR, and posts one comment review. It never approves or blocks
           [--plan]                           dry run: post nothing
   sift https://github.com/O/R/pulls        every open PR, fanoutWorkers at a time
   sift claude|codex|cursor|opencode <url>  review with only that reviewer
-  sift run --repo O/R --pr N --force       one pass (what a sweep runs per pass)
+  sift run --repo O/R --pr N               one pass (what a sweep runs per pass)
   sift doctor                              check gh, jq, git and the reviewers
   sift version | help
 

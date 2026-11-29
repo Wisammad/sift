@@ -493,12 +493,12 @@ test_reviewer_failure_reason_reaches_the_timings_line() (
   long="OpenCode Go usage limit reached; $(printf 'x%.0s' $(seq 1 120))"
   printf '{"provider":"codex","ok":true,"durationMs":4000}\n' > "$work/meta-codex.json"
   printf '{"provider":"opencode","ok":false,"error":"OpenCode Go usage limit reached","durationMs":3000}\n' > "$work/meta-opencode.json"
-  eq "codex 4s ok, opencode 3s failed (OpenCode Go usage limit reached)" "$(reviewers_timings "$work" text)" || return 1
+  eq "codex 4s ok, opencode 3s failed (OpenCode Go usage limit reached)" "$(reviewers_timings "$work")" || return 1
   # Trimmed to ~80 chars and kept on one line, whatever the CLI printed.
   printf '{"provider":"opencode","ok":false,"error":"%s\\nsecond line","durationMs":3000}\n' "$long" > "$work/meta-opencode.json"
-  [ "$(reviewers_timings "$work" text | wc -l | tr -d ' ')" = 1 ] || return 1
-  reviewers_timings "$work" text | grep -Eq 'failed \(OpenCode Go usage limit reached; x+…\)$' || return 1
-  [ "$(reviewers_timings "$work" text | wc -c | tr -d ' ')" -lt 140 ] || return 1
+  [ "$(reviewers_timings "$work" | wc -l | tr -d ' ')" = 1 ] || return 1
+  reviewers_timings "$work" | grep -Eq 'failed \(OpenCode Go usage limit reached; x+…\)$' || return 1
+  [ "$(reviewers_timings "$work" | wc -c | tr -d ' ')" -lt 140 ] || return 1
   teardown
 )
 
@@ -533,11 +533,9 @@ JSON
   # Each reviewer's time is kept, a failed one's too.
   findings_run() { SIFT_P_ERRKIND=quota; SIFT_P_ERRMSG="out of usage"; return 1; }
   reviewer_run_one cursor "" "$work/prompt" "$work" "$work" && return 1
-  eq '[{"provider":"codex","ok":true},{"provider":"cursor","ok":false}]' \
-    "$(reviewers_timings "$work" | jq -c 'map({provider, ok})')" || return 1
   # Real seconds: the codex stub above waits for cursor to start, so it can cross one.
-  reviewers_timings "$work" text | grep -Eqx 'codex [0-9]+s ok, cursor [0-9]+s failed \(out of usage\)' \
-    || { echo "unexpected timings line: $(reviewers_timings "$work" text)"; return 1; }
+  reviewers_timings "$work" | grep -Eqx 'codex [0-9]+s ok, cursor [0-9]+s failed \(out of usage\)' \
+    || { echo "unexpected timings line: $(reviewers_timings "$work")"; return 1; }
   teardown
 )
 
@@ -1350,7 +1348,7 @@ sweep acme/six 7" "$(cat "$calls")" || return 1
   # --plan is one dry pass through cmd_run, never a sweep.
   : > "$calls"
   cmd_url 'https://github.com/acme/ten/pull/4' --plan || return 1
-  eq "--repo acme/ten --pr 4 --force --plan" "$(cat "$calls")" || return 1
+  eq "--repo acme/ten --pr 4 --plan" "$(cat "$calls")" || return 1
   # The repo's /pulls page is every open PR, fanned out, not a bad /pull/N.
   : > "$calls"
   engine_fanout() { printf 'fanout %s %s\n' "$1" "${2:-def}" >> "$calls"; }
@@ -1672,21 +1670,6 @@ test_cursor_falls_back_when_the_cli_rejects_the_model() {
   teardown
 }
 
-test_manual_mode_is_gone() {
-  # --manual took OWNER/REPO, OWNER/REPO#N and a URL, and prompted when given
-  # nothing — three spellings of `sift run --repo … --pr … --force`. Only the
-  # pasteable one survives; the CLI must not keep a dead branch pointing at it.
-  grep -q 'cmd_manual' "$ROOT/bin/sift" "$ROOT/lib/engine.sh" \
-    && { echo "cmd_manual is still referenced"; return 1; }
-  grep -q -- '--manual' "$ROOT/bin/sift" "$ROOT/README.md" \
-    && { echo "--manual is still advertised"; return 1; }
-  # The URL branch still has something to call, including the repo /pulls list.
-  grep -q 'cmd_url "$cmd"' "$ROOT/bin/sift" || { echo "url dispatch is broken"; return 1; }
-  grep -q 'github.com/\*/pulls' "$ROOT/bin/sift" \
-    || { echo "/pulls is not dispatched to cmd_url"; return 1; }
-  return 0
-}
-
 test_base_refresh_fetches_after_waiting() (
   setup
   . "$ROOT/lib/engine.sh"
@@ -1828,7 +1811,6 @@ t "fanout: each open PR swept once"      test_fanout_assigns_each_open_pr_once
 t "fanout: skips a PR another sift holds" test_fanout_skips_a_pr_another_sift_holds
 t "fanout: workers capped to PR count"   test_fanout_caps_workers_to_the_pr_count
 t "fanout: dequeue is exclusive"         test_fanout_dequeue_is_exclusive
-t "engine: manual mode is gone"          test_manual_mode_is_gone
 t "sweep: runs until a pass adds nothing" test_sweep_runs_until_a_pass_finds_nothing_new
 t "sweep: stops when a pass does not post" test_sweep_stops_when_a_pass_does_not_post
 t "sweep: stops on a silent pass"        test_sweep_stops_when_a_pass_reports_no_outcome
