@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fake `claude` for tests and CI: enough of the real interface that install.sh
-# and the probe path work, without a subscription, a network call or any cost.
+# Fake `claude` for tests and CI: enough of the real interface that
+# the probe path works, without a subscription, a network call or any cost.
 case "${1:-}" in
   --version)   echo "0.0.0-fake (bob test fixture)" ;;
   auth)        echo '{"loggedIn":true,"authMethod":"fake","subscriptionType":"test"}' ;;

@@ -20,20 +20,20 @@ jobs:
         # shellcheck analyses separately. Everything else stays on.
         run: |
           shellcheck -s bash -S warning -x --exclude=SC2034 \
-            bin/sift lib/*.sh lib/providers/*.sh install.sh uninstall.sh tests/run.sh
+            bin/sift lib/*.sh lib/providers/*.sh tests/run.sh
 
       - name: reject bash 4+ syntax
-        # The plist runs /bin/bash, which is 3.2 on macOS — CI's bash is newer
-        # and would happily accept syntax that fails on a real machine.
+        # macOS ships bash 3.2 — CI's bash is newer and would happily accept
+        # syntax that fails on a real machine.
         run: |
           if grep -rnE 'declare -A|mapfile|readarray|\$\{[A-Za-z_]+,,\}|\$\{[A-Za-z_]+\^\^\}' \
-               bin lib install.sh uninstall.sh | grep -vE ':[0-9]+: *#'; then
+               bin lib | grep -vE ':[0-9]+: *#'; then
             echo "bash 4+ syntax found — must run on bash 3.2"; exit 1
           fi
 
       - name: jq programs compile
         run: |
-          for f in share/jq/*.jq templates/*.jq; do
+          for f in share/jq/*.jq; do
             jq -n -f "$f" >/dev/null 2>&1 || rc=$?
             if [ "${rc:-0}" -gt 5 ]; then echo "compile error in $f"; exit 1; fi
             unset rc
@@ -44,38 +44,3 @@ jobs:
 
       - name: tests
         run: ./tests/run.sh
-
-      - name: menu bar app compiles
-        # The app is Swift but needs no Xcode project: AppKit and WebKit are in the
-        # Command Line Tools alone. Building it here is the only thing that catches a
-        # panel resource added to share/ui but never wired into ResourceScheme, and a
-        # compile break in code the shell suite cannot reach.
-        run: |
-          SIFT_HOME="$RUNNER_TEMP/apphome" \
-          SIFT_APP_BUNDLE="$RUNNER_TEMP/Sift.app" \
-            ./bin/sift app build
-          test -x "$RUNNER_TEMP/Sift.app/Contents/MacOS/SiftBar"
-          # The bundle is useless without this key — the app pins the CLI path from
-          # it and fails closed if it is missing, which is exactly how a half-written
-          # bundle used to surface as "the CLI path is missing from the app bundle".
-          plutil -extract SFTCLIPath raw "$RUNNER_TEMP/Sift.app/Contents/Info.plist"
-
-      - name: app command allowlist tests
-        run: SIFT_HOME="$RUNNER_TEMP/apphome" ./bin/sift app test
-
-      - name: install smoke test
-        # Runs install.sh unmodified. The runner has no AI CLI and no interactive
-        # gh login, so a stub provider goes on PATH and the built-in token
-        # satisfies `gh auth status`.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          chmod +x tests/fixtures/bin/*
-          export PATH="$PWD/tests/fixtures/bin:$PATH"
-          ./install.sh --non-interactive --no-agent --no-menu --home "$RUNNER_TEMP/sifthome"
-          test -x "$RUNNER_TEMP/sifthome/app/bin/sift"
-          SIFT_HOME="$RUNNER_TEMP/sifthome" "$RUNNER_TEMP/sifthome/app/bin/sift" version
-          # re-running must be a no-op (this is also the upgrade path)
-          cp "$RUNNER_TEMP/sifthome/config.json" "$RUNNER_TEMP/cfg1.json"
-          ./install.sh --non-interactive --no-agent --no-menu --home "$RUNNER_TEMP/sifthome"
-          diff "$RUNNER_TEMP/cfg1.json" "$RUNNER_TEMP/sifthome/config.json"
