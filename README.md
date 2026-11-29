@@ -16,7 +16,7 @@ An agent (or you) runs `sift <PR URL>` after a push. Sift then:
 - posts ONE grouped GitHub review with inline comments, clearly marked as automated, and sets the `sift/review` commit status;
 - never approves and never blocks: the review is always a comment.
 
-Nothing leaves your machine except to the AI CLIs you already use.
+Nothing is sent anywhere except GitHub and the AI CLIs you already use.
 
 ## Install
 
@@ -35,7 +35,7 @@ sift https://github.com/OWNER/REPO/pull/123           # review until clean
 sift https://github.com/OWNER/REPO/pull/123 --plan    # dry run: posts nothing
 sift https://github.com/OWNER/REPO/pulls              # every open PR, fanoutWorkers at a time
 sift codex https://github.com/OWNER/REPO/pull/123     # only that reviewer (claude|codex|cursor|opencode)
-sift run --repo OWNER/REPO --pr 123 --force           # one pass (a sweep runs this per pass)
+sift run --repo OWNER/REPO --pr 123                   # one pass (a sweep runs this per pass)
 sift doctor                                           # gh, jq, git, and which reviewers are ready
 sift version | help
 ```
