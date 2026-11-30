@@ -139,13 +139,14 @@ post_fixed_replies() {
   while [ "$i" -lt "${n:-0}" ]; do
     cid="$(printf '%s' "$gone" | jq -r --argjson i "$i" '.[$i].commentId')"
     if [ -n "$cid" ] && [ "$cid" != "null" ]; then
-      gh api -X POST "repos/$slug/pulls/$pr/comments/$cid/replies" \
-        -f body="✅ no longer flagged as of \`$(trunc "$head" 7)\` — $SIFT_NAME" \
-        --silent >/dev/null 2>&1 || true
-      # Resolving is the last step of a review that is already posted, so a failure is
-      # logged and the pass goes on: failing here would discard a posted review. The
-      # thread just stays open, and `sift close` can still finish it.
-      if th="$(gh_thread_for_comment "$slug" "$pr" "$cid" 2>/dev/null)"; then
+      # The review is already posted, so a failure here is logged and the pass goes on;
+      # the thread stays open and `sift close` can still finish it. Resolve only after the
+      # reply landed: a thread resolved without it would read as declined next pass.
+      if ! gh api -X POST "repos/$slug/pulls/$pr/comments/$cid/replies" \
+          -f body="✅ no longer flagged as of \`$(trunc "$head" 7)\` — $SIFT_NAME" \
+          --silent >/dev/null 2>&1; then
+        log "  could not post the fixed reply on comment $cid; thread left open" >&2
+      elif th="$(gh_thread_for_comment "$slug" "$pr" "$cid" 2>/dev/null)"; then
         gh_resolve_thread "${th%% *}" >/dev/null 2>&1 || log "  could not resolve thread of comment $cid" >&2
       else
         log "  could not find thread of comment $cid to resolve" >&2

@@ -21,6 +21,7 @@
 #                    `gh api graphql --paginate --slurp` prints: an array of pages
 #   GH_FAKE_COMMENTS file served for GET pulls/N/comments, same slurped array of pages
 #   GH_FAKE_RESOLVE_FAIL  set: the resolveReviewThread mutation exits 1
+#   GH_FAKE_REPLY_FAIL    set: POST pulls/N/comments/C/replies exits 1
 #
 # Anything unrecognised exits 0 with empty output: these tests are about the
 # engine's decisions, not about reimplementing GitHub.
@@ -78,6 +79,9 @@ if [ "${1:-}" = "api" ]; then
       [ "$code" = "201" ] || exit 1
       exit 0 ;;
     DELETE:*) exit 0 ;;
+    POST:repos/*/pulls/*/comments/*/replies)
+      [ -n "${GH_FAKE_REPLY_FAIL:-}" ] && exit 1
+      exit 0 ;;
     GET:repos/*/pulls/*/comments|GET:repos/*/pulls/*/comments\?*)
       [ -n "${GH_FAKE_COMMENTS:-}" ] && [ -f "$GH_FAKE_COMMENTS" ] && cat "$GH_FAKE_COMMENTS"
       exit 0 ;;

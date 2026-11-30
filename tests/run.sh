@@ -341,6 +341,12 @@ test_fixed_reply_resolves_the_thread() (
   GH_FAKE_RESOLVE_FAIL=1 post_fixed_replies o/r 5 "$SIFT_HOME/prior.json" "$SIFT_HOME/fixed.json" 0123456789 \
     2>"$SIFT_HOME/err" || { echo "pass failed on a resolve failure"; return 1; }
   grep -q 'could not resolve thread of comment 13' "$SIFT_HOME/err" || { echo "failure not logged"; return 1; }
+  # A reply that failed resolves nothing: a resolved thread without it reads as declined.
+  : > "$GH_FAKE_LOG"
+  GH_FAKE_REPLY_FAIL=1 post_fixed_replies o/r 5 "$SIFT_HOME/prior.json" "$SIFT_HOME/fixed.json" 0123456789 \
+    2>"$SIFT_HOME/err" || { echo "pass failed on a reply failure"; return 1; }
+  eq 0 "$(grep -c 'threadId' "$GH_FAKE_LOG")" || { echo "resolved after a failed reply"; return 1; }
+  grep -q 'could not post the fixed reply on comment 13' "$SIFT_HOME/err" || { echo "reply failure not logged"; return 1; }
 )
 
 # A PR whose comment 11 is an open sift finding, 12 a resolved goblin one, 13 a plain human
@@ -358,6 +364,14 @@ close_fixture() {
   case "$(command -v gh)" in "$ROOT"/tests/fixtures/bin/gh) ;; *) echo "real gh on PATH"; return 1 ;; esac
 }
 CLOSE_URL=https://github.com/o/r/pull/5
+
+test_drop_posted_keeps_returning_bugs() (
+  setup; . "$ROOT/lib/engine.sh"
+  echo '{"findings":[{"id":"open1"},{"id":"fixed1"},{"id":"new1"}]}' > "$SIFT_HOME/norm.json"
+  echo '[{"id":"open1","fixed":false},{"id":"fixed1","fixed":true}]' > "$SIFT_HOME/prior.json"
+  engine_drop_posted "$SIFT_HOME/norm.json" "$SIFT_HOME/prior.json"
+  eq '["fixed1","new1"]' "$(jq -c '[.findings[].id]' "$SIFT_HOME/norm.json")"
+)
 
 test_close_happy_paths() (
   setup; close_fixture || return 1
@@ -395,10 +409,14 @@ test_close_refusals() (
 
 test_close_is_idempotent() (
   setup
-  # resolved + replied: nothing posted, nothing resolved, exit 0
+  # resolved + the same decision already the latest: nothing posted, nothing resolved, exit 0
   close_fixture '[{"id":20,"in_reply_to_id":12,"body":"Not fixing: why"}]' || return 1
-  cmd_close "$CLOSE_URL" 12 not-fixing again >/dev/null 2>&1 || return 1
+  cmd_close "$CLOSE_URL" 12 not-fixing why >/dev/null 2>&1 || return 1
   eq 0 "$(grep -c 'POST\|threadId' "$GH_FAKE_LOG")" || { echo "second call wrote"; return 1; }
+  # a later, different decision hides an older reply with the same prefix: record the new one
+  close_fixture '[{"id":20,"in_reply_to_id":12,"body":"Fixed in abc1234."},{"id":21,"in_reply_to_id":12,"body":"Not fixing: limit"}]' || return 1
+  cmd_close "$CLOSE_URL" 12 fixed abc1234 >/dev/null 2>&1 || return 1
+  eq 1 "$(grep -c 'POST.*comments/12/replies' "$GH_FAKE_LOG")" || { echo "a changed decision was not recorded"; return 1; }
   # resolved but no reply with that prefix: the reply is the record, so post it
   : > "$GH_FAKE_LOG"
   cmd_close "$CLOSE_URL" 12 false-positive why >/dev/null 2>&1 || return 1
@@ -2129,6 +2147,7 @@ t "close: fixed reply resolves thread"   test_fixed_reply_resolves_the_thread
 t "close: happy paths"                   test_close_happy_paths
 t "close: refusals"                      test_close_refusals
 t "close: idempotent, fails loudly"      test_close_is_idempotent
+t "engine: a fixed bug that returns is raised" test_drop_posted_keeps_returning_bugs
 t "close: prior-findings prefixes"       test_prior_findings_close_prefixes
 t "cursor: default model is grok 4.6"    test_cursor_defaults_to_the_named_grok
 t "cursor: unknown model falls back"     test_cursor_falls_back_when_the_cli_rejects_the_model

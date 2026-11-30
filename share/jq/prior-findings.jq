@@ -60,7 +60,7 @@
           and ((.body // "") | test("no longer flagged as of"))) as $fx
     | any($replies[]; .in_reply_to_id == $c.id and ((.body // "") | closes_fixed)) as $cf
     | $pf
-      + { fixedReplied: $fx }
+      + { fixedReplied: $fx, fixed: ($fx or $cf) }
       + { commentId: $c.id, path: $c.path, line: ($c.line // $c.original_line),
           title: ((($c.body | capture("\\*\\*(?<t>[^*\\n]{1,200})\\*\\*")) | .t) // "") }
       + ( if $d != null then

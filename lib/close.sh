@@ -25,7 +25,7 @@ cmd_close() {
 
   engine_auth >&2 || { echo "sift close: could not authenticate" >&2; return 1; }
 
-  local all comment thread th_id th_resolved replied
+  local all comment thread th_id th_resolved latest
   all="$(gh api --paginate --slurp "repos/$slug/pulls/$pr/comments?per_page=100" | jq -c 'add // []')" \
     || { echo "sift close: could not read the comments of $slug#$pr" >&2; return 1; }
   comment="$(printf '%s' "$all" | jq -c --argjson c "$cid" '[ .[] | select(.id == $c) ] | first // empty')"
@@ -39,10 +39,13 @@ cmd_close() {
   thread="$(gh_thread_for_comment "$slug" "$pr" "$cid")" \
     || { echo "sift close: no review thread found for comment $cid" >&2; return 1; }
   th_id="${thread%% *}"; th_resolved="${thread##* }"
-  replied="$(printf '%s' "$all" | jq --argjson c "$cid" --arg p "$prefix" \
-    'any(.[]; .in_reply_to_id == $c and ((.body // "") | startswith($p)))')"
+  # Skip only when the latest decision on the thread is this exact one: an older reply
+  # with the same prefix must not hide a later, different decision.
+  latest="$(printf '%s' "$all" | jq -r --argjson c "$cid" \
+    '[ .[] | select(.in_reply_to_id == $c and ((.body // "") | test("^(Fixed in |False positive:|Not fixing:)"))) ]
+     | sort_by(.id) | last | .body // ""')"
 
-  if [ "$replied" != true ]; then
+  if [ "$latest" != "$body" ]; then
     gh api -X POST "repos/$slug/pulls/$pr/comments/$cid/replies" -f body="$body" --silent >/dev/null \
       || { echo "sift close: could not post the reply on comment $cid" >&2; return 1; }
   fi

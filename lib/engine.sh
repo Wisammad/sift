@@ -472,6 +472,15 @@ engine_pr_unlocked() {
   return $rc
 }
 
+# engine_drop_posted <norm.json> <prior.json> — drop findings already posted on the PR.
+# One that was fixed (Sift's "no longer flagged" or a "Fixed in" reply) is kept: the bug
+# came back, so it is raised again.
+engine_drop_posted() {
+  jq --slurpfile prior "$2" \
+    '.findings |= map(select(. as $f | ($prior[0] | map(select(.fixed != true) | .id) | index($f.id)) == null))' \
+    "$1" > "$1.next" 2>/dev/null && mv "$1.next" "$1"
+}
+
 # --- the actual review ----------------------------------------------------
 engine_review_pr() {
   local slug="$1" pr="$2" head="$3" title="$4" url="$5" base="$6" provider="$7" last_sha="$8"
@@ -581,9 +590,7 @@ engine_review_pr() {
 
   # 6. drop findings that were already posted and still stand
   if [ -s "$prior_json" ] && [ "$(jq 'length' "$prior_json")" != "0" ]; then
-    jq --slurpfile prior "$prior_json" \
-      '.findings |= map(select(. as $f | ($prior[0] | map(.id) | index($f.id)) == null))' \
-      "$work/norm.json" > "$work/norm2.json" 2>/dev/null && mv "$work/norm2.json" "$work/norm.json"
+    engine_drop_posted "$work/norm.json" "$prior_json"
   fi
 
   # 7. a second model checks each candidate against the code; failure posts nothing
