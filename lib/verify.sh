@@ -32,19 +32,21 @@ verify_check() {
       and (.evidence | type == "string"))' "$1" >/dev/null 2>&1
 }
 
-# verify_apply <results.json> <work> — keep the confirmed findings with the
-# verifier's severity and evidence; write the rest to dropped.json.
+# verify_apply <results.json> <work> — keep confirmed and unsure findings with the
+# verifier's severity and evidence; only refuted ones go to dropped.json. Unsure is
+# posted, marked as such (owner: better safe than sorry, a real bug must not vanish).
 verify_apply() {
   local res="$1" work="$2"
   jq --slurpfile v "$res" '
     ($v[0].results | map({key: .id, value: .}) | from_entries) as $r
-    | .findings |= map(select($r[.id].verdict == "confirmed")
+    | .findings |= map(select($r[.id].verdict != "refuted")
         | .severity = $r[.id].severity
-        | .body += "\n\n**Checked:** " + $r[.id].evidence)' \
+        | .body += (if $r[.id].verdict == "confirmed" then "\n\n**Checked:** " else "\n\n**Not confirmed:** " end)
+          + $r[.id].evidence)' \
     "$work/norm.json" > "$work/norm-verified.json" || return 1
   jq --slurpfile v "$res" '
     ($v[0].results | map({key: .id, value: .}) | from_entries) as $r
-    | [.findings[] | select($r[.id].verdict != "confirmed")
+    | [.findings[] | select($r[.id].verdict == "refuted")
        | {title, verdict: $r[.id].verdict, evidence: $r[.id].evidence}]' \
     "$work/norm.json" > "$work/dropped.json" || return 1
   mv "$work/norm-verified.json" "$work/norm.json"
@@ -57,7 +59,7 @@ verify_apply() {
 verify_run() {
   local work="$1" slug="$2" pr="$3" src="$4"
   local raw="$work/raw-verifier" out="$work/verify-out.json" meta="$work/verify-meta.json"
-  local model eff total kept dropped rc=0
+  local model eff total kept unsure dropped rc=0
   VERIFY_ERR=""; mkdir -p "$raw"
   model="$(cfg_get '.verifier.model' 'claude-opus-5-5')"
   eff="$(cfg_get '.providers.claude.reasoningEffort' '')"
@@ -82,6 +84,7 @@ verify_run() {
   verify_apply "$out" "$work" || { VERIFY_ERR="could not apply the answer"; return 1; }
 
   kept="$(jq '.findings | length' "$work/norm.json")"
+  unsure="$(jq '[.results[] | select(.verdict == "unsure")] | length' "$out")"
   dropped="$(jq -r 'map(.title | gsub("[\\n\\r]+"; " ")) | join("; ")' "$work/dropped.json")"
-  log "  #$pr: verifier: kept $kept of $total${dropped:+ (dropped: $(trunc "$dropped" 200))}"
+  log "  #$pr: verifier: kept $kept of $total, $unsure not confirmed${dropped:+ (dropped: $(trunc "$dropped" 200))}"
 }

@@ -923,6 +923,7 @@ _verify_fixture() {
     {id:"bb",severity:"risk",path:"a.txt",line:1,side:"RIGHT",title:"Second",body:"b2"},
     {id:"cc",severity:"nit",path:"a.txt",line:1,side:"RIGHT",title:"Third",body:"b3"}]}' > "$w/norm.json"
   . "$ROOT/lib/engine.sh"
+  providers_load   # the engine does this in cmd_run; without it the tests lean on an earlier test
 }
 _verify_answer() { # _verify_answer <results-json>
   jq -nc --argjson r "$1" '{type:"result",is_error:false,num_turns:1,total_cost_usd:0.41,
@@ -930,27 +931,29 @@ _verify_answer() { # _verify_answer <results-json>
   export FAKE_CLAUDE_VERIFY_OUT="$w/answer.json"
 }
 
-test_verifier_keeps_only_confirmed() (
+test_verifier_drops_only_refuted() (
   setup; _verify_fixture
   _verify_answer '[{"id":"aa","verdict":"confirmed","severity":"convention","evidence":"a.txt:1 breaks the rule"},
     {"id":"bb","verdict":"refuted","severity":"risk","evidence":"a.txt:1 guards it"},
     {"id":"cc","verdict":"unsure","severity":"nit","evidence":"could not tell"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
-  eq '["aa"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
+  # Refuted is dropped; unsure is posted, marked as not confirmed.
+  eq '["aa","cc"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
   eq convention "$(jq -r '.findings[0].severity' "$w/norm.json")" || return 1
   jq -e '.findings[0].body | endswith("\n\n**Checked:** a.txt:1 breaks the rule")' "$w/norm.json" >/dev/null \
     || { echo "no Checked line"; return 1; }
-  eq '["Second","Third"]' "$(jq -c 'map(.title)' "$w/dropped.json")" || return 1
-  grep -q 'verifier: kept 1 of 3 (dropped: Second; Third)' "$w/log" || { cat "$w/log"; return 1; }
+  jq -e '.findings[1].body | endswith("\n\n**Not confirmed:** could not tell")' "$w/norm.json" >/dev/null \
+    || { echo "no Not confirmed line"; return 1; }
+  eq '["Second"]' "$(jq -c 'map(.title)' "$w/dropped.json")" || return 1
+  grep -q 'verifier: kept 2 of 3, 1 not confirmed (dropped: Second)' "$w/log" || { cat "$w/log"; return 1; }
   grep -Eq 'verifier: claude-opus-5-5 [0-9]+s \$0\.41' "$w/log" || { cat "$w/log"; return 1; }
   # Dropped candidates are listed in the body and carried by no marker or id.
   . "$ROOT/lib/render.sh"
   echo '{"findings":[],"demoted":[],"inline":[]}' > "$w/split.json"; echo '[]' > "$w/files.json"
   render_review_body "$w/norm.json" "$w/split.json" 7 abc main claude m me "$w/files.json" COMMENT '' "$w/dropped.json" > "$w/body.md"
-  grep -q '2 candidate(s) the verifier dropped' "$w/body.md" || return 1
+  grep -q '1 candidate(s) the verifier dropped' "$w/body.md" || return 1
   grep -q -- '- \*\*Second\*\* — refuted: a.txt:1 guards it' "$w/body.md" || return 1
-  grep -q -- '- \*\*Third\*\* — unsure: could not tell' "$w/body.md" || return 1
-  grep -q '"findingIds":\["aa"\]' "$w/body.md" || { echo "ids leaked"; return 1; }
+  grep -q '"findingIds":\["aa","cc"\]' "$w/body.md" || { echo "ids leaked"; return 1; }
   grep -q 'sift:finding' "$w/body.md" && return 1
   teardown
 )
@@ -1902,7 +1905,7 @@ t "cli: sift <provider> needs a command" test_cli_only_reviewer_needs_a_command
 t "reviewers: zero reviewers still fails"  test_zero_reviewers_is_still_a_failure
 t "providers: classify quota and setup"    test_provider_classify_cursor_out_of_usage
 t "providers: claude effort only when set" test_claude_effort_is_passed_only_when_set
-t "verifier: keeps only what it confirms" test_verifier_keeps_only_confirmed
+t "verifier: drops only what it refutes" test_verifier_drops_only_refuted
 t "verifier: no candidates, no call"      test_verifier_is_not_called_without_candidates
 t "verifier: failure posts nothing"       test_verifier_failure_changes_nothing
 t "claude: hardened invocation"           test_claude_is_called_hardened

@@ -10,7 +10,8 @@ points at (and whatever it depends on) and try to REFUTE it:
 - **confirmed**: only when you can name the exact line(s) and the concrete input or
   sequence of events that makes it fail, or the exact repository rule it breaks.
 - **refuted**: the code prevents it, or the claim misreads the code. Show what prevents it.
-- **unsure**: you could not settle it either way. Unsure findings are not posted.
+- **unsure**: you could not settle it either way. Unsure findings are still posted, marked
+  as not confirmed, so say what you checked and what is left open.
 
 Do not take a candidate's own reasoning as evidence; check the code yourself. Do not add
 new findings: judge only the candidates given. The severity is yours to set.
