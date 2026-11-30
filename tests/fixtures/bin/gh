@@ -17,6 +17,10 @@
 #   GH_FAKE_PULLS_DIR  files named owner__repo__PR.json for pull metadata
 #   GH_FAKE_REFS     newline list of refs `git/matching-refs/...` returns
 #   GH_FAKE_STATUS_POST_REFS   http code for POST git/refs (default 201)
+#   GH_FAKE_THREADS  file served for the reviewThreads GraphQL query, in the shape
+#                    `gh api graphql --paginate --slurp` prints: an array of pages
+#   GH_FAKE_COMMENTS file served for GET pulls/N/comments, same slurped array of pages
+#   GH_FAKE_RESOLVE_FAIL  set: the resolveReviewThread mutation exits 1
 #
 # Anything unrecognised exits 0 with empty output: these tests are about the
 # engine's decisions, not about reimplementing GitHub.
@@ -51,14 +55,16 @@ fi
 # --- api ------------------------------------------------------------------
 if [ "${1:-}" = "api" ]; then
   # Find the method and the path among the args.
-  method=GET; path=""; include=false
+  method=GET; path=""; include=false; gqlquery=""
   shift
   while [ $# -gt 0 ]; do
     case "$1" in
       -X) method="$2"; shift 2 ;;
       --include) include=true; shift ;;
       --paginate|--silent) shift ;;
-      -f|--field|-F|--raw-field) shift 2 ;;
+      -f|--field|-F|--raw-field)
+        case "$2" in query=*) gqlquery="${2#query=}" ;; esac
+        shift 2 ;;
       --jq|-q) shift 2 ;;
       -*) shift ;;
       *) [ -z "$path" ] && path="$1"; shift ;;
@@ -72,9 +78,21 @@ if [ "${1:-}" = "api" ]; then
       [ "$code" = "201" ] || exit 1
       exit 0 ;;
     DELETE:*) exit 0 ;;
+    GET:repos/*/pulls/*/comments|GET:repos/*/pulls/*/comments\?*)
+      [ -n "${GH_FAKE_COMMENTS:-}" ] && [ -f "$GH_FAKE_COMMENTS" ] && cat "$GH_FAKE_COMMENTS"
+      exit 0 ;;
   esac
 
   case "$path" in
+    graphql)
+      case "$gqlquery" in
+        *resolveReviewThread*)
+          [ -n "${GH_FAKE_RESOLVE_FAIL:-}" ] && exit 1
+          printf '{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\n' ;;
+        *)
+          [ -n "${GH_FAKE_THREADS:-}" ] && [ -f "$GH_FAKE_THREADS" ] && cat "$GH_FAKE_THREADS" ;;
+      esac
+      exit 0 ;;
     user)
       printf '{"login":"%s"}\n' "${GH_FAKE_USER:-me}"; exit 0 ;;
     search/issues)

@@ -342,6 +342,17 @@ engine_fanout_worker() {
   log "fanout $id: queue empty, stopping"
 }
 
+# parse_pr_url <url> — "owner/repo N" for a pull request URL (any tab, query or
+# fragment after the number), empty otherwise.
+parse_pr_url() {
+  # GitHub's Files/Commits/Checks tabs put a path segment after the number
+  # (.../pull/23/files, .../pull/23/checks?check_run_id=5) — exactly what the
+  # address bar holds on those tabs, and a normal thing to paste. `/?` only
+  # tolerated a single bare trailing slash, so those pastes were rejected.
+  printf '%s' "$1" | sed -nE \
+    's|^https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([1-9][0-9]*)(/[^?#]*)?([?#].*)?$|\1/\2 \3|p'
+}
+
 # `sift <PR_URL>` — review exactly the pull request someone pasted, in passes.
 # `sift <repo>/pulls` — fan the same sweep out across every open PR.
 cmd_url() {
@@ -364,12 +375,7 @@ cmd_url() {
     return $?
   fi
 
-  # GitHub's Files/Commits/Checks tabs put a path segment after the number
-  # (.../pull/23/files, .../pull/23/checks?check_run_id=5) — exactly what the
-  # address bar holds on those tabs, and a normal thing to paste. `/?` only
-  # tolerated a single bare trailing slash, so those pastes were rejected.
-  parsed="$(printf '%s' "$url" | sed -nE \
-    's|^https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([1-9][0-9]*)(/[^?#]*)?([?#].*)?$|\1/\2 \3|p')"
+  parsed="$(parse_pr_url "$url")"
   [ -n "$parsed" ] || { echo "not a GitHub pull request or pulls URL: $url" >&2; return 2; }
   repo="${parsed% *}"; pr="${parsed##* }"
 

@@ -81,14 +81,40 @@ gh_prior_findings() {
     --argjson resolved "$resolved" -f "$SHARE_DIR/jq/prior-findings.jq"
 }
 
-# gh_resolved_thread_roots <slug> <pr> — REST ids of the first comment of every
-# resolved review thread, as a JSON array. Threads come 100 per GraphQL page.
-GH_RESOLVED_QUERY='query($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{isResolved comments(first:1){nodes{databaseId}}}}}}}'
-gh_resolved_thread_roots() {
+# Review threads, 100 per GraphQL page. `id` is the thread's node id (what the resolve
+# mutation takes); the first comment's databaseId is the REST id of the thread's root.
+GH_RESOLVED_QUERY='query($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:1){nodes{databaseId}}}}}}}'
+GH_RESOLVE_MUTATION='mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId}){thread{isResolved}}}'
+
+# gh_review_threads <slug> <pr> — every review thread, all pages, as one JSON array of nodes.
+gh_review_threads() {
   gh api graphql --paginate --slurp -f query="$GH_RESOLVED_QUERY" \
     -f owner="${1%%/*}" -f name="${1#*/}" -F number="$2" |
-    jq -c '[ .[].data.repository.pullRequest.reviewThreads.nodes[]
-             | select(.isResolved) | .comments.nodes[0].databaseId ]'
+    jq -c '[ .[].data.repository.pullRequest.reviewThreads.nodes[] ]'
+}
+
+# gh_resolved_thread_roots <slug> <pr> — REST ids of the first comment of every
+# resolved review thread, as a JSON array.
+gh_resolved_thread_roots() {
+  gh_review_threads "$1" "$2" |
+    jq -c '[ .[] | select(.isResolved) | .comments.nodes[0].databaseId ]'
+}
+
+# gh_thread_for_comment <slug> <pr> <root-comment-databaseId> — "<thread node id> <true|false>"
+# (resolved?) for the thread that comment opens. Non-zero when gh fails or no thread matches.
+gh_thread_for_comment() {
+  local threads line
+  threads="$(gh_review_threads "$1" "$2")" || return 1
+  line="$(printf '%s' "$threads" | jq -r --argjson c "$3" \
+    '[ .[] | select(.comments.nodes[0].databaseId == $c) | "\(.id) \(.isResolved)" ] | first // empty')" || return 1
+  [ -n "$line" ] || return 1
+  printf '%s\n' "$line"
+}
+
+# gh_resolve_thread <thread-node-id> — non-zero unless GitHub reports the thread resolved.
+gh_resolve_thread() {
+  gh api graphql -f query="$GH_RESOLVE_MUTATION" -f threadId="$1" |
+    jq -e '.data.resolveReviewThread.thread.isResolved == true' >/dev/null
 }
 
 # gh_find_comment <slug> <pr> <marker-type> — id of an existing comment, for upsert.

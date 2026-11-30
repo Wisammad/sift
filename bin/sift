@@ -45,6 +45,8 @@ one that wrote the PR, and posts one comment review. It never approves or blocks
   sift https://github.com/O/R/pulls        every open PR, fanoutWorkers at a time
   sift claude|codex|cursor|opencode <url>  review with only that reviewer
   sift run --repo O/R --pr N               one pass (what a sweep runs per pass)
+  sift close <PR URL> <comment-id> fixed <sha> | false-positive <why> | not-fixing <why>
+                                           answer a finding and resolve its thread
   sift doctor                              check gh, jq, git and the reviewers
   sift version | help
 
@@ -86,6 +88,7 @@ case "$cmd" in
   doctor)   cmd_doctor ;;
   version)  echo "$SIFT_NAME $SIFT_VERSION" ;;
   help|-h|--help) usage ;;
+  close)    need jq; . "$LIB_DIR/engine.sh"; . "$LIB_DIR/close.sh"; cmd_close "$@" ;;
   run)      need jq; . "$LIB_DIR/engine.sh";      cmd_run "$@" ;;
   https://github.com/*/pull/*|https://github.com/*/pulls|https://github.com/*/pulls[/?]*)
             need jq; . "$LIB_DIR/engine.sh";      cmd_url "$cmd" "$@" ;;

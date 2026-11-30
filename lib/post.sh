@@ -127,7 +127,7 @@ post_intent() {
 # so they don't recreate the multi-event spam.
 post_fixed_replies() {
   local slug="$1" pr="$2" prior="$3" fixedids="$4" head="$5"
-  local gone i n cid
+  local gone i n cid th
   # `.id as $i` is load-bearing: `$fx[0] | index(.id)` evaluates `.id` against the ids
   # ARRAY, a jq error, and selected nothing, silently: no reply was ever posted.
   gone="$(jq -c --slurpfile fx "$fixedids" \
@@ -142,6 +142,14 @@ post_fixed_replies() {
       gh api -X POST "repos/$slug/pulls/$pr/comments/$cid/replies" \
         -f body="✅ no longer flagged as of \`$(trunc "$head" 7)\` — $SIFT_NAME" \
         --silent >/dev/null 2>&1 || true
+      # Resolving is the last step of a review that is already posted, so a failure is
+      # logged and the pass goes on: failing here would discard a posted review. The
+      # thread just stays open, and `sift close` can still finish it.
+      if th="$(gh_thread_for_comment "$slug" "$pr" "$cid" 2>/dev/null)"; then
+        gh_resolve_thread "${th%% *}" >/dev/null 2>&1 || log "  could not resolve thread of comment $cid" >&2
+      else
+        log "  could not find thread of comment $cid to resolve" >&2
+      fi
     fi
     i=$((i + 1))
   done

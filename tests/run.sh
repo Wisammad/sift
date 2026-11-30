@@ -297,7 +297,7 @@ test_fixed_prior_is_kept_and_merged() (
 
 test_fixed_replies_only_for_listed_ids() (
   setup
-  . "$ROOT/lib/post.sh"
+  . "$ROOT/lib/github.sh"; . "$ROOT/lib/post.sh"
   export GH_FAKE_LOG="$SIFT_HOME/gh.log"; : > "$GH_FAKE_LOG"
   echo '[{"id":"aaaaaa","commentId":11},{"id":"bbbbbb","commentId":12,"declined":true},
          {"id":"cccccc","commentId":13,"fixedReplied":true},{"id":"dddddd","commentId":14}]' > "$SIFT_HOME/prior.json"
@@ -305,6 +305,125 @@ test_fixed_replies_only_for_listed_ids() (
   post_fixed_replies o/r 5 "$SIFT_HOME/prior.json" "$SIFT_HOME/fixed.json" 0123456789
   eq "comments/11/replies" "$(grep -o 'comments/[0-9]*/replies' "$GH_FAKE_LOG" | tr '\n' ' ' | sed 's/ $//')"
 )
+
+# Two pages of review threads, as `gh api graphql --paginate --slurp` prints them.
+threads_fixture() { # threads_fixture <file>
+  jq -n '[ {data:{repository:{pullRequest:{reviewThreads:{nodes:[
+              {id:"T_11",isResolved:false,comments:{nodes:[{databaseId:11}]}}]}}}}},
+           {data:{repository:{pullRequest:{reviewThreads:{nodes:[
+              {id:"T_12",isResolved:true,comments:{nodes:[{databaseId:12}]}},
+              {id:"T_13",isResolved:false,comments:{nodes:[{databaseId:13}]}}]}}}}} ]' > "$1"
+}
+
+test_thread_for_comment_across_pages() (
+  setup
+  . "$ROOT/lib/github.sh"
+  export GH_FAKE_THREADS="$SIFT_HOME/threads.json"; threads_fixture "$GH_FAKE_THREADS"
+  eq "T_11 false" "$(gh_thread_for_comment o/r 5 11)" || return 1
+  eq "T_12 true"  "$(gh_thread_for_comment o/r 5 12)" || return 1
+  eq "T_13 false" "$(gh_thread_for_comment o/r 5 13)" || return 1
+  gh_thread_for_comment o/r 5 99 >/dev/null && { echo "unknown comment found a thread"; return 1; }
+  eq "[12]" "$(gh_resolved_thread_roots o/r 5)"
+)
+
+test_fixed_reply_resolves_the_thread() (
+  setup
+  . "$ROOT/lib/github.sh"; . "$ROOT/lib/post.sh"
+  export GH_FAKE_LOG="$SIFT_HOME/gh.log"; : > "$GH_FAKE_LOG"
+  export GH_FAKE_THREADS="$SIFT_HOME/threads.json"; threads_fixture "$GH_FAKE_THREADS"
+  echo '[{"id":"aaaaaa","commentId":13}]' > "$SIFT_HOME/prior.json"
+  echo '["aaaaaa"]' > "$SIFT_HOME/fixed.json"
+  post_fixed_replies o/r 5 "$SIFT_HOME/prior.json" "$SIFT_HOME/fixed.json" 0123456789 || return 1
+  grep -q 'comments/13/replies' "$GH_FAKE_LOG" || { echo "no reply"; return 1; }
+  grep -q 'threadId=T_13' "$GH_FAKE_LOG" || { echo "thread T_13 not resolved"; return 1; }
+  # A failed resolve is logged and does not fail the pass.
+  : > "$GH_FAKE_LOG"
+  GH_FAKE_RESOLVE_FAIL=1 post_fixed_replies o/r 5 "$SIFT_HOME/prior.json" "$SIFT_HOME/fixed.json" 0123456789 \
+    2>"$SIFT_HOME/err" || { echo "pass failed on a resolve failure"; return 1; }
+  grep -q 'could not resolve thread of comment 13' "$SIFT_HOME/err" || { echo "failure not logged"; return 1; }
+)
+
+# A PR whose comment 11 is an open sift finding, 12 a resolved goblin one, 13 a plain human
+# comment, 14 a reply to 11. $1 = extra comments (JSON array) appended.
+close_fixture() {
+  export GH_FAKE_LOG="$SIFT_HOME/gh.log"; : > "$GH_FAKE_LOG"
+  export GH_FAKE_THREADS="$SIFT_HOME/threads.json"; threads_fixture "$GH_FAKE_THREADS"
+  export GH_FAKE_COMMENTS="$SIFT_HOME/comments.json"
+  jq -n --argjson extra "${1:-[]}" '[ ([
+      {id:11,in_reply_to_id:null,body:"<!-- sift:finding {\"id\":\"a\"} --> **T**"},
+      {id:12,in_reply_to_id:null,body:"<!-- goblin:finding {\"id\":\"b\"} --> **T**"},
+      {id:13,in_reply_to_id:null,body:"just a human comment"},
+      {id:14,in_reply_to_id:11,body:"<!-- sift:finding {\"id\":\"c\"} --> reply"} ] + $extra) ]' > "$GH_FAKE_COMMENTS"
+  . "$ROOT/lib/engine.sh"; . "$ROOT/lib/close.sh"
+  case "$(command -v gh)" in "$ROOT"/tests/fixtures/bin/gh) ;; *) echo "real gh on PATH"; return 1 ;; esac
+}
+CLOSE_URL=https://github.com/o/r/pull/5
+
+test_close_happy_paths() (
+  setup; close_fixture || return 1
+  local kind arg want
+  while IFS='|' read -r kind arg want; do
+    : > "$GH_FAKE_LOG"
+    # shellcheck disable=SC2086
+    cmd_close "$CLOSE_URL" 11 "$kind" $arg >/dev/null 2>&1 || { echo "$kind failed"; return 1; }
+    eq 1 "$(grep -c 'POST.*comments/11/replies' "$GH_FAKE_LOG")" || return 1
+    grep -qF -- "body=$want" "$GH_FAKE_LOG" || { echo "reply text wrong for $kind"; cat "$GH_FAKE_LOG"; return 1; }
+    eq 1 "$(grep -c 'threadId=T_11' "$GH_FAKE_LOG")" || return 1
+  done <<'CASES'
+fixed|abc1234|Fixed in abc1234.
+false-positive|input is validated upstream|False positive: input is validated upstream
+not-fixing|churn for no gain|Not fixing: churn for no gain
+CASES
+  # a legacy-marker (goblin) finding is accepted too
+  cmd_close "$CLOSE_URL" 12 not-fixing why >/dev/null 2>&1 || return 1
+)
+
+test_close_refusals() (
+  setup; close_fixture || return 1
+  local args
+  for args in "11 fixed zzz" "11 fixed abc12" "11 fixed" "11 false-positive" "11 not-fixing   " "11 maybe x" \
+              "13 not-fixing why" "14 not-fixing why" "99 not-fixing why" "x1 not-fixing why"; do
+    # shellcheck disable=SC2086
+    cmd_close "$CLOSE_URL" $args >/dev/null 2>&1 && { echo "accepted: $args"; return 1; }
+  done
+  cmd_close https://github.com/o/r/issues/5 11 not-fixing why >/dev/null 2>&1 && { echo "accepted a non-PR url"; return 1; }
+  eq 0 "$(grep -c 'POST\|threadId' "$GH_FAKE_LOG")" || { echo "a refusal wrote to GitHub"; return 1; }
+  # the verb is wired into the CLI (refuses before any gh call) and listed in help
+  "$ROOT/bin/sift" close "$CLOSE_URL" 11 fixed nothex >/dev/null 2>&1; eq 2 "$?" || return 1
+  "$ROOT/bin/sift" help | grep -q 'sift close' || { echo "close missing from help"; return 1; }
+)
+
+test_close_is_idempotent() (
+  setup
+  # resolved + replied: nothing posted, nothing resolved, exit 0
+  close_fixture '[{"id":20,"in_reply_to_id":12,"body":"Not fixing: why"}]' || return 1
+  cmd_close "$CLOSE_URL" 12 not-fixing again >/dev/null 2>&1 || return 1
+  eq 0 "$(grep -c 'POST\|threadId' "$GH_FAKE_LOG")" || { echo "second call wrote"; return 1; }
+  # resolved but no reply with that prefix: the reply is the record, so post it
+  : > "$GH_FAKE_LOG"
+  cmd_close "$CLOSE_URL" 12 false-positive why >/dev/null 2>&1 || return 1
+  eq 1 "$(grep -c 'POST.*comments/12/replies' "$GH_FAKE_LOG")" || return 1
+  eq 0 "$(grep -c 'threadId' "$GH_FAKE_LOG")" || { echo "resolved thread resolved again"; return 1; }
+  # replied but still open: only resolve
+  close_fixture '[{"id":21,"in_reply_to_id":11,"body":"Fixed in abc1234."}]' || return 1
+  cmd_close "$CLOSE_URL" 11 fixed abc1234 >/dev/null 2>&1 || return 1
+  eq 0 "$(grep -c 'POST' "$GH_FAKE_LOG")" || return 1
+  eq 1 "$(grep -c 'threadId=T_11' "$GH_FAKE_LOG")" || return 1
+  # a gh failure is loud
+  GH_FAKE_RESOLVE_FAIL=1 cmd_close "$CLOSE_URL" 11 fixed abc1234 >/dev/null 2>&1 && { echo "resolve failure swallowed"; return 1; }
+  return 0
+)
+
+test_prior_findings_close_prefixes() {
+  local c='{"id":1,"path":"a","line":1,"user":{"login":"g","type":"User"},"body":"<!-- sift:finding {\"id\":\"x\"} --> **T**"}'
+  local r out=""
+  for r in "Not fixing: this is fixed elsewhere" "False positive: the guard is upstream" "Fixed in abc1234." \
+           "Fixed in abc1234, not a false positive"; do
+    out="$out$(jq -nc --argjson c "$c" --arg r "$r" '[$c, {id:2,in_reply_to_id:1,user:{login:"h",type:"User"},body:$r}]' \
+      | jq -c -f "$ROOT/share/jq/prior-findings.jq" | jq -r '.[0].declined') "
+  done
+  eq "true true false false " "$out"
+}
 
 test_normalize_coerces_verdict_synonyms() {
   # Regression: Grok 4.5 returns intent verdict "matches" and suggested_verdict
@@ -1997,6 +2116,12 @@ t "sweep: stops on findings already seen" test_sweep_stops_on_findings_it_has_al
 t "sweep: honours the pass cap"          test_sweep_honours_the_pass_cap
 t "sweep: pass result written on request" test_pass_result_is_written_only_when_asked
 t "sweep: no fixed-replies on same commit" test_no_fixed_replies_without_a_new_commit
+t "close: thread found across pages"     test_thread_for_comment_across_pages
+t "close: fixed reply resolves thread"   test_fixed_reply_resolves_the_thread
+t "close: happy paths"                   test_close_happy_paths
+t "close: refusals"                      test_close_refusals
+t "close: idempotent, fails loudly"      test_close_is_idempotent
+t "close: prior-findings prefixes"       test_prior_findings_close_prefixes
 t "cursor: default model is grok 4.6"    test_cursor_defaults_to_the_named_grok
 t "cursor: unknown model falls back"     test_cursor_falls_back_when_the_cli_rejects_the_model
 t "engine: exact audits isolate checkout" test_exact_audits_use_isolated_checkouts
