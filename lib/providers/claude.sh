@@ -88,7 +88,7 @@ provider_claude_run() {
     if [ -n "$gateway" ]; then
       # In this subshell only. The token is whatever the gateway asks for; one that asks
       # for none still needs a value here, or the CLI looks for a login instead.
-      export ANTHROPIC_BASE_URL="$gateway" ANTHROPIC_AUTH_TOKEN="${SIFT_GATEWAY_TOKEN:-sift}"
+      export ANTHROPIC_BASE_URL="$gateway" ANTHROPIC_AUTH_TOKEN="$(sift_gateway_token)"
       unset ANTHROPIC_API_KEY
     fi
     "$bin" -p \

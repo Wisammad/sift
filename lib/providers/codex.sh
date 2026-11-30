@@ -80,8 +80,13 @@ provider_codex_review() {
 
   # `codex exec -` reads the prompt from stdin, which avoids both argv length
   # limits on large diffs and any flag/positional ambiguity.
-  SIFT_GATEWAY_TOKEN="${SIFT_GATEWAY_TOKEN:-sift}" "$bin" "$@" - \
-    > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$pf" &
+  if [ -n "$gateway" ]; then      # the gateway's token goes to this process only
+    SIFT_GATEWAY_TOKEN="$(sift_gateway_token)" "$bin" "$@" - \
+      > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$pf" &
+  else
+    "$bin" "$@" - \
+      > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$pf" &
+  fi
   sift_wait_limited $! || rc=$?
 
   SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
