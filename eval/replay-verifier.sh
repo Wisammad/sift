@@ -21,7 +21,7 @@ case "$mode" in tools) tools="Read,Grep,Glob" ;; notools) tools="" ;; *) echo "m
 
 cfg_ensure; sift_ensure_dirs; providers_load
 engine_auth || exit 1
-mkdir -p "$out_dir"; : > "$out_dir/results.jsonl"
+mkdir -p "$out_dir"; out_dir="$(cd "$out_dir" && pwd)"; : > "$out_dir/results.jsonl"   # absolute: claude runs from inside each checkout
 model="$(cfg_get '.verifier.model' 'claude-opus-5-5')"
 eff="$(cfg_get '.providers.claude.reasoningEffort' '')"
 

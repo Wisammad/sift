@@ -194,8 +194,9 @@ reviewer_checkout() {
     git clone --quiet --shared --no-checkout "$source" "$dest" >/dev/null 2>&1 \
       && git -C "$dest" checkout --quiet --detach "$sha" >/dev/null 2>&1 \
       && { reviewer_scrub "$dest"; return 0; }
+    return 1   # a git source that will not clone is a failure: an empty copy would read as "no such code"
   fi
-  # Diff-only fallback: the prompt already contains the complete review input.
+  # Diff-only fallback (the source is not a repo): the prompt holds the complete review input.
   mkdir -p "$dest"
 }
 

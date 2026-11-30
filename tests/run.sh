@@ -919,9 +919,9 @@ _verify_fixture() {
   echo '{"number":7,"title":"t","body":"","base":"main","author":"u"}' > "$w/pr.json"
   : > "$w/diff.txt"; : > "$w/ticket.txt"
   jq -n '{summary:"s",findings:[
-    {id:"aa",severity:"blocker",path:"a.txt",line:1,side:"RIGHT",title:"First",body:"b1"},
+    {id:"aa",severity:"blocker",path:"a.txt",line:1,side:"RIGHT",title:"First",body:"b1",suggestion:"fix1"},
     {id:"bb",severity:"risk",path:"a.txt",line:1,side:"RIGHT",title:"Second",body:"b2"},
-    {id:"cc",severity:"nit",path:"a.txt",line:1,side:"RIGHT",title:"Third",body:"b3"}]}' > "$w/norm.json"
+    {id:"cc",severity:"nit",path:"a.txt",line:1,side:"RIGHT",title:"Third",body:"b3",suggestion:"fix3"}]}' > "$w/norm.json"
   . "$ROOT/lib/engine.sh"
   providers_load   # the engine does this in cmd_run; without it the tests lean on an earlier test
 }
@@ -944,6 +944,8 @@ test_verifier_drops_only_refuted() (
     || { echo "no Checked line"; return 1; }
   jq -e '.findings[1].body | endswith("\n\n**Not confirmed:** could not tell")' "$w/norm.json" >/dev/null \
     || { echo "no Not confirmed line"; return 1; }
+  # A suggestion posts only under a confirmed finding: the verifier vouched for it.
+  eq '["fix1",null]' "$(jq -c '[.findings[].suggestion]' "$w/norm.json")" || return 1
   eq '["Second"]' "$(jq -c 'map(.title)' "$w/dropped.json")" || return 1
   grep -q 'verifier: kept 2 of 3, 1 not confirmed (dropped: Second)' "$w/log" || { cat "$w/log"; return 1; }
   grep -Eq 'verifier: claude-opus-5-5 [0-9]+s \$0\.41' "$w/log" || { cat "$w/log"; return 1; }
@@ -964,6 +966,23 @@ test_verifier_is_not_called_without_candidates() (
   export FAKE_CLAUDE_ARGS="$w/argv"
   verify_run "$w" acme/repo 7 "$src" >/dev/null || return 1
   [ -e "$w/argv" ] && { echo "claude was called with no candidates"; return 1; }
+  teardown
+)
+
+test_verifier_needs_the_code() (
+  setup; _verify_fixture
+  _verify_answer '[]'
+  export FAKE_CLAUDE_ARGS="$w/argv"
+  # A repo that will not clone (no commit to check out) and a source that is no repo:
+  # an empty copy would let the verifier refute what it cannot see, so both fail.
+  mkdir -p "$SIFT_HOME/empty"; git -C "$SIFT_HOME/empty" init -q
+  reviewer_checkout "$SIFT_HOME/empty" "$SIFT_HOME/copy" && { echo "failed clone returned 0"; return 1; }
+  for bad in "$SIFT_HOME/empty" "$SIFT_HOME/notarepo"; do
+    mkdir -p "$bad"; rm -rf "$w/verifier-repo"
+    verify_run "$w" acme/repo 7 "$bad" > "$w/log" && { echo "verified without code: $bad"; return 1; }
+    eq "no checkout of the PR to check against" "$VERIFY_ERR" || return 1
+  done
+  [ -e "$w/argv" ] && { echo "claude was called without code"; return 1; }
   teardown
 )
 
@@ -1907,6 +1926,7 @@ t "providers: classify quota and setup"    test_provider_classify_cursor_out_of_
 t "providers: claude effort only when set" test_claude_effort_is_passed_only_when_set
 t "verifier: drops only what it refutes" test_verifier_drops_only_refuted
 t "verifier: no candidates, no call"      test_verifier_is_not_called_without_candidates
+t "verifier: no code, no verdict"        test_verifier_needs_the_code
 t "verifier: failure posts nothing"       test_verifier_failure_changes_nothing
 t "claude: hardened invocation"           test_claude_is_called_hardened
 t "reviewers: checkout scrubs agent config" test_checkout_scrubs_agent_config
