@@ -5,14 +5,14 @@
 # jq 1.6 compatible: no `label` shorthand, no 1.7-only builtins.
 
 # Legacy replies (no standard prefix), matched on the lowercased text. Keep these small.
-def fp_re: "\\b(intentional(ly)?|intended|by design|won'?t fix|will not fix|(not|isn'?t|wasn'?t) (a bug|an issue)|false positive|deliberate(ly)?|working as intended|expected behaviou?r|won'?t change|as designed)\\b|^(not a bug|false positive|not real|this is how|by design)";
+def fp_re: "\\b(intentional(ly)?|intended|by design|(not|isn'?t|wasn'?t) (a bug|an issue)|false positive|deliberate(ly)?|working as intended|expected behaviou?r|as designed)\\b|^(not a bug|false positive|not real|this is how|by design)";
 # Says the finding itself is wrong; checked before the not-fixing words, which such replies often also use.
 def fp_strong_re: "(don'?t|doesn'?t|does not) apply|is not (the|a) rule|\\b(not|isn'?t|wasn'?t) (a bug|an issue)\\b|false positive|^not real";
 def fp_not_re: "\\b(not|isn'?t|wasn'?t|un) ?(intentional|intended|deliberate|by design)|\\bnot (a )?false positive";
-def nf_re: "out of scope|not changing this here|not (changing|fixing|taking) (this|it)|^not changing|tracked in|follow-?up|known limit|same known|not biting|leaving it|no tests added|owner explicitly|not worth it|keeping (the|it)|pre-existing|not this pr|its own issue|not (scoping|narrowing)";
+def nf_re: "out of scope|not changing this here|not (changing|fixing|taking) (this|it)|^not changing|tracked in|follow-?up|known limit|same known|not biting|leaving it|no tests added|owner explicitly|not worth it|keeping (the|it)|pre-existing|not this pr|its own issue|not (scoping|narrowing)|won'?t (fix|change)|will not fix";
 def fixed_re: "\\b(fixed|addressed|taken|done in|good catch|you'?re right)\\b";
 # A reply that names the fixing commit or PR, or opens with "real", is a fix wherever it landed.
-def fixed_cited_re: "\\bfixed (in )?\\(?(#[0-9]+|`?[0-9a-f]{7,})|^real\\b";
+def fixed_cited_re: "\\bfixed (in )?\\(?(#[0-9]+|`?[0-9a-f]{7,})";
 
 def norm: gsub("[‘’ʼ]"; "'") | ascii_downcase;
 def ours: test("<!-- (sift|goblin|bob):");
@@ -32,7 +32,9 @@ $threads[0] as $th
   | (.body | capture("<!-- (sift|goblin|bob):finding (?<j>\\{.*?\\}) -->") // empty) as $mk
   | (try ($mk.j | fromjson) catch empty) as $pf | select(($pf | type) == "object")
   | ([ $th[] | select(any(.comments.nodes[]; .databaseId == $c.id)) ] | first) as $t
-  | (if $t == null then error("no review thread for comment \($c.id) on PR \($prn)") else $t end) as $thread
+  # jq 1.6 drops an error() raised after a try in the same pipeline, so a missing thread
+  # is a marked row instead; outcomes.sh fails on it.
+  | ($t // {missing: true, isOutdated: false, isResolved: false}) as $thread
   | $thread.isOutdated as $changed
   | [ $replies[] | select(.in_reply_to_id == $c.id) ] as $rs
   | [ $rs[] | select(botlike | not) | select((.body // "") | ours | not) | select((.body // "") | siftfix | not) ] as $hum
@@ -49,6 +51,8 @@ $threads[0] as $th
      elif $lastrep != null and ($lt | test(fp_strong_re)) and ($lt | test(fp_not_re) | not) then { status: "FALSE_POSITIVE", how: "legacy" }
      elif $lastrep != null and ($lt | test(nf_re)) then { status: "NOT_FIXING", how: "legacy" }
      elif $lastrep != null and ($lt | test(fp_re)) and ($lt | test(fp_not_re) | not) then { status: "FALSE_POSITIVE", how: "legacy" }
+     # "real: ..." after the not-fixing checks, so "real, but not fixing" is not a fix.
+     elif $lastrep != null and ($lt | test("^real\\b")) then { status: "FIXED", how: "legacy" }
      elif $lastrep != null and ($lt | test(fixed_re)) and $changed then { status: "FIXED", how: "legacy" }
      elif $lastrep != null then { status: "REPLIED_UNCLEAR", how: "legacy" }
      elif $thread.isResolved then { status: "RESOLVED_SILENT", how: "none" }
@@ -58,6 +62,6 @@ $threads[0] as $th
       line: ($c.line // $c.original_line), severity: $pf.severity, model: ($mods | join("+")),
       verified: (if ($c.body | test("\\*\\*Checked:\\*\\*")) then "confirmed"
                  elif ($c.body | test("\\*\\*Not confirmed:\\*\\*")) then "unsure" else "none" end),
-      code_changed: $changed, status: $r.status, how: $r.how,
+      code_changed: $changed, status: $r.status, how: $r.how, missing: ($thread.missing // false),
       title: (($c.body | capture("\\*\\*(?<t>[^*\\n]{1,200})\\*\\*") | .t) // "") } ]
 | .[]

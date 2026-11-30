@@ -32,7 +32,8 @@ if [ "${1:-}" = "--fetch-one" ]; then
       [ "$(printf '%s' "$page" | jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage')" = "true" ] || break
       cursor="$(printf '%s' "$page" | jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.endCursor')"
     done
-    jq -s 'add' "$raw/$n.threads.tmp" > "$raw/$n.threads.json" && rm "$raw/$n.threads.tmp"
+    jq -s 'add // []' "$raw/$n.threads.tmp" > "$raw/$n.threads.json" && rm "$raw/$n.threads.tmp" \
+      || { rm -f "$raw/$n.threads.json"; echo "outcomes: merging the threads of #$n failed" >&2; exit 1; }
   fi
   exit 0
 fi
@@ -45,7 +46,9 @@ case $# in
 esac
 case "$repo" in */*) ;; *) die "$usage" ;; esac
 command -v gh >/dev/null && command -v jq >/dev/null || die "gh and jq are required"
-mkdir -p "$out/raw"; out="$(cd "$out" && pwd)"; raw="$out/raw"
+# The cache is per repository: PR numbers and date windows mean nothing across repos.
+raw_rel="raw/$(printf '%s' "$repo" | tr '/' '_')"
+mkdir -p "$out/$raw_rel"; out="$(cd "$out" && pwd)"; raw="$out/$raw_rel"
 
 addday() { jq -nr --arg d "$1" --argjson n "$2" '($d + "T00:00:00Z" | fromdate) + $n * 86400 | todate | .[0:10]'; }
 
@@ -78,6 +81,8 @@ for n in $(jq -r '.[].number' "$out/prs.json"); do
   jq -c --argjson pr "$n" --slurpfile threads "$raw/$n.threads.json" -f "$here/outcomes.jq" "$raw/$n.comments.json" \
     >> "$out/findings.jsonl" || die "classifying PR #$n failed"
 done
+missing="$(jq -s '[.[] | select(.missing) | "#\(.pr) comment \(.comment_id)"] | join(", ")' -r "$out/findings.jsonl")"
+[ -z "$missing" ] || die "no review thread found for: $missing (stale cache? delete $raw and re-run)"
 { echo "pr,comment_id,created_at,path,line,severity,model,verified,code_changed,status,how,title"
   jq -r '[.pr,.comment_id,.created_at,.path,.line,.severity,.model,.verified,.code_changed,.status,.how,.title] | @csv' "$out/findings.jsonl"
 } > "$out/findings.csv"
@@ -93,7 +98,7 @@ def pad(n): tostring | . + (" " * (n - length));
 def row($name; $g): "\($name | pad(34)) n=\($g | length | pad(5)) " + ([statuses[] as $s | ($g | cnt($s)) as $c | select($c > 0) | "\($s)=\($c)"] | join(" ")) + "  precision=\($g | prec) decided=\(pct($g | decided; $g | length))";
 def by(f): . as $all | ([.[] | f] | unique) | map(. as $k | row($k; $all | map(select(f == $k))));
 . as $f | $prs[0] as $p
-| ($p | map(.additions + .deletions) | add) as $lines
+| ($p | map(.additions + .deletions) | add // 0) as $lines
 | "Sift outcomes  \($repo)  merged \($since)..\($until)",
   "PRs merged: \($p | length)   findings: \($f | length)   PRs with a finding: \($f | map(.pr) | unique | length)",
   "findings per PR: \(if ($p|length) == 0 then "n/a" else (($f | length) * 100 / ($p | length) | round) / 100 end)   per 1000 changed lines: \(if $lines == 0 then "n/a" else (($f | length) * 10000 / $lines | round) / 10 end)   (\($lines) lines)",
@@ -117,6 +122,7 @@ def by(f): . as $all | ([.[] | f] | unique) | map(. as $k | row($k; $all | map(s
   "- code_changed is GitHub'"'"'s outdated flag (the commented lines changed after the comment): a proxy for \"fixed\", it also fires on unrelated edits and refactors.",
   "- Only replies starting Fixed in <sha> / False positive: / Not fixing: are exact; older replies are matched by regexes (how=legacy) and can be wrong.",
   "- Old free-text replies (how=legacy): FIXED audited 16/16, but FALSE_POSITIVE vs NOT_FIXING swapped in 5 of 12 (both open with \"not changing\"). Replies written by sift close (how=explicit) have no such ambiguity.",
+  "- Findings Sift could only put in a review body (no line to anchor) have no thread, so they carry no outcome and are not counted.",
   "- OPEN has no reply: audited, most with code_changed were fixed silently and most without it were ignored, but the flag misfires both ways, so OPEN is never counted as either.",
   "- Only PRs merged in the window count; findings on closed or open PRs are not seen. Findings carry no ground truth, so precision is a proxy."
 ' "$out/findings.jsonl" | tee "$out/summary.txt"
