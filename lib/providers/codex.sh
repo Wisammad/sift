@@ -22,9 +22,11 @@ provider_codex_probe() {
     jq -nc '{name:"codex",available:false,authed:false,note:"codex CLI not found"}'; return 0
   fi
   ver="$("$bin" --version 2>/dev/null | head -1)"
-  # auth.json is written by `codex login`; auth_mode distinguishes ChatGPT
-  # subscription from an API key.
-  if [ -f "$HOME/.codex/auth.json" ]; then
+  # A gateway (providers.codex.baseUrl, e.g. a txkn gateway) holds the credential:
+  # whether this machine is signed in is not the question then.
+  if [ -n "$(cfg_get '.providers.codex.baseUrl' '')" ]; then
+    authed=true; mode="gateway $(cfg_get '.providers.codex.baseUrl' '')"
+  elif [ -f "$HOME/.codex/auth.json" ]; then
     mode="$(jq -r '.auth_mode // ""' "$HOME/.codex/auth.json" 2>/dev/null)"
     if jq -e '(.tokens != null) or (.OPENAI_API_KEY != null and .OPENAI_API_KEY != "")' \
          "$HOME/.codex/auth.json" >/dev/null 2>&1; then authed=true; fi
@@ -62,9 +64,22 @@ provider_codex_review() {
   # codex to the keychain (unreachable from a background agent), so put it back.
   set -- "$@" --ignore-user-config -c 'cli_auth_credentials_store="file"'
 
+  # Through a gateway instead of this machine's own account: the model is asked for
+  # at that address, in the Responses format. Web search runs on OpenAI's servers and
+  # the multi-agent tools come in a form a gateway such as txkn cannot carry, so both
+  # are off there (a reviewer uses neither).
+  local gateway; gateway="$(cfg_get '.providers.codex.baseUrl' '')"
+  if [ -n "$gateway" ]; then
+    set -- "$@" -c 'model_provider="sift_gateway"' -c 'model_providers.sift_gateway.name="gateway"' \
+          -c "model_providers.sift_gateway.base_url=\"${gateway%/}/v1\"" \
+          -c 'model_providers.sift_gateway.env_key="SIFT_GATEWAY_TOKEN"' \
+          -c 'model_providers.sift_gateway.wire_api="responses"' \
+          -c 'web_search="disabled"' -c 'features.multi_agent=false'
+  fi
+
   # `codex exec -` reads the prompt from stdin, which avoids both argv length
   # limits on large diffs and any flag/positional ambiguity.
-  "$bin" "$@" - \
+  SIFT_GATEWAY_TOKEN="${SIFT_GATEWAY_TOKEN:-sift}" "$bin" "$@" - \
     > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$pf" &
   sift_wait_limited $! || rc=$?
 

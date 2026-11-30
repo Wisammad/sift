@@ -8,8 +8,8 @@ sift_default_config() {
 {
   "identity": { "githubLogin": "" },
   "providers": {
-    "claude": { "model": "opus", "bin": "" },
-    "codex":  { "model": "", "reasoningEffort": "medium", "bin": "" },
+    "claude": { "model": "opus", "bin": "", "baseUrl": "" },
+    "codex":  { "model": "", "reasoningEffort": "medium", "bin": "", "baseUrl": "" },
     "cursor": { "model": "$SIFT_CURSOR_DEFAULT_MODEL", "bin": "" },
     "opencode": { "model": "$SIFT_OPENCODE_DEFAULT_MODEL", "bin": "" }
   },

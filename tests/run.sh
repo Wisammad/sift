@@ -1076,6 +1076,53 @@ test_claude_effort_is_passed_only_when_set() (
   teardown
 )
 
+test_a_gateway_serves_the_claude_and_codex_reviewers() (
+  setup
+  . "$ROOT/lib/providers/claude.sh"; . "$ROOT/lib/providers/codex.sh"
+  local stub="$SIFT_HOME/stub" seen="$SIFT_HOME/seen" w="$SIFT_HOME/w"
+  mkdir -p "$w"; echo prompt > "$w/prompt"; echo '{}' > "$w/schema"
+  # Writes down its arguments and what a gateway run puts in its environment.
+  cat > "$stub" <<STUB
+#!/bin/sh
+{ printf '%s\n' "\$@"
+  echo "URL=\$ANTHROPIC_BASE_URL"; echo "TOKEN=\$ANTHROPIC_AUTH_TOKEN"
+  echo "KEY=\${ANTHROPIC_API_KEY-unset}"; echo "GATEWAY_TOKEN=\$SIFT_GATEWAY_TOKEN"; } > "$seen"
+echo '{}'
+STUB
+  chmod +x "$stub"
+  cfg_set --arg b "$stub" '.providers.claude.bin = $b | .providers.codex.bin = $b'
+
+  # No gateway configured: the reviewer's own account, nothing of a gateway anywhere.
+  ANTHROPIC_API_KEY=own provider_claude_review "$w/prompt" "$w" "$w/schema" "$w/out.json" "$w" >/dev/null 2>&1
+  grep -qx 'URL=' "$seen" && grep -qx 'KEY=own' "$seen" || { echo "claude was pointed somewhere with no gateway set"; cat "$seen"; return 1; }
+  provider_codex_review "$w/prompt" "$w" "$w/schema" "$w/out.json" "$w" >/dev/null 2>&1
+  grep -q 'sift_gateway\|web_search' "$seen" && { echo "codex got gateway flags with no gateway set"; return 1; }
+
+  cfg_set '.providers.claude.baseUrl = "http://127.0.0.1:8770" | .providers.codex.baseUrl = "http://127.0.0.1:8770/"'
+  ANTHROPIC_API_KEY=own provider_claude_review "$w/prompt" "$w" "$w/schema" "$w/out.json" "$w" >/dev/null 2>&1
+  grep -qx 'URL=http://127.0.0.1:8770' "$seen" || { echo "the gateway address did not reach claude"; cat "$seen"; return 1; }
+  grep -qx 'TOKEN=sift' "$seen" && grep -qx 'KEY=unset' "$seen" || { echo "claude still had its own key, or no token"; cat "$seen"; return 1; }
+  [ -z "${ANTHROPIC_BASE_URL:-}" ] || { echo "the gateway address leaked into sift's own shell"; return 1; }
+  SIFT_GATEWAY_TOKEN=secret provider_claude_review "$w/prompt" "$w" "$w/schema" "$w/out.json" "$w" >/dev/null 2>&1
+  grep -qx 'TOKEN=secret' "$seen" || { echo "the gateway's own token was not used"; return 1; }
+
+  provider_codex_review "$w/prompt" "$w" "$w/schema" "$w/out.json" "$w" >/dev/null 2>&1
+  grep -qx 'model_providers.sift_gateway.base_url="http://127.0.0.1:8770/v1"' "$seen" \
+    || { echo "the gateway address did not reach codex"; cat "$seen"; return 1; }
+  for flag in 'model_provider="sift_gateway"' 'model_providers.sift_gateway.wire_api="responses"' \
+              'model_providers.sift_gateway.env_key="SIFT_GATEWAY_TOKEN"' 'web_search="disabled"' \
+              'features.multi_agent=false'; do
+    grep -qxF -- "$flag" "$seen" || { echo "codex did not get: $flag"; cat "$seen"; return 1; }
+  done
+  grep -qx 'GATEWAY_TOKEN=sift' "$seen" || { echo "codex had no token for the gateway"; return 1; }
+
+  # Ready without a login on this machine: the gateway holds the credential.
+  eq true "$(provider_claude_probe | jq -r '.authed')" || return 1
+  eq "gateway http://127.0.0.1:8770" "$(provider_claude_probe | jq -r '.authMode')" || return 1
+  HOME="$SIFT_HOME/nobody" eq true "$(HOME="$SIFT_HOME/nobody" provider_codex_probe | jq -r '.authed')" || return 1
+  teardown
+)
+
 # -------------------------------------------------------------- verifier ---
 _verify_fixture() {
   w="$SIFT_HOME/w"; src="$SIFT_HOME/src"; mkdir -p "$w" "$src/.claude" "$src/.cursor"
@@ -2106,6 +2153,7 @@ t "cli: sift <provider> needs a command" test_cli_only_reviewer_needs_a_command
 t "reviewers: zero reviewers still fails"  test_zero_reviewers_is_still_a_failure
 t "providers: classify quota and setup"    test_provider_classify_cursor_out_of_usage
 t "providers: claude effort only when set" test_claude_effort_is_passed_only_when_set
+t "providers: a gateway serves the claude and codex reviewers" test_a_gateway_serves_the_claude_and_codex_reviewers
 t "verifier: drops only what it refutes" test_verifier_drops_only_refuted
 t "verifier: one key per candidate"     test_verifier_keys_each_candidate
 t "verifier: no candidates, no call"      test_verifier_is_not_called_without_candidates
