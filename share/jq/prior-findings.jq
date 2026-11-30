@@ -58,6 +58,7 @@
       | if . != null and (.body | declines) then . else null end ) as $d
     | any($replies[]; .in_reply_to_id == $c.id
           and ((.body // "") | test("no longer flagged as of"))) as $fx
+    | any($replies[]; .in_reply_to_id == $c.id and ((.body // "") | closes_fixed)) as $cf
     | $pf
       + { fixedReplied: $fx }
       + { commentId: $c.id, path: $c.path, line: ($c.line // $c.original_line),
@@ -65,6 +66,8 @@
       + ( if $d != null then
             { declined: true, declinedBy: ($d.user.login // ""),
               declinedHow: ("replied “" + ($d.body | phrase) + "”") }
-          elif ($resolved | index($c.id)) != null then
+          # A thread resolved because the finding was fixed is not a decline: if the bug
+          # comes back, it must be raised again.
+          elif ($resolved | index($c.id)) != null and ($fx | not) and ($cf | not) then
             { declined: true, declinedBy: "", declinedHow: "resolved the thread" }
           else { declined: false } end ) ]

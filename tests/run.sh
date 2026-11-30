@@ -422,7 +422,15 @@ test_prior_findings_close_prefixes() {
     out="$out$(jq -nc --argjson c "$c" --arg r "$r" '[$c, {id:2,in_reply_to_id:1,user:{login:"h",type:"User"},body:$r}]' \
       | jq -c -f "$ROOT/share/jq/prior-findings.jq" | jq -r '.[0].declined') "
   done
-  eq "true true false false " "$out"
+  eq "true true false false " "$out" || return 1
+  # Resolved: a decline unless the thread was closed as fixed, so a returning bug is raised again.
+  out=""
+  for r in "" "Fixed in abc1234." "✅ no longer flagged as of \`abc1234\` — Sift" "False positive: guarded"; do
+    out="$out$(jq -nc --argjson c "$c" --arg r "$r" '[$c] + (if $r == "" then [] else
+        [{id:2,in_reply_to_id:1,user:{login:"h",type:"User"},body:$r}] end)' \
+      | jq -c --argjson resolved '[1]' -f "$ROOT/share/jq/prior-findings.jq" | jq -r '.[0].declined') "
+  done
+  eq "true false false true " "$out"
 }
 
 test_normalize_coerces_verdict_synonyms() {
