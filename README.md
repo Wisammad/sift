@@ -69,6 +69,14 @@ pass lists every reviewer with its time, and a failed reviewer says why, for exa
 
 Offline: fake `gh` and `claude` on the PATH, a throwaway `SIFT_HOME`, no network, no cost.
 
+## Measuring
+
+```bash
+eval/outcomes.sh <owner/repo> <merged-since> [merged-until] <out-dir>
+```
+
+Reads (never writes) the PRs merged in a window and classifies every finding Sift posted: FIXED, FALSE_POSITIVE, NOT_FIXING, DISMISSED, OPEN and so on, with the share of each by severity, reviewer model and verifier result (`findings.csv`, `summary.txt`). It reads three standard replies from people: `Fixed in <sha>`, `False positive: <why>`, `Not fixing: <why>`; the last one on a finding wins. Without one it falls back to Sift's own "no longer flagged" note, older free-text replies and GitHub's outdated flag (a proxy: the commented lines changed). Raw JSON is cached in `<out-dir>/raw/`, so a re-run is cheap. Rules: `eval/outcomes.jq`.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
