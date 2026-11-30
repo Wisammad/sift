@@ -65,16 +65,17 @@ provider_codex_review() {
   set -- "$@" --ignore-user-config -c 'cli_auth_credentials_store="file"'
 
   # Through a gateway instead of this machine's own account: the model is asked for
-  # at that address, in the Responses format. Web search runs on OpenAI's servers and
-  # the multi-agent tools come in a form a gateway such as txkn cannot carry, so both
-  # are off there (a reviewer uses neither).
+  # at that address, in the Responses format. Web search runs on OpenAI's servers, and
+  # the multi-agent tools and the account's ChatGPT app connectors (Slack, GitHub and
+  # the like, over 300 tools on one real login) come as tool groups a gateway such as
+  # txkn does not carry, so all three are off there. A reviewer uses none of them.
   local gateway; gateway="$(cfg_get '.providers.codex.baseUrl' '')"
   if [ -n "$gateway" ]; then
     set -- "$@" -c 'model_provider="sift_gateway"' -c 'model_providers.sift_gateway.name="gateway"' \
           -c "model_providers.sift_gateway.base_url=\"${gateway%/}/v1\"" \
           -c 'model_providers.sift_gateway.env_key="SIFT_GATEWAY_TOKEN"' \
           -c 'model_providers.sift_gateway.wire_api="responses"' \
-          -c 'web_search="disabled"' -c 'features.multi_agent=false'
+          -c 'web_search="disabled"' -c 'features.multi_agent=false' -c 'features.apps=false'
   fi
 
   # `codex exec -` reads the prompt from stdin, which avoids both argv length

@@ -1111,7 +1111,7 @@ STUB
     || { echo "the gateway address did not reach codex"; cat "$seen"; return 1; }
   for flag in 'model_provider="sift_gateway"' 'model_providers.sift_gateway.wire_api="responses"' \
               'model_providers.sift_gateway.env_key="SIFT_GATEWAY_TOKEN"' 'web_search="disabled"' \
-              'features.multi_agent=false'; do
+              'features.multi_agent=false' 'features.apps=false'; do
     grep -qxF -- "$flag" "$seen" || { echo "codex did not get: $flag"; cat "$seen"; return 1; }
   done
   grep -qx 'GATEWAY_TOKEN=sift' "$seen" || { echo "codex had no token for the gateway"; return 1; }
