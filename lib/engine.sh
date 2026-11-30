@@ -10,6 +10,7 @@
 . "$LIB_DIR/post.sh"
 . "$LIB_DIR/prompt.sh"
 . "$LIB_DIR/diff.sh"
+. "$LIB_DIR/verify.sh"
 
 ONLY_PR=""; ONLY_REPO=""; DRY_RUN=false
 REVIEWS_THIS_RUN=0
@@ -567,6 +568,17 @@ engine_review_pr() {
       "$work/norm.json" > "$work/norm2.json" 2>/dev/null && mv "$work/norm2.json" "$work/norm.json"
   fi
 
+  # 7. a second model checks each candidate against the code; failure posts nothing
+  if ! verify_run "$work" "$slug" "$pr" "${repo_dir:-$work}"; then
+    log "  #$pr: verifier failed ($VERIFY_ERR)"
+    rm -rf "$SIFT_HOME/last-failure"
+    cp -R "$work" "$SIFT_HOME/last-failure" 2>/dev/null \
+      && log "  #$pr: raw output kept at $SIFT_HOME/last-failure"
+    gh_status "$slug" "$head" error "review failed: verifier"
+    engine_pass_write "the review itself failed (verifier: $VERIFY_ERR)" 0 "$head"
+    rm -rf "$work"; return 1
+  fi
+
   engine_publish "$work" "$slug" "$pr" "$head" "$base" "$title" "$url" "$provider" "$prior_json" "$last_sha"
   local rc=$?
   rm -rf "$work"
@@ -585,7 +597,7 @@ engine_publish() {
   # Never APPROVE, never REQUEST_CHANGES: the review is only ever a comment.
   local event=COMMENT
   render_review_body "$work/norm.json" "$work/split.json" "$pr" "$head" "$base" \
-                     "$provider" "$model" "$SIFT_LOGIN" "$work/files.json" "$event" "$plan" > "$work/body.md"
+                     "$provider" "$model" "$SIFT_LOGIN" "$work/files.json" "$event" "$plan" "$work/dropped.json" > "$work/body.md"
   if ! post_build_review "$work/split.json" "$work/body.md" "$head" "$event" \
                          "$provider" "$model" "$pr" "$work/review.json"; then
     gh_status "$slug" "$head" error "review payload was incomplete"
@@ -667,6 +679,7 @@ engine_dry_run() {
   echo "addressable lines: $(jq 'length' "$work/addr.json")"
   echo "review rules from: $(prompt_discover "$rules_dir" "$slug" 2>/dev/null | sed "s|$rules_dir/||" || echo '(built-in fallback)')"
   echo "ticket context:    $([ -s "$work/ticket.txt" ] && echo "$(wc -c < "$work/ticket.txt" | tr -d ' ') bytes" || echo none)"
+  echo "verifier:          $(cfg_get '.verifier.model' 'claude-opus-5-5') (would check every candidate finding after the reviewers)"
   echo "verdict would be:  comment → (computed after findings)"
   echo
   echo "no model was called and nothing was posted."

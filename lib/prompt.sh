@@ -71,13 +71,14 @@ prompt_referenced_sections() {
     | tr -d '`' | sort -u | head -4
 }
 
-# prompt_build <repo_dir> <slug> <pr_json> <diff_file> <ticket_file> <prior_file> <out>
+# prompt_build <repo_dir> <slug> <pr_json> <diff_file> <ticket_file> <prior_file> <out> [role_file] [contract_file]
 prompt_build() {
   local dir="$1" slug="$2" pr_json="$3" diff_file="$4" ticket_file="$5" prior_file="$6" out="$7"
+  local role="${8:-$SHARE_DIR/prompt/00-role.md}" contract="${9:-$SHARE_DIR/prompt/50-contract.md}"
   local rules_file guide sec
 
   : > "$out"
-  cat "$SHARE_DIR/prompt/00-role.md" >> "$out"
+  cat "$role" >> "$out"
   printf '\n\n' >> "$out"
 
   # --- the repo's own rules ---
@@ -176,7 +177,7 @@ prompt_build() {
     printf '\n```\n\n'
   } >> "$out"
 
-  cat "$SHARE_DIR/prompt/50-contract.md" >> "$out"
+  cat "$contract" >> "$out"
 
   # Last line of defence. Every truncation feeding this file cuts UTF-8 safely,
   # but codex rejects the ENTIRE prompt over one stray byte and the PR then fails

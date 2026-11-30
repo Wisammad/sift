@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "sift verifier results",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["results"],
+  "properties": {
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "verdict", "severity", "evidence"],
+        "properties": {
+          "id": { "type": "string" },
+          "verdict": { "type": "string", "enum": ["confirmed", "refuted", "unsure"] },
+          "severity": { "type": "string", "enum": ["blocker", "convention", "risk", "nit", "question"] },
+          "evidence": { "type": "string", "description": "One or two sentences with file:line." }
+        }
+      }
+    }
+  }
+}

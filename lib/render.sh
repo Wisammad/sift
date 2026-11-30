@@ -65,10 +65,10 @@ render_inline_body() {
   fi
 }
 
-# render_review_body <norm.json> <split.json> <pr> <head> <base> <provider> <model> <login> <files.json> <event>
+# render_review_body <norm.json> <split.json> <pr> <head> <base> <provider> <model> <login> <files.json> <event> [plan] [dropped.json]
 render_review_body() {
   local norm="$1" split="$2" pr="$3" head="$4" base="$5" provider="$6" model="$7" login="$8" files="$9"
-  local event="${10:-COMMENT}" plan="${11:-}"
+  local event="${10:-COMMENT}" plan="${11:-}" dropped="${12:-}"
   local ids counts adds dels blockers total
 
   ids="$(jq -c '[.findings[].id]' "$norm" 2>/dev/null)"
@@ -148,6 +148,13 @@ render_review_body() {
     printf '<details><summary><b>%s finding(s) Sift could not pin to a diff line</b></summary>\n\n' "$ndem"
     jq -r '.demoted[] | "- `\(.path // "repo")\(if .line then ":\(.line)" else "" end)` — **\(.title)**\n\n  \(.body | gsub("\n"; "\n  "))\n"' \
       "$split" 2>/dev/null
+    printf '\n</details>\n\n'
+  fi
+
+  # What the verifier refuted or could not confirm: disclosed, never posted as a finding.
+  if [ -s "$dropped" ] && [ "$(jq 'length' "$dropped")" -gt 0 ]; then
+    printf '<details><summary>%s candidate(s) the verifier dropped</summary>\n\n' "$(jq 'length' "$dropped")"
+    jq -r '.[] | "- **\(.title | gsub("[\n\r]+"; " "))** — \(.verdict): \(.evidence | gsub("[\n\r]+"; " "))"' "$dropped"
     printf '\n</details>\n\n'
   fi
 

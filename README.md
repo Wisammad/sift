@@ -52,6 +52,7 @@ pass lists every reviewer with its time, and a failed reviewer says why, for exa
 |---|---|
 | `identity.githubLogin` | the GitHub account to review as; empty means the account `gh` is using |
 | `providers.<name>` | `model` (and `reasoningEffort` for codex, `bin` to point at a CLI) for claude, codex, cursor, opencode |
+| `verifier.model` | the Claude model that re-checks every candidate finding against the code before it is posted (default `claude-opus-5-5`); a failed check fails the pass, nothing is posted |
 | `providerFallback` | spare reviewers to try first, in order, when every planned reviewer failed |
 | `maxPassesPerPr` | most passes in one sweep (default 5) |
 | `fanoutWorkers` | PRs swept at once on a `/pulls` run (default 3) |
