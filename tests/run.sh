@@ -909,6 +909,119 @@ test_claude_effort_is_passed_only_when_set() (
   teardown
 )
 
+# -------------------------------------------------------------- verifier ---
+_verify_fixture() {
+  w="$SIFT_HOME/w"; src="$SIFT_HOME/src"; mkdir -p "$w" "$src/.claude" "$src/.cursor"
+  echo '{}' > "$src/.claude/settings.json"; echo '{}' > "$src/.mcp.json"; echo keep > "$src/a.txt"
+  git -C "$src" init -q
+  git -C "$src" add -A
+  git -C "$src" -c user.email=t@t -c user.name=t commit -q -m x
+  echo '{"number":7,"title":"t","body":"","base":"main","author":"u"}' > "$w/pr.json"
+  : > "$w/diff.txt"; : > "$w/ticket.txt"
+  jq -n '{summary:"s",findings:[
+    {id:"aa",severity:"blocker",path:"a.txt",line:1,side:"RIGHT",title:"First",body:"b1"},
+    {id:"bb",severity:"risk",path:"a.txt",line:1,side:"RIGHT",title:"Second",body:"b2"},
+    {id:"cc",severity:"nit",path:"a.txt",line:1,side:"RIGHT",title:"Third",body:"b3"}]}' > "$w/norm.json"
+  . "$ROOT/lib/engine.sh"
+}
+_verify_answer() { # _verify_answer <results-json>
+  jq -nc --argjson r "$1" '{type:"result",is_error:false,num_turns:1,total_cost_usd:0.41,
+    usage:{input_tokens:1,output_tokens:1},structured_output:{results:$r}}' > "$w/answer.json"
+  export FAKE_CLAUDE_VERIFY_OUT="$w/answer.json"
+}
+
+test_verifier_keeps_only_confirmed() (
+  setup; _verify_fixture
+  _verify_answer '[{"id":"aa","verdict":"confirmed","severity":"convention","evidence":"a.txt:1 breaks the rule"},
+    {"id":"bb","verdict":"refuted","severity":"risk","evidence":"a.txt:1 guards it"},
+    {"id":"cc","verdict":"unsure","severity":"nit","evidence":"could not tell"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '["aa"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
+  eq convention "$(jq -r '.findings[0].severity' "$w/norm.json")" || return 1
+  jq -e '.findings[0].body | endswith("\n\n**Checked:** a.txt:1 breaks the rule")' "$w/norm.json" >/dev/null \
+    || { echo "no Checked line"; return 1; }
+  eq '["Second","Third"]' "$(jq -c 'map(.title)' "$w/dropped.json")" || return 1
+  grep -q 'verifier: kept 1 of 3 (dropped: Second; Third)' "$w/log" || { cat "$w/log"; return 1; }
+  grep -Eq 'verifier: claude-opus-5-5 [0-9]+s \$0\.41' "$w/log" || { cat "$w/log"; return 1; }
+  # Dropped candidates are listed in the body and carried by no marker or id.
+  . "$ROOT/lib/render.sh"
+  echo '{"findings":[],"demoted":[],"inline":[]}' > "$w/split.json"; echo '[]' > "$w/files.json"
+  render_review_body "$w/norm.json" "$w/split.json" 7 abc main claude m me "$w/files.json" COMMENT '' "$w/dropped.json" > "$w/body.md"
+  grep -q '2 candidate(s) the verifier dropped' "$w/body.md" || return 1
+  grep -q -- '- \*\*Second\*\* — refuted: a.txt:1 guards it' "$w/body.md" || return 1
+  grep -q -- '- \*\*Third\*\* — unsure: could not tell' "$w/body.md" || return 1
+  grep -q '"findingIds":\["aa"\]' "$w/body.md" || { echo "ids leaked"; return 1; }
+  grep -q 'sift:finding' "$w/body.md" && return 1
+  teardown
+)
+
+test_verifier_is_not_called_without_candidates() (
+  setup; _verify_fixture
+  echo '{"findings":[]}' > "$w/norm.json"
+  export FAKE_CLAUDE_ARGS="$w/argv"
+  verify_run "$w" acme/repo 7 "$src" >/dev/null || return 1
+  [ -e "$w/argv" ] && { echo "claude was called with no candidates"; return 1; }
+  teardown
+)
+
+test_verifier_failure_changes_nothing() (
+  setup; _verify_fixture
+  local before; before="$(cat "$w/norm.json")"
+  jq -nc '{type:"result",is_error:true,result:"quota hit"}' > "$w/answer.json"
+  export FAKE_CLAUDE_VERIFY_OUT="$w/answer.json"
+  verify_run "$w" acme/repo 7 "$src" >/dev/null && { echo "is_error was accepted"; return 1; }
+  eq "quota hit" "$VERIFY_ERR" || return 1
+  # An id the verifier skipped is an invalid answer, never a silent keep or drop.
+  _verify_answer '[{"id":"aa","verdict":"confirmed","severity":"risk","evidence":"e"},
+    {"id":"bb","verdict":"confirmed","severity":"risk","evidence":"e"}]'
+  verify_run "$w" acme/repo 7 "$src" >/dev/null && { echo "a missing id was accepted"; return 1; }
+  eq "$before" "$(cat "$w/norm.json")" || return 1
+  # The engine turns that into a failed pass with the reason, and posts nothing.
+  grep -qF 'engine_pass_write "the review itself failed (verifier: $VERIFY_ERR)" 0 "$head"' "$ROOT/lib/engine.sh" \
+    || { echo "engine does not fail the pass on a verifier failure"; return 1; }
+  teardown
+)
+
+test_claude_is_called_hardened() (
+  setup; _verify_fixture
+  . "$ROOT/lib/providers/claude.sh"
+  export FAKE_CLAUDE_ARGS="$w/argv"
+  echo '{}' > "$w/schema"; echo p > "$w/prompt"
+  provider_claude_review "$w/prompt" "$w" "$w/schema" "$w/out.json" "$w" >/dev/null 2>&1
+  grep -qx -- '--restricted' "$w/argv" || { echo "no --restricted"; return 1; }
+  grep -qx -- '--strict-mcp-config' "$w/argv" || { echo "no --strict-mcp-config"; return 1; }
+  grep -A1 -x -- '--tools' "$w/argv" | grep -qx 'Read,Grep,Glob' || { echo "wrong --tools"; return 1; }
+  grep -A1 -x -- '--permission-mode' "$w/argv" | grep -qx dontAsk || { echo "no dontAsk"; return 1; }
+  grep -A1 -x -- '--settings' "$w/argv" | grep -qF '"blockReadsOutsideWorkingDirectories":true' \
+    || { echo "reads not confined to the checkout"; return 1; }
+  teardown
+)
+
+test_checkout_scrubs_agent_config() (
+  setup; _verify_fixture
+  reviewer_checkout "$src" "$SIFT_HOME/copy" || return 1
+  local f
+  for f in .claude .cursor .mcp.json; do
+    [ -e "$SIFT_HOME/copy/$f" ] && { echo "$f survived the scrub"; return 1; }
+  done
+  [ -f "$SIFT_HOME/copy/a.txt" ] || { echo "scrub removed a source file"; return 1; }
+  [ -f "$src/.claude/settings.json" ] && [ -f "$src/.mcp.json" ] || { echo "the source was touched"; return 1; }
+  teardown
+)
+
+test_reviewer_prompt_is_unchanged_by_the_role_args() (
+  setup; _verify_fixture
+  prompt_build "$src" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/default.txt"
+  prompt_build "$src" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/explicit.txt" \
+    "$SHARE_DIR/prompt/00-role.md" "$SHARE_DIR/prompt/50-contract.md"
+  cmp "$w/default.txt" "$w/explicit.txt" || return 1
+  head -c "$(wc -c < "$SHARE_DIR/prompt/00-role.md")" "$w/default.txt" | cmp - "$SHARE_DIR/prompt/00-role.md" || return 1
+  verify_prompt "$w" acme/repo "$src" "$w/verify.txt"
+  grep -q 'You are verifying candidate findings' "$w/verify.txt" || return 1
+  grep -q '"id":"bb"' "$w/verify.txt" || return 1
+  teardown
+)
+
 test_json_ok_rejects_empty() (
   . "$ROOT/lib/core.sh"
   printf '' | json_ok && { echo "empty input passed as JSON"; return 1; }
@@ -1789,6 +1902,12 @@ t "cli: sift <provider> needs a command" test_cli_only_reviewer_needs_a_command
 t "reviewers: zero reviewers still fails"  test_zero_reviewers_is_still_a_failure
 t "providers: classify quota and setup"    test_provider_classify_cursor_out_of_usage
 t "providers: claude effort only when set" test_claude_effort_is_passed_only_when_set
+t "verifier: keeps only what it confirms" test_verifier_keeps_only_confirmed
+t "verifier: no candidates, no call"      test_verifier_is_not_called_without_candidates
+t "verifier: failure posts nothing"       test_verifier_failure_changes_nothing
+t "claude: hardened invocation"           test_claude_is_called_hardened
+t "reviewers: checkout scrubs agent config" test_checkout_scrubs_agent_config
+t "prompt: reviewer prompt unchanged"     test_reviewer_prompt_is_unchanged_by_the_role_args
 t "findings: a blank fence is not the review" test_findings_extract_skips_a_blank_fence
 t "dry run: rules come from the PR checkout" test_dry_run_names_rules_from_the_pr_checkout
 t "merge: heading follows independence"    test_merge_heading_follows_independence
