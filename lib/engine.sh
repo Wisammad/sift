@@ -493,9 +493,13 @@ engine_review_pr() {
   repo_dir="$(engine_checkout_dir "$slug" "$pr")"
   ACTIVE_CHECKOUT="$repo_dir"
   if ! engine_checkout "$slug" "$pr" "$repo_dir"; then
-    log "  #$pr: no local checkout (reviewing from diff only)"
+    # The verifier must read the code, so a diff-only review could never post:
+    # stop here, before the reviewers spend anything.
+    log "  #$pr: could not check out the PR, so nothing can be verified — stopping"
     rm -rf "$repo_dir"; ACTIVE_CHECKOUT=""
-    repo_dir="$work"
+    [ "$DRY_RUN" != true ] && gh_status "$slug" "$head" error "could not check out the PR"
+    engine_pass_write "could not check out the PR" 0 "$head"
+    rm -rf "$work"; return 1
   fi
 
   # 3. context: PR meta, ticket, findings already posted
@@ -535,16 +539,16 @@ engine_review_pr() {
   fi
 
   # 4. assemble the prompt from THIS repo's own review rules
-  prompt_build "${repo_dir:-$work}" "$slug" "$work/pr.json" "$work/diff.txt" \
+  prompt_build "$repo_dir" "$slug" "$work/pr.json" "$work/diff.txt" \
                "$work/ticket.txt" "$work/prior.txt" "$work/prompt.txt"
 
   if [ "$DRY_RUN" = true ]; then
-    engine_dry_run "$work" "$slug" "$pr" "$head" "$base" "$provider" "${repo_dir:-$work}"
+    engine_dry_run "$work" "$slug" "$pr" "$head" "$base" "$provider" "$repo_dir"
     rm -rf "$work"; return 0
   fi
 
   # 5. run both non-contributor reviewers concurrently, then merge their output.
-  if ! reviewers_run "$work/review-plan.json" "$work/prompt.txt" "${repo_dir:-$work}" "$work" \
+  if ! reviewers_run "$work/review-plan.json" "$work/prompt.txt" "$repo_dir" "$work" \
      || ! reviewers_merge "$work/review-plan.json" "$work" "$work/norm.json" "$work/review-plan-final.json"; then
     local kind="reviewer_failure" errors
     errors="$(jq -rs '[.[] | select(.ok != true) | (.provider + ": " + (.error // "failed"))] | join("; ")' "$work"/meta-*.json 2>/dev/null)"
@@ -569,7 +573,7 @@ engine_review_pr() {
   fi
 
   # 7. a second model checks each candidate against the code; failure posts nothing
-  if ! verify_run "$work" "$slug" "$pr" "${repo_dir:-$work}"; then
+  if ! verify_run "$work" "$slug" "$pr" "$repo_dir"; then
     log "  #$pr: verifier failed ($VERIFY_ERR)"
     rm -rf "$SIFT_HOME/last-failure"
     cp -R "$work" "$SIFT_HOME/last-failure" 2>/dev/null \
@@ -804,8 +808,7 @@ engine_checkout() {
   rm -f "$cerr"
   git -C "$dir" remote set-url origin "https://github.com/$slug.git" 2>/dev/null
   # Both of these used to fail mutely, and the caller then reported the generic
-  # "no local checkout (reviewing from diff only)" — a review silently downgraded
-  # to a worse one, with the reason nowhere in the log.
+  # "could not check out the PR" — with the reason nowhere in the log.
   local ferr="${RUNTMP:-/tmp}/.fetch-err-$$"
   if ! git -C "$dir" fetch --quiet origin 2>"$ferr"; then
     log "  fetch failed in $dir: $(head -c 200 "$ferr" 2>/dev/null)"
