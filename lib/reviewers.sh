@@ -176,6 +176,15 @@ reviewers_timings() {
     map("\(.provider) \(if .durationMs then "\(.durationMs / 1000 | floor)s" else "not run" end) \(if .ok then "ok" else "failed\(why | if . == "" then "" else " (" + . + ")" end)" end)") | join(", ")' "$1"/meta-*.json
 }
 
+# Agent CLIs load these from the cwd and run their hooks and MCP servers, so a PR
+# that ships them gets code run on this machine (proven on the Pi).
+reviewer_scrub() {
+  local f
+  for f in .mcp.json .claude .cursor .codex .opencode opencode.json opencode.jsonc .gemini; do
+    rm -rf "${1:?}/$f"
+  done
+}
+
 reviewer_checkout() {
   local source="$1" dest="$2" sha
   mkdir -p "$dest"
@@ -184,7 +193,7 @@ reviewer_checkout() {
     rmdir "$dest" 2>/dev/null || true
     git clone --quiet --shared --no-checkout "$source" "$dest" >/dev/null 2>&1 \
       && git -C "$dest" checkout --quiet --detach "$sha" >/dev/null 2>&1 \
-      && return 0
+      && { reviewer_scrub "$dest"; return 0; }
   fi
   # Diff-only fallback: the prompt already contains the complete review input.
   mkdir -p "$dest"

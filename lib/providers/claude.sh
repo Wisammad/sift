@@ -46,16 +46,25 @@ provider_claude_probe() {
 
 # provider_claude_review <prompt_file> <repo_dir> <schema> <out_json> <raw_dir>
 provider_claude_review() {
-  local pf="$1" dir="$2" schema="$3" out="$4" raw="$5"
-  local bin model eff t0 rc=0
-  bin="$(provider_claude_bin)" || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="claude not found"; return 1; }
+  local model
   model="${SIFT_MODEL_OVERRIDE:-$(cfg_get '.providers.claude.model' 'opus')}"
-  # Empty means claude's own default (settings.json effortLevel), as before.
-  eff="$(cfg_get '.providers.claude.reasoningEffort' '')"
+  # Empty effort means claude's own default (settings.json effortLevel), as before.
+  provider_claude_run "$1" "$2" "$3" "$4" "$5" "$model" \
+    "$(cfg_get '.providers.claude.reasoningEffort' '')" "Read,Grep,Glob"
+}
+
+# provider_claude_run <prompt_file> <dir> <schema> <out_json> <raw_dir> <model> <effort> <tools>
+# The one place claude is invoked: reviewers and the verifier share it.
+provider_claude_run() {
+  local pf="$1" dir="$2" schema="$3" out="$4" raw="$5" model="$6" eff="$7" tools="$8"
+  local bin t0 rc=0
+  bin="$(provider_claude_bin)" || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="claude not found"; return 1; }
   t0="$(now_epoch)"
 
-  # --tools "" removes all tool access: with the model no longer posting, it only
-  # needs to read the prompt we already assembled. No bypassPermissions anywhere.
+  # The checkout is the PR author's: a bare `claude -p` there ran the PR's own
+  # .claude hooks and .mcp.json servers (proven on the Pi). --restricted and
+  # --strict-mcp-config block those, and the model gets read-only tools that
+  # cannot leave the checkout. No bypassPermissions anywhere.
   #
   # The prompt goes in on STDIN, not as a positional arg: --tools is variadic and
   # would otherwise swallow the prompt as a tool name ("Input must be provided
@@ -67,7 +76,11 @@ provider_claude_review() {
       ${eff:+--effort "$eff"} \
       --output-format json \
       --json-schema "$(cat "$schema")" \
-      --tools "" \
+      --restricted \
+      --strict-mcp-config \
+      --tools "$tools" \
+      --permission-mode dontAsk \
+      --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true}}' \
       > "$raw/stdout.json" 2> "$raw/stderr.txt" < "$pf"
   ) || rc=$?
 
