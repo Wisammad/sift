@@ -300,8 +300,9 @@ test_fixed_replies_only_for_listed_ids() (
   . "$ROOT/lib/github.sh"; . "$ROOT/lib/post.sh"
   export GH_FAKE_LOG="$SIFT_HOME/gh.log"; : > "$GH_FAKE_LOG"
   echo '[{"id":"aaaaaa","commentId":11},{"id":"bbbbbb","commentId":12,"declined":true},
-         {"id":"cccccc","commentId":13,"fixedReplied":true},{"id":"dddddd","commentId":14}]' > "$SIFT_HOME/prior.json"
-  echo '["aaaaaa","bbbbbb","cccccc"]' > "$SIFT_HOME/fixed.json"
+         {"id":"cccccc","commentId":13,"fixedReplied":true,"fixed":true},{"id":"dddddd","commentId":14},
+         {"id":"eeeeee","commentId":15,"fixedReplied":false,"fixed":true}]' > "$SIFT_HOME/prior.json"
+  echo '["aaaaaa","bbbbbb","cccccc","eeeeee"]' > "$SIFT_HOME/fixed.json"
   post_fixed_replies o/r 5 "$SIFT_HOME/prior.json" "$SIFT_HOME/fixed.json" 0123456789
   eq "comments/11/replies" "$(grep -o 'comments/[0-9]*/replies' "$GH_FAKE_LOG" | tr '\n' ' ' | sed 's/ $//')"
 )
@@ -367,8 +368,8 @@ CLOSE_URL=https://github.com/o/r/pull/5
 
 test_drop_posted_keeps_returning_bugs() (
   setup; . "$ROOT/lib/engine.sh"
-  echo '{"findings":[{"id":"open1"},{"id":"fixed1"},{"id":"new1"}]}' > "$SIFT_HOME/norm.json"
-  echo '[{"id":"open1","fixed":false},{"id":"fixed1","fixed":true}]' > "$SIFT_HOME/prior.json"
+  echo '{"findings":[{"id":"open1"},{"id":"fixed1"},{"id":"new1"},{"id":"fixdecl"}]}' > "$SIFT_HOME/norm.json"
+  echo '[{"id":"open1","fixed":false},{"id":"fixed1","fixed":true},{"id":"fixdecl","fixed":true,"declined":true}]' > "$SIFT_HOME/prior.json"
   engine_drop_posted "$SIFT_HOME/norm.json" "$SIFT_HOME/prior.json"
   eq '["fixed1","new1"]' "$(jq -c '[.findings[].id]' "$SIFT_HOME/norm.json")"
 )

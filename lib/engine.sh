@@ -474,10 +474,10 @@ engine_pr_unlocked() {
 
 # engine_drop_posted <norm.json> <prior.json> — drop findings already posted on the PR.
 # One that was fixed (Sift's "no longer flagged" or a "Fixed in" reply) is kept: the bug
-# came back, so it is raised again.
+# came back, so it is raised again. A later decline still wins over an earlier fix.
 engine_drop_posted() {
   jq --slurpfile prior "$2" \
-    '.findings |= map(select(. as $f | ($prior[0] | map(select(.fixed != true) | .id) | index($f.id)) == null))' \
+    '.findings |= map(select(. as $f | ($prior[0] | map(select(.fixed != true or .declined == true) | .id) | index($f.id)) == null))' \
     "$1" > "$1.next" 2>/dev/null && mv "$1.next" "$1"
 }
 

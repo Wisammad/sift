@@ -131,7 +131,7 @@ post_fixed_replies() {
   # `.id as $i` is load-bearing: `$fx[0] | index(.id)` evaluates `.id` against the ids
   # ARRAY, a jq error, and selected nothing, silently: no reply was ever posted.
   gone="$(jq -c --slurpfile fx "$fixedids" \
-    '[ .[] | select(.id != null and .declined != true and .fixedReplied != true)
+    '[ .[] | select(.id != null and .declined != true and .fixed != true)
        | select(.id as $i | ($fx[0] | index($i)) != null) ] | .[0:10]' \
     "$prior")"
   n="$(printf '%s' "$gone" | jq 'length' 2>/dev/null || echo 0)"
