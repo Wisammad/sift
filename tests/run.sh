@@ -67,6 +67,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$(cat)" = 'review input' ] || exit 9
 [ -n "${FAKE_CALLS:-}" ] && echo x >> "$FAKE_CALLS"
+[ "${FAKE_IGNORE_TERM:-0}" = 1 ] && trap '' TERM
 sleep "${FAKE_SLEEP:-2}"
 if [ "${FAKE_REVIEW_FAIL:-0}" = 1 ]; then echo 'quota exhausted' >&2; exit 1; fi
 [ -z "$last" ] || printf '{"findings":[]}' > "$last"
@@ -95,6 +96,12 @@ SH
   [ $(( $(date +%s) - t0 )) -lt 15 ] || { echo "the limit did not stop it"; return 1; }
   eq 1 "$(wc -l < "$FAKE_CALLS" | tr -d ' ')" || return 1
   sleep 1; pgrep -f "sleep 37" >/dev/null && { echo "the CLI's child survived"; return 1; }
+  # A CLI that ignores TERM (and the sleep it started) gets KILL ten seconds later.
+  : > "$FAKE_CALLS"; export FAKE_IGNORE_TERM=1; rc=0; t0="$(date +%s)"
+  findings_run cursor "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/out" "$raw" || rc=$?
+  eq 124 "$rc" || return 1
+  [ $(( $(date +%s) - t0 )) -lt 20 ] || { echo "TERM-proof CLI outlived the limit"; return 1; }
+  sleep 1; pgrep -f "sleep 37" >/dev/null && { echo "a TERM-proof process survived"; return 1; }
   return 0
 )
 
@@ -947,9 +954,9 @@ _verify_answer() { # _verify_answer <results-json>
 
 test_verifier_drops_only_refuted() (
   setup; _verify_fixture
-  _verify_answer '[{"id":"aa","verdict":"confirmed","severity":"convention","evidence":"a.txt:1 breaks the rule"},
-    {"id":"bb","verdict":"refuted","severity":"risk","evidence":"a.txt:1 guards it"},
-    {"id":"cc","verdict":"unsure","severity":"nit","evidence":"could not tell"}]'
+  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"convention","evidence":"a.txt:1 breaks the rule"},
+    {"id":"c2","verdict":"refuted","severity":"risk","evidence":"a.txt:1 guards it"},
+    {"id":"c3","verdict":"unsure","severity":"nit","evidence":"could not tell"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
   # Refuted is dropped; unsure is posted, marked as not confirmed.
   eq '["aa","cc"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
@@ -971,6 +978,20 @@ test_verifier_drops_only_refuted() (
   grep -q -- '- \*\*Second\*\* — refuted: a.txt:1 guards it' "$w/body.md" || return 1
   grep -q '"findingIds":\["aa","cc"\]' "$w/body.md" || { echo "ids leaked"; return 1; }
   grep -q 'sift:finding' "$w/body.md" && return 1
+  teardown
+)
+
+test_verifier_keys_each_candidate() (
+  setup; _verify_fixture
+  # Two reviewers, same path and title, different lines: normalize gives them one id.
+  jq -n '{findings:[
+    {id:"dup",severity:"risk",path:"a.txt",line:1,side:"RIGHT",title:"Same",body:"line 1"},
+    {id:"dup",severity:"risk",path:"a.txt",line:2,side:"RIGHT",title:"Same",body:"line 2"}]}' > "$w/norm.json"
+  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"risk","evidence":"a.txt:1 fails"},
+    {"id":"c2","verdict":"refuted","severity":"risk","evidence":"a.txt:2 is guarded"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '[1]' "$(jq -c '[.findings[].line]' "$w/norm.json")" || return 1
+  eq 'a.txt:2 is guarded' "$(jq -r '.[0].evidence' "$w/dropped.json")" || return 1
   teardown
 )
 
@@ -1008,8 +1029,8 @@ test_verifier_failure_changes_nothing() (
   verify_run "$w" acme/repo 7 "$src" >/dev/null && { echo "is_error was accepted"; return 1; }
   eq "quota hit" "$VERIFY_ERR" || return 1
   # An id the verifier skipped is an invalid answer, never a silent keep or drop.
-  _verify_answer '[{"id":"aa","verdict":"confirmed","severity":"risk","evidence":"e"},
-    {"id":"bb","verdict":"confirmed","severity":"risk","evidence":"e"}]'
+  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"risk","evidence":"e"},
+    {"id":"c2","verdict":"confirmed","severity":"risk","evidence":"e"}]'
   verify_run "$w" acme/repo 7 "$src" >/dev/null && { echo "a missing id was accepted"; return 1; }
   eq "answer did not cover every candidate exactly once" "$VERIFY_ERR" || return 1
   eq "$before" "$(cat "$w/norm.json")" || return 1
@@ -1055,7 +1076,7 @@ test_reviewer_prompt_is_unchanged_by_the_role_args() (
   head -c "$(wc -c < "$SHARE_DIR/prompt/00-role.md")" "$w/default.txt" | cmp - "$SHARE_DIR/prompt/00-role.md" || return 1
   verify_prompt "$w" acme/repo "$src" "$w/verify.txt"
   grep -q 'You are verifying candidate findings' "$w/verify.txt" || return 1
-  grep -q '"id":"bb"' "$w/verify.txt" || return 1
+  grep -q '"id":"c2","severity":"risk","path":"a.txt"' "$w/verify.txt" || return 1
   teardown
 )
 
@@ -1940,6 +1961,7 @@ t "reviewers: zero reviewers still fails"  test_zero_reviewers_is_still_a_failur
 t "providers: classify quota and setup"    test_provider_classify_cursor_out_of_usage
 t "providers: claude effort only when set" test_claude_effort_is_passed_only_when_set
 t "verifier: drops only what it refutes" test_verifier_drops_only_refuted
+t "verifier: one key per candidate"     test_verifier_keys_each_candidate
 t "verifier: no candidates, no call"      test_verifier_is_not_called_without_candidates
 t "verifier: no code, no verdict"        test_verifier_needs_the_code
 t "verifier: failure posts nothing"       test_verifier_failure_changes_nothing

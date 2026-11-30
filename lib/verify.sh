@@ -2,9 +2,12 @@
 # verify.sh — a second model re-reads the code for every candidate finding and
 # keeps only the ones it can confirm. Reviewers alone were posted unchecked.
 
-# verify_candidates <norm.json> — the candidates as JSON lines, quoted as data.
+# verify_candidates <norm.json> — the candidates as JSON lines, quoted as data. Each gets
+# its own key c1..cN: finding ids are not unique (two reviewers, same path and title,
+# different lines share one), and a shared key would hand one verdict to both.
 verify_candidates() {
-  jq -c '.findings[] | {id, severity, path, start_line, line, side, title, body, suggestion}' "$1"
+  jq -c '.findings | to_entries[] | .value + {id: "c\(.key + 1)"}
+    | {id, severity, path, start_line, line, side, title, body, suggestion}' "$1"
 }
 
 # verify_prompt <work> <slug> <rules_dir> <out> — the reviewer prompt with the
@@ -21,11 +24,11 @@ verify_prompt() {
   } >> "$out"
 }
 
-# verify_check <results.json> <norm.json> — every candidate id exactly once, valid enums.
+# verify_check <results.json> <norm.json> — every candidate key exactly once, valid enums.
 verify_check() {
   jq -e --slurpfile n "$2" '
     (.results | type == "array")
-    and ([.results[].id] | sort) == ([$n[0].findings[].id] | sort)
+    and ([.results[].id] | sort) == ([range($n[0].findings | length) | "c\(. + 1)"] | sort)
     and all(.results[]; (.verdict | IN("confirmed", "refuted", "unsure"))
       and (.severity | IN("blocker", "convention", "risk", "nit", "question"))
       and (.evidence | type == "string"))' "$1" >/dev/null 2>&1
@@ -38,16 +41,17 @@ verify_apply() {
   local res="$1" work="$2"
   jq --slurpfile v "$res" '
     ($v[0].results | map({key: .id, value: .}) | from_entries) as $r
-    | .findings |= map(select($r[.id].verdict != "refuted")
-        | .severity = $r[.id].severity
-        | if $r[.id].verdict == "confirmed" then . else del(.suggestion) end
-        | .body += (if $r[.id].verdict == "confirmed" then "\n\n**Checked:** " else "\n\n**Not confirmed:** " end)
-          + $r[.id].evidence)' \
+    | .findings |= [to_entries[] | $r["c\(.key + 1)"] as $x | .value
+        | select($x.verdict != "refuted")
+        | .severity = $x.severity
+        | if $x.verdict == "confirmed" then . else del(.suggestion) end
+        | .body += (if $x.verdict == "confirmed" then "\n\n**Checked:** " else "\n\n**Not confirmed:** " end)
+          + $x.evidence]' \
     "$work/norm.json" > "$work/norm-verified.json" || return 1
   jq --slurpfile v "$res" '
     ($v[0].results | map({key: .id, value: .}) | from_entries) as $r
-    | [.findings[] | select($r[.id].verdict == "refuted")
-       | {title, verdict: $r[.id].verdict, evidence: $r[.id].evidence}]' \
+    | [.findings | to_entries[] | $r["c\(.key + 1)"] as $x | select($x.verdict == "refuted")
+       | {title: .value.title, verdict: $x.verdict, evidence: $x.evidence}]' \
     "$work/norm.json" > "$work/dropped.json" || return 1
   mv "$work/norm-verified.json" "$work/norm.json"
 }

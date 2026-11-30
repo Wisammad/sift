@@ -15,30 +15,46 @@ log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 # hung reviewer froze a whole sweep for 7 hours (the longest real pass seen was 24 min).
 SIFT_REVIEWER_LIMIT_SECS="${SIFT_REVIEWER_LIMIT_SECS:-3600}"
 
-sift_kill_tree() {   # children first, so none is re-parented out of reach
+sift_kill_tree() {   # sift_kill_tree <pid>; children first, so none is re-parented out of reach
   local c
   for c in $(pgrep -P "$1" 2>/dev/null); do sift_kill_tree "$c"; done
   kill -TERM "$1" 2>/dev/null
 }
 
+sift_tree_pids() {   # <pid> and every process under it
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null); do sift_tree_pids "$c"; done
+  echo "$1"
+}
+
 # sift_wait_limited <pid> — wait for a backgrounded CLI run; 124 when it hit the limit.
+# At the limit the whole tree, collected once, gets TERM and ten seconds later KILL: a
+# CLI that ignores TERM outlives the subshell that started it, so it cannot be found
+# by walking from that subshell afterwards. A finished run cancels the watchdog by
+# killing its sleep before the flag is written.
 sift_wait_limited() {
   local pid="$1" flag="${RUNTMP:-/tmp}/.limit-$1" dog rc
   rm -f "$flag"
-  ( sleep "$SIFT_REVIEWER_LIMIT_SECS"; : > "$flag"; sift_kill_tree "$pid" ) &
+  ( sleep "$SIFT_REVIEWER_LIMIT_SECS" || exit 0
+    : > "$flag"
+    pids="$(sift_tree_pids "$pid")"
+    for p in $pids; do kill -TERM "$p" 2>/dev/null; done
+    sleep 10
+    for p in $pids; do kill -KILL "$p" 2>/dev/null; done ) &
   dog=$!
   wait "$pid"; rc=$?
-  sift_kill_tree "$dog"; wait "$dog" 2>/dev/null
-  if [ -e "$flag" ]; then
+  if [ -e "$flag" ]; then wait "$dog"; else sift_kill_tree "$dog"; wait "$dog" 2>/dev/null; fi
+  if [ "$rc" != 0 ] && [ -e "$flag" ]; then
     rm -f "$flag"
     SIFT_P_ERRKIND=timeout; SIFT_P_ERRMSG="no answer after $(( SIFT_REVIEWER_LIMIT_SECS / 60 )) min, stopped"
     return 124
   fi
+  rm -f "$flag"
   return "$rc"
 }
 
-# Compatibility window for old locks/reservations with no recorded owner.
-# Current reviews have no deadline; their owner's lifetime protects them.
+# Compatibility window for old locks/reservations with no recorded owner. A live
+# review's owner protects its lock; the hour limit above bounds the review itself.
 sift_max_review_secs() {
   local to=900
   command -v cfg_get >/dev/null 2>&1 && to="$(cfg_get '.timeoutSecs' 900)"
