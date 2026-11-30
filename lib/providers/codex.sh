@@ -65,9 +65,11 @@ provider_codex_review() {
   # `codex exec -` reads the prompt from stdin, which avoids both argv length
   # limits on large diffs and any flag/positional ambiguity.
   "$bin" "$@" - \
-    > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$pf" || rc=$?
+    > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$pf" &
+  sift_wait_limited $! || rc=$?
 
   SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
+  [ "$rc" = 124 ] && return 124   # the hour limit stopped it; sift_wait_limited set the reason
   SIFT_P_MODEL="${model:-codex-default}"
   SIFT_P_COST_KNOWN=false
   SIFT_P_COST_USD=0

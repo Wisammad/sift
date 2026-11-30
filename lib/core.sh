@@ -11,6 +11,32 @@ now_epoch() { date +%s; }
 
 log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 
+# One model CLI run gets an hour, then it and everything it started are stopped: a
+# hung reviewer froze a whole sweep for 7 hours (the longest real pass seen was 24 min).
+SIFT_REVIEWER_LIMIT_SECS="${SIFT_REVIEWER_LIMIT_SECS:-3600}"
+
+sift_kill_tree() {   # children first, so none is re-parented out of reach
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null); do sift_kill_tree "$c"; done
+  kill -TERM "$1" 2>/dev/null
+}
+
+# sift_wait_limited <pid> — wait for a backgrounded CLI run; 124 when it hit the limit.
+sift_wait_limited() {
+  local pid="$1" flag="${RUNTMP:-/tmp}/.limit-$1" dog rc
+  rm -f "$flag"
+  ( sleep "$SIFT_REVIEWER_LIMIT_SECS"; : > "$flag"; sift_kill_tree "$pid" ) &
+  dog=$!
+  wait "$pid"; rc=$?
+  sift_kill_tree "$dog"; wait "$dog" 2>/dev/null
+  if [ -e "$flag" ]; then
+    rm -f "$flag"
+    SIFT_P_ERRKIND=timeout; SIFT_P_ERRMSG="no answer after $(( SIFT_REVIEWER_LIMIT_SECS / 60 )) min, stopped"
+    return 124
+  fi
+  return "$rc"
+}
+
 # Compatibility window for old locks/reservations with no recorded owner.
 # Current reviews have no deadline; their owner's lifetime protects them.
 sift_max_review_secs() {

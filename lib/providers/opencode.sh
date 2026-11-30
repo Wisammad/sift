@@ -48,9 +48,10 @@ provider_opencode_review() {
   ( cd "$dir" 2>/dev/null || exit 1
     "$bin" run --agent plan --format json --model "$model" \
       > "$raw/stdout.json" 2> "$raw/stderr.txt" < "$pf"
-  ) || rc=$?
+  ) & sift_wait_limited $! || rc=$?
 
   SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
+  [ "$rc" = 124 ] && return 124   # the hour limit stopped it; sift_wait_limited set the reason
   SIFT_P_MODEL="$model"
   SIFT_P_COST_KNOWN=false; SIFT_P_COST_USD=0
   SIFT_P_TOKENS_IN=0; SIFT_P_TOKENS_OUT=0; SIFT_P_TURNS=0

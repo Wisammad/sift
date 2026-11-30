@@ -48,7 +48,7 @@ setup() {
 }
 teardown() { [ -n "${SIFT_HOME:-}" ] && [ -d "$SIFT_HOME" ] && rm -rf "$SIFT_HOME"; }
 
-test_reviews_have_no_deadline() (
+test_reviews_hour_limit() (
   setup
   trap teardown EXIT
   . "$ROOT/lib/providers.sh"; providers_load
@@ -66,7 +66,8 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 [ "$(cat)" = 'review input' ] || exit 9
-sleep 2
+[ -n "${FAKE_CALLS:-}" ] && echo x >> "$FAKE_CALLS"
+sleep "${FAKE_SLEEP:-2}"
 if [ "${FAKE_REVIEW_FAIL:-0}" = 1 ]; then echo 'quota exhausted' >&2; exit 1; fi
 [ -z "$last" ] || printf '{"findings":[]}' > "$last"
 printf '%s\n' '{"structured_output":{"findings":[]},"result":"{\"findings\":[]}"}'
@@ -81,7 +82,20 @@ SH
   done
   export FAKE_REVIEW_FAIL=1
   provider_cursor_review "$SIFT_HOME/prompt" "$SIFT_HOME" '' "$SIFT_HOME/out" "$raw" && return 1
-  eq quota "$SIFT_P_ERRKIND"
+  eq quota "$SIFT_P_ERRKIND" || return 1
+  # The hour limit (a second here) stops a hung CLI and what it started: one run, no retry.
+  unset FAKE_REVIEW_FAIL
+  export FAKE_SLEEP=37 FAKE_CALLS="$SIFT_HOME/calls"
+  SIFT_REVIEWER_LIMIT_SECS=1
+  local t0 rc=0; t0="$(date +%s)"
+  findings_run cursor "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/out" "$raw" || rc=$?
+  eq 124 "$rc" || return 1
+  eq timeout "$SIFT_P_ERRKIND" || return 1
+  case "$SIFT_P_ERRMSG" in "no answer after"*) ;; *) echo "reason: $SIFT_P_ERRMSG"; return 1 ;; esac
+  [ $(( $(date +%s) - t0 )) -lt 15 ] || { echo "the limit did not stop it"; return 1; }
+  eq 1 "$(wc -l < "$FAKE_CALLS" | tr -d ' ')" || return 1
+  sleep 1; pgrep -f "sleep 37" >/dev/null && { echo "the CLI's child survived"; return 1; }
+  return 0
 )
 
 test_live_audits_do_not_expire() (
@@ -1874,7 +1888,7 @@ test_exact_audits_use_isolated_checkouts() (
 
 
 printf '\n  sift test suite\n\n'
-t "reviews: no deadline, real failures preserved" test_reviews_have_no_deadline
+t "reviews: hour limit, real failures kept" test_reviews_hour_limit
 t "reviews: live audits never expire" test_live_audits_do_not_expire
 t "config: defaults"                     test_config_defaults
 t "config: corrupt file recovers"        test_config_corrupt_file_recovers
