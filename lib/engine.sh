@@ -548,8 +548,8 @@ engine_review_pr() {
   fi
 
   # The verifier runs on claude: without it no pass can post, so stop before the reviewers spend.
-  if ! provider_claude_bin >/dev/null; then
-    log "  #$pr: the verifier needs the claude CLI and it is not installed — stopping"
+  if ! provider_claude_probe | jq -e '.available and .authed' >/dev/null; then
+    log "  #$pr: the verifier needs claude, installed and signed in, and it is not — stopping"
     gh_status "$slug" "$head" error "the verifier needs claude"
     engine_pass_write "the verifier needs the claude CLI" 0 "$head"
     rm -rf "$work"; return 1
