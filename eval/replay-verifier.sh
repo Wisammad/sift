@@ -27,7 +27,7 @@ eff="$(cfg_get '.providers.claude.reasoningEffort' '')"
 
 record() { # record <item> <verdict> <evidence> <secs> <cost>
   printf '%s' "$1" | jq -c --arg v "$2" --arg e "$3" --argjson s "${4:-0}" --argjson c "${5:-0}" \
-    '{pr, title, label, verdict:$v, evidence:$e, secs:$s, cost:$c}' >> "$out_dir/results.jsonl"
+    '{pr, title, label: .label, verdict:$v, evidence:$e, secs:$s, cost:$c}' >> "$out_dir/results.jsonl"
 }
 
 n=0
