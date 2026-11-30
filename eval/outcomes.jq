@@ -6,9 +6,13 @@
 
 # Legacy replies (no standard prefix), matched on the lowercased text. Keep these small.
 def fp_re: "\\b(intentional(ly)?|intended|by design|won'?t fix|will not fix|(not|isn'?t|wasn'?t) (a bug|an issue)|false positive|deliberate(ly)?|working as intended|expected behaviou?r|won'?t change|as designed)\\b|^(not a bug|false positive|not real|this is how|by design)";
+# Says the finding itself is wrong; checked before the not-fixing words, which such replies often also use.
+def fp_strong_re: "(don'?t|doesn'?t|does not) apply|is not (the|a) rule|\\b(not|isn'?t|wasn'?t) (a bug|an issue)\\b|false positive|^not real";
 def fp_not_re: "\\b(not|isn'?t|wasn'?t|un) ?(intentional|intended|deliberate|by design)|\\bnot (a )?false positive";
-def nf_re: "out of scope|not changing this here|not (changing|fixing|taking) (this|it)|tracked in|follow-?up|known limit|same known";
+def nf_re: "out of scope|not changing this here|not (changing|fixing|taking) (this|it)|^not changing|tracked in|follow-?up|known limit|same known|not biting|leaving it|no tests added|owner explicitly|not worth it|keeping (the|it)|pre-existing|not this pr|its own issue|not (scoping|narrowing)";
 def fixed_re: "\\b(fixed|addressed|taken|done in|good catch|you'?re right)\\b";
+# A reply that names the fixing commit or PR, or opens with "real", is a fix wherever it landed.
+def fixed_cited_re: "\\bfixed (in )?\\(?(#[0-9]+|`?[0-9a-f]{7,})|^real\\b";
 
 def norm: gsub("[‘’ʼ]"; "'") | ascii_downcase;
 def ours: test("<!-- (sift|goblin|bob):");
@@ -38,14 +42,17 @@ $threads[0] as $th
   | (if $lastrep == null then "" else ($lastrep.body | norm | gsub("\\s+"; " ")) end) as $lt
   | (any($rs[]; (.body // "") | siftfix)) as $sf
   | (if $explicit != null then { status: ($explicit | std), how: "explicit" }
-     elif $sf and $changed then { status: "FIXED", how: "sift-recheck" }
-     elif $sf then { status: "DISMISSED", how: "sift-recheck" }
-     elif $lastrep != null and ($lt | test(fp_re)) and ($lt | test(fp_not_re) | not) then { status: "FALSE_POSITIVE", how: "legacy" }
+     # Sift's own re-check: audited 5/5 real fixes, often on other lines or files, so the
+     # outdated flag is not required (it misses those and fires on mere line shifts).
+     elif $sf then { status: "FIXED", how: "sift-recheck" }
+     elif $lastrep != null and ($lt | test(fixed_cited_re)) then { status: "FIXED", how: "legacy" }
+     elif $lastrep != null and ($lt | test(fp_strong_re)) and ($lt | test(fp_not_re) | not) then { status: "FALSE_POSITIVE", how: "legacy" }
      elif $lastrep != null and ($lt | test(nf_re)) then { status: "NOT_FIXING", how: "legacy" }
+     elif $lastrep != null and ($lt | test(fp_re)) and ($lt | test(fp_not_re) | not) then { status: "FALSE_POSITIVE", how: "legacy" }
      elif $lastrep != null and ($lt | test(fixed_re)) and $changed then { status: "FIXED", how: "legacy" }
      elif $lastrep != null then { status: "REPLIED_UNCLEAR", how: "legacy" }
-     elif $thread.isResolved then { status: (if $changed then "RESOLVED_SILENT_CHANGED" else "RESOLVED_SILENT_UNCHANGED" end), how: "none" }
-     else { status: (if $changed then "OPEN_CHANGED" else "OPEN_UNCHANGED" end), how: "none" } end) as $r
+     elif $thread.isResolved then { status: "RESOLVED_SILENT", how: "none" }
+     else { status: "OPEN", how: "none" } end) as $r
   | ($c.body | split("\n") | map(select(test("^<sub>"))) | (last // "") | [scan("`([a-z0-9-]+/[^`]+)`") | .[0]]) as $mods
   | { pr: $prn, comment_id: $c.id, created_at: $c.created_at, path: $c.path,
       line: ($c.line // $c.original_line), severity: $pf.severity, model: ($mods | join("+")),

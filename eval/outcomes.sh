@@ -87,8 +87,8 @@ jq -rs --slurpfile prs "$out/prs.json" --arg repo "$repo" --arg since "$since" -
 def pct(n; d): if d == 0 then "n/a" else "\(((n * 1000 / d) | round) / 10)%" end;
 def cnt(s): map(select(.status == s)) | length;
 def decided: map(select(.status | test("^(OPEN|RESOLVED_SILENT|REPLIED_UNCLEAR)") | not)) | length;
-def prec: (cnt("FIXED")) as $f | ($f + cnt("FALSE_POSITIVE") + cnt("DISMISSED")) as $d | pct($f; $d);
-def statuses: ["FIXED","FALSE_POSITIVE","NOT_FIXING","DISMISSED","REPLIED_UNCLEAR","RESOLVED_SILENT_CHANGED","RESOLVED_SILENT_UNCHANGED","OPEN_CHANGED","OPEN_UNCHANGED"];
+def prec: (cnt("FIXED") + cnt("NOT_FIXING")) as $f | ($f + cnt("FALSE_POSITIVE")) as $d | pct($f; $d);
+def statuses: ["FIXED","FALSE_POSITIVE","NOT_FIXING","REPLIED_UNCLEAR","RESOLVED_SILENT","OPEN"];
 def pad(n): tostring | . + (" " * (n - length));
 def row($name; $g): "\($name | pad(34)) n=\($g | length | pad(5)) " + ([statuses[] as $s | ($g | cnt($s)) as $c | select($c > 0) | "\($s)=\($c)"] | join(" ")) + "  precision=\($g | prec) decided=\(pct($g | decided; $g | length))";
 def by(f): . as $all | ([.[] | f] | unique) | map(. as $k | row($k; $all | map(select(f == $k))));
@@ -102,7 +102,7 @@ def by(f): . as $all | ([.[] | f] | unique) | map(. as $k | row($k; $all | map(s
   (statuses[] as $s | "  \($s | pad(28)) \($f | cnt($s) | pad(5)) \(pct($f | cnt($s); $f | length))"),
   "  how: " + ($f | group_by(.how) | map("\(.[0].how)=\(length)") | join(" ")),
   "",
-  "precision proxy = FIXED / (FIXED + FALSE_POSITIVE + DISMISSED) = \($f | prec)",
+  "precision proxy = (FIXED + NOT_FIXING) / (FIXED + NOT_FIXING + FALSE_POSITIVE) = \($f | prec)",
   "decided share   = all but OPEN*, REPLIED_UNCLEAR, RESOLVED_SILENT* / total = \(pct($f | decided; $f | length))",
   "",
   "BY SEVERITY", ($f | by(.severity))[],
@@ -116,6 +116,7 @@ def by(f): . as $all | ([.[] | f] | unique) | map(. as $k | row($k; $all | map(s
   "Method limits:",
   "- code_changed is GitHub'"'"'s outdated flag (the commented lines changed after the comment): a proxy for \"fixed\", it also fires on unrelated edits and refactors.",
   "- Only replies starting Fixed in <sha> / False positive: / Not fixing: are exact; older replies are matched by regexes (how=legacy) and can be wrong.",
-  "- DISMISSED = Sift stopped raising it though the lines did not change; most likely wrong, not proven. OPEN_CHANGED is likely fixed silently, OPEN_UNCHANGED likely ignored.",
+  "- Old free-text replies (how=legacy): FIXED audited 16/16, but FALSE_POSITIVE vs NOT_FIXING swapped in 5 of 12 (both open with \"not changing\"). Replies written by sift close (how=explicit) have no such ambiguity.",
+  "- OPEN has no reply: audited, most with code_changed were fixed silently and most without it were ignored, but the flag misfires both ways, so OPEN is never counted as either.",
   "- Only PRs merged in the window count; findings on closed or open PRs are not seen. Findings carry no ground truth, so precision is a proxy."
 ' "$out/findings.jsonl" | tee "$out/summary.txt"
