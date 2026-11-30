@@ -68,6 +68,7 @@ verify_run() {
 
   # Its own private, scrubbed copy: the verifier reads the PR's code like a reviewer. Without
   # the code it would refute what it cannot see, so no checkout fails the pass.
+  rm -rf "$work/verifier-repo"
   reviewer_checkout "$src" "$work/verifier-repo" && [ -d "$work/verifier-repo/.git" ] \
     || { VERIFY_ERR="no checkout of the PR to check against"; return 1; }
   verify_prompt "$work" "$slug" "$src" "$work/verify-prompt.txt"

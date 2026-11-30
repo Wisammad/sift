@@ -997,6 +997,7 @@ test_verifier_failure_changes_nothing() (
   _verify_answer '[{"id":"aa","verdict":"confirmed","severity":"risk","evidence":"e"},
     {"id":"bb","verdict":"confirmed","severity":"risk","evidence":"e"}]'
   verify_run "$w" acme/repo 7 "$src" >/dev/null && { echo "a missing id was accepted"; return 1; }
+  eq "answer did not cover every candidate exactly once" "$VERIFY_ERR" || return 1
   eq "$before" "$(cat "$w/norm.json")" || return 1
   # The engine turns that into a failed pass with the reason, and posts nothing.
   grep -qF 'engine_pass_write "the review itself failed (verifier: $VERIFY_ERR)" 0 "$head"' "$ROOT/lib/engine.sh" \

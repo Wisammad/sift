@@ -20,7 +20,7 @@ Nothing is sent anywhere except GitHub and the AI CLIs you already use.
 
 ## Install
 
-You need `gh` (logged in), `jq`, `git` and at least one of `claude`, `codex`, `cursor-agent`, `opencode`.
+You need `gh` (logged in), `jq`, `git` and `claude`, which the verifier always runs on. `codex`, `cursor-agent` and `opencode` are optional extra reviewers.
 
 ```bash
 git clone https://github.com/Wisammad/sift.git && cd sift

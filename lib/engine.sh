@@ -547,6 +547,14 @@ engine_review_pr() {
     rm -rf "$work"; return 0
   fi
 
+  # The verifier runs on claude: without it no pass can post, so stop before the reviewers spend.
+  if ! provider_claude_bin >/dev/null; then
+    log "  #$pr: the verifier needs the claude CLI and it is not installed — stopping"
+    gh_status "$slug" "$head" error "the verifier needs claude"
+    engine_pass_write "the verifier needs the claude CLI" 0 "$head"
+    rm -rf "$work"; return 1
+  fi
+
   # 5. run both non-contributor reviewers concurrently, then merge their output.
   if ! reviewers_run "$work/review-plan.json" "$work/prompt.txt" "$repo_dir" "$work" \
      || ! reviewers_merge "$work/review-plan.json" "$work" "$work/norm.json" "$work/review-plan-final.json"; then

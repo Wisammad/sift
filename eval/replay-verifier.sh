@@ -43,7 +43,6 @@ while IFS= read -r item <&3; do
   # A private scrubbed copy at the commit, like a reviewer's, plus the PR's diff.
   git clone --quiet --shared --no-checkout "$base" "$work/repo" 2>/dev/null \
     && git -C "$work/repo" checkout --quiet --detach "$sha" 2>/dev/null || { record "$item" unfetchable "checkout failed"; continue; }
-  reviewer_scrub "$work/repo"
   mb="$(git -C "$base" merge-base origin/HEAD "$sha" 2>/dev/null)" || { record "$item" unfetchable "no merge base"; continue; }
   git -C "$base" diff "$mb" "$sha" > "$work/diff.txt"
   jq -nc --argjson pr "$pr" --arg t "$(jq -r .title <<<"$item")" '{number:$pr,title:$t,body:"",base:"main",author:""}' > "$work/pr.json"
@@ -51,6 +50,7 @@ while IFS= read -r item <&3; do
   jq -c '{findings: [. + {id:"f1", side: (.side // "RIGHT")}]}' <<<"$item" > "$work/norm.json"
 
   verify_prompt "$work" "$slug" "$work/repo" "$work/prompt.txt"
+  reviewer_scrub "$work/repo"   # after the prompt: rules come from the unscrubbed tree, as in verify_run
   findings_scrub_env
   provider_claude_run "$work/prompt.txt" "$work/repo" "$SHARE_DIR/schema/verify.schema.json" \
     "$work/out.json" "$work/raw" "$model" "$eff" "$tools" </dev/null; rc=$?

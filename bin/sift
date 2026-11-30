@@ -52,7 +52,8 @@ Settings live in $CONFIG.
 EOF
 }
 
-# Plain lines; non-zero when a tool is missing, gh is not logged in, or no reviewer is ready.
+# Plain lines; non-zero when a tool is missing, gh is not logged in, or claude (the verifier
+# runs on it, so it is the one reviewer that must be ready) is not.
 cmd_doctor() {
   local bad=0 c
   for c in gh jq git; do
@@ -66,8 +67,8 @@ cmd_doctor() {
     echo "reviewers:"
     . "$LIB_DIR/providers.sh"
     providers_report
-    providers_probe_all | jq -e 'any(.[]; .available and .authed)' >/dev/null \
-      || { echo "FAILED   no reviewer is ready, so nothing can review"; bad=1; }
+    providers_probe_all | jq -e 'any(.[]; .name == "claude" and .available and .authed)' >/dev/null \
+      || { echo "FAILED   claude is not ready, and the verifier runs on it"; bad=1; }
   fi
   return "$bad"
 }
