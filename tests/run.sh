@@ -1076,6 +1076,79 @@ test_claude_effort_is_passed_only_when_set() (
   teardown
 )
 
+test_a_gateway_serves_the_claude_and_codex_reviewers() (
+  setup
+  # Nothing of the machine's own: a real token here would fail the assertions and be printed.
+  unset SIFT_GATEWAY_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
+  . "$ROOT/lib/findings.sh"; . "$ROOT/lib/providers/claude.sh"; . "$ROOT/lib/providers/codex.sh"
+  SHARE_DIR="$ROOT/share"
+  local stub="$SIFT_HOME/stub" seen="$SIFT_HOME/seen" w="$SIFT_HOME/w"
+  mkdir -p "$w"; echo prompt > "$w/prompt"; echo '{}' > "$w/schema"
+  # Writes down its arguments and what a gateway run puts in its environment, then answers
+  # as each CLI does: claude on stdout, codex in the file --output-last-message names.
+  cat > "$stub" <<STUB
+#!/bin/sh
+{ printf '%s\n' "\$@"
+  echo "URL=\$ANTHROPIC_BASE_URL"; echo "TOKEN=\$ANTHROPIC_AUTH_TOKEN"
+  echo "KEY=\${ANTHROPIC_API_KEY-unset}"; echo "GATEWAY_TOKEN=\${SIFT_GATEWAY_TOKEN-unset}"; } > "$seen"
+while [ \$# -gt 0 ]; do
+  [ "\$1" = "--output-last-message" ] && echo '{"schema_version":1,"summary":"s","findings":[]}' > "\$2"
+  shift
+done
+echo '{"type":"result","is_error":false,"structured_output":{"schema_version":1,"summary":"s","findings":[]}}'
+STUB
+  chmod +x "$stub"
+  cfg_set --arg b "$stub" '.providers.claude.bin = $b | .providers.codex.bin = $b'
+  reviewed() { # reviewed <claude|codex> — the adapter ran, succeeded and wrote its findings
+    rm -f "$w/out.json"
+    "provider_${1}_review" "$w/prompt" "$w" "$w/schema" "$w/out.json" "$w" >/dev/null 2>&1 \
+      || { echo "$1 adapter failed: ${SIFT_P_ERRMSG:-}"; return 1; }
+    eq 0 "$(jq '.findings | length' "$w/out.json")" || { echo "$1 wrote no findings file"; return 1; }
+  }
+
+  # No gateway configured: the reviewer's own account, nothing of a gateway anywhere.
+  export ANTHROPIC_API_KEY=own SIFT_GATEWAY_TOKEN=secret
+  reviewed claude || return 1
+  grep -qx 'URL=' "$seen" && grep -qx 'KEY=own' "$seen" || { echo "claude was pointed somewhere with no gateway set"; return 1; }
+  reviewed codex || return 1
+  grep -q 'sift_gateway\|web_search\|features.apps' "$seen" && { echo "codex got gateway flags with no gateway set"; return 1; }
+  # Under the scrub every reviewer runs in, a reviewer with no gateway does not hold the token.
+  findings_scrub_env; reviewed codex; local rc=$?; findings_restore_env; [ "$rc" = 0 ] || return 1
+  grep -qx 'GATEWAY_TOKEN=unset' "$seen" || { echo "a reviewer with no gateway held the gateway's token"; return 1; }
+  eq secret "${SIFT_GATEWAY_TOKEN:-}" || { echo "the token was not put back after the scrub"; return 1; }
+  unset SIFT_GATEWAY_TOKEN
+
+  cfg_set '.providers.claude.baseUrl = "http://127.0.0.1:8770" | .providers.codex.baseUrl = "http://127.0.0.1:8770/"'
+  reviewed claude || return 1
+  grep -qx 'URL=http://127.0.0.1:8770' "$seen" || { echo "the gateway address did not reach claude"; return 1; }
+  grep -qx 'TOKEN=sift' "$seen" && grep -qx 'KEY=unset' "$seen" || { echo "claude still had its own key, or no token"; return 1; }
+  [ -z "${ANTHROPIC_BASE_URL:-}" ] || { echo "the gateway address leaked into sift's own shell"; return 1; }
+
+  reviewed codex || return 1
+  grep -qx 'model_providers.sift_gateway.base_url="http://127.0.0.1:8770/v1"' "$seen" \
+    || { echo "the gateway address did not reach codex"; return 1; }
+  for flag in 'model_provider="sift_gateway"' 'model_providers.sift_gateway.wire_api="responses"' \
+              'model_providers.sift_gateway.env_key="SIFT_GATEWAY_TOKEN"' 'web_search="disabled"' \
+              'features.multi_agent=false' 'features.apps=false'; do
+    grep -qxF -- "$flag" "$seen" || { echo "codex did not get: $flag"; return 1; }
+  done
+  grep -qx 'GATEWAY_TOKEN=sift' "$seen" || { echo "codex had no token for the gateway"; return 1; }
+
+  # The user's own token reaches both gateway reviewers, also through the scrub.
+  export SIFT_GATEWAY_TOKEN=secret
+  findings_scrub_env; reviewed claude; rc=$?; findings_restore_env; [ "$rc" = 0 ] || return 1
+  grep -qx 'TOKEN=secret' "$seen" || { echo "the gateway's own token did not reach claude"; return 1; }
+  findings_scrub_env; reviewed codex; rc=$?; findings_restore_env; [ "$rc" = 0 ] || return 1
+  grep -qx 'GATEWAY_TOKEN=secret' "$seen" || { echo "the gateway's own token did not reach codex"; return 1; }
+  unset SIFT_GATEWAY_TOKEN ANTHROPIC_API_KEY
+
+  # Ready without a login on this machine: the gateway holds the credential.
+  eq true "$(provider_claude_probe | jq -r '.authed')" || return 1
+  eq "gateway http://127.0.0.1:8770" "$(provider_claude_probe | jq -r '.authMode')" || return 1
+  eq true "$(HOME="$SIFT_HOME/nobody" provider_codex_probe | jq -r '.authed')" || return 1
+  teardown
+)
+
 # -------------------------------------------------------------- verifier ---
 _verify_fixture() {
   w="$SIFT_HOME/w"; src="$SIFT_HOME/src"; mkdir -p "$w" "$src/.claude" "$src/.cursor"
@@ -2106,6 +2179,7 @@ t "cli: sift <provider> needs a command" test_cli_only_reviewer_needs_a_command
 t "reviewers: zero reviewers still fails"  test_zero_reviewers_is_still_a_failure
 t "providers: classify quota and setup"    test_provider_classify_cursor_out_of_usage
 t "providers: claude effort only when set" test_claude_effort_is_passed_only_when_set
+t "providers: a gateway serves the claude and codex reviewers" test_a_gateway_serves_the_claude_and_codex_reviewers
 t "verifier: drops only what it refutes" test_verifier_drops_only_refuted
 t "verifier: one key per candidate"     test_verifier_keys_each_candidate
 t "verifier: no candidates, no call"      test_verifier_is_not_called_without_candidates

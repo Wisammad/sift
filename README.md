@@ -52,6 +52,7 @@ pass lists every reviewer with its time, and a failed reviewer says why, for exa
 |---|---|
 | `identity.githubLogin` | the GitHub account to review as; empty means the account `gh` is using |
 | `providers.<name>` | `model` (and `reasoningEffort` for codex, `bin` to point at a CLI) for claude, codex, cursor, opencode |
+| `providers.claude.baseUrl`, `providers.codex.baseUrl` | a gateway that serves that reviewer's model instead of this machine's own login, for example a [txkn](https://github.com/Wisammad/txkn) gateway (`http://127.0.0.1:8770`) in front of another machine's Claude. `model` is then the gateway's name for the model. The reviewer counts as ready without a login here. `SIFT_GATEWAY_TOKEN` is sent as the token when the gateway asks for one, and only to a reviewer that has a gateway. The verifier runs on claude, so it goes the same way: set `verifier.model` to a model name that gateway serves too, or every pass with a finding to check fails |
 | `verifier.model` | the Claude model that re-checks every candidate finding against the code before it is posted (default `claude-opus-5-5`); a failed check fails the pass, nothing is posted |
 | `providerFallback` | spare reviewers to try first, in order, when every planned reviewer failed |
 | `maxPassesPerPr` | most passes in one sweep (default 5) |

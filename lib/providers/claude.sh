@@ -17,13 +17,26 @@ provider_claude_bin() {
   return 1
 }
 
+# A gateway that serves this reviewer's model in place of the machine's own Claude
+# login, e.g. a txkn gateway (http://127.0.0.1:8770) in front of another machine's
+# Claude. Empty: the CLI's own account. `model` is then the gateway's name for it.
+provider_claude_gateway() { cfg_get '.providers.claude.baseUrl' ''; }
+
 provider_claude_probe() {
-  local bin ver auth logged method
+  local bin ver auth logged method gateway
   bin="$(provider_claude_bin || true)"
   if [ -z "$bin" ]; then
     jq -nc '{name:"claude",available:false,authed:false,note:"claude CLI not found"}'; return 0
   fi
   ver="$("$bin" --version 2>/dev/null | head -1)"
+  gateway="$(provider_claude_gateway)"
+  if [ -n "$gateway" ]; then
+    # The gateway holds the credential: whether this machine is signed in is not the question.
+    jq -nc --arg bin "$bin" --arg ver "$ver" --arg m "gateway $gateway" \
+      '{name:"claude", available:true, authed:true, authMode:$m, version:$ver,
+        costKnown:true, schemaMode:"native", bin:$bin, note:""}'
+    return 0
+  fi
   # Retry an empty answer rather than reading it as "signed out". With no output
   # jq produces nothing, ${logged:-false} quietly becomes false, and claude drops
   # out of the reviewer plan for the whole run with no note explaining why — the
@@ -71,6 +84,14 @@ provider_claude_run() {
   # either through stdin or as a prompt argument"). Redirecting from the prompt
   # file also keeps `claude -p`'s stdin drain away from the engine's PR loop.
   ( cd "$dir" 2>/dev/null || exit 1
+    gateway="$(provider_claude_gateway)"
+    if [ -n "$gateway" ]; then
+      # In this subshell only. The token is whatever the gateway asks for; one that asks
+      # for none still needs a value here, or the CLI looks for a login instead.
+      ANTHROPIC_BASE_URL="$gateway"; ANTHROPIC_AUTH_TOKEN="$(sift_gateway_token)"
+      export ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN
+      unset ANTHROPIC_API_KEY
+    fi
     "$bin" -p \
       --model "$model" \
       ${eff:+--effort "$eff"} \

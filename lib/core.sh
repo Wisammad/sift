@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+
+# The token for a reviewer's gateway (providers.<name>.baseUrl): the user's
+# SIFT_GATEWAY_TOKEN, also while findings_scrub_env has taken it out of the
+# environment. A gateway that asks for none still needs some value, or the CLI
+# looks for a login of its own instead.
+sift_gateway_token() { printf '%s' "${SIFT_SAVED_SIFT_GATEWAY_TOKEN:-${SIFT_GATEWAY_TOKEN:-sift}}"; }
 # core.sh — logging, time, and process locks.
 # Written for bash 3.2 (what /bin/bash on macOS actually is): no associative
 # arrays, no mapfile, no ${var,,}.

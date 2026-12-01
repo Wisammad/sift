@@ -76,7 +76,11 @@ findings_normalize() {
 # CLI is executed, so a future adapter cannot forget it. They are not wrapped in
 # a subshell: adapters must set their SIFT_P_* result globals in the caller's
 # shell. Indirect expansion is done with eval, not ${!v}, for bash 3.2.
-SIFT_SCRUB_VARS="GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0"
+#
+# SIFT_GATEWAY_TOKEN is scrubbed with them: it is the credential for a gateway one
+# reviewer may use (providers.<name>.baseUrl), and no other reviewer's process should
+# hold it. The adapter that has a gateway gets it back by name (sift_gateway_token).
+SIFT_SCRUB_VARS="GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 SIFT_GATEWAY_TOKEN"
 
 findings_scrub_env() {
   local v
