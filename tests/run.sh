@@ -1618,7 +1618,7 @@ test_posted_text_has_no_emoji() {
   # The owner's call: no coloured circles or other emoji in anything Sift posts.
   setup
   . "$ROOT/lib/render.sh"
-  local v body plan="$SIFT_HOME/plan.json"
+  local v body="" plan="$SIFT_HOME/plan.json"
   for v in fulfils partial diverges unknown; do
     body="$body$(render_intent_body "{\"verdict\":\"$v\",\"issue\":\"X-1\",\"body\":\"b\"}" 7 abc codex codex/m me)"
   done
