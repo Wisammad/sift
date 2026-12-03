@@ -13,8 +13,10 @@ SIFT_EMOJI="🐰"   # terminal output only
 SIFT_REPO_URL="https://github.com/Wisammad/sift"
 # Derived, never written twice.
 SIFT_REPO_SLUG="${SIFT_REPO_URL#https://github.com/}"
-# The icon at the top of every posted review, served from this public repo.
-SIFT_ICON_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/sift.png\" width=\"20\" align=\"top\" alt=\"$SIFT_SHORT\">"
+# The pixel bunny and the SIFT block at the top of every posted review, served from this
+# public repo like the priority badges.
+SIFT_ICON_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/bunny.svg\" width=\"20\" height=\"20\" align=\"top\" alt=\"$SIFT_SHORT\">"
+SIFT_WORDMARK_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/wordmark.svg\" width=\"36\" height=\"20\" align=\"top\" alt=\"$SIFT_SHORT\">"
 
 # Hidden HTML marker prefix. Every artifact Sift posts carries one of:
 #   <!-- sift:review  {...} -->   the grouped review body
@@ -32,6 +34,9 @@ SIFT_MARKER_NS_LEGACY="goblin|bob"
 # opencode.ai/docs/zen its provider keeps no data and does not train on it. A paid
 # Zen model (e.g. opencode/deepseek-v4.1-flash) needs credits on the account.
 SIFT_OPENCODE_DEFAULT_MODEL="opencode/deepseek-v4.1-flash-free"
+
+# The model that checks every candidate finding when verifier.model is not set.
+SIFT_VERIFIER_DEFAULT_MODEL="claude-opus-5-5"
 
 # Priority vocabulary: P0 = must fix before merge, P1 = should fix, P2 = consider (never an
 # inline comment). The order here IS the display/sort order.

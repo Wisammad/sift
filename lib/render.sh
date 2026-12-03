@@ -9,13 +9,9 @@
 #   3. it never uses first person about the code
 # The hidden marker on each artifact is what makes re-runs idempotent.
 
-# The icon (served from this public repo) and a badge act as the avatar: shields.io is
-# already how the other bots on these PRs identify.
+# The bunny and the SIFT block act as the avatar, then what this comment is, in small text.
 sift_badge() {
-  printf '%s ![%s](https://img.shields.io/badge/%s-%s-3b6fb6?style=flat-square&labelColor=1c2b4a)' \
-    "$SIFT_ICON_IMG" "$SIFT_SHORT" \
-    "$(printf '%s' "$SIFT_SHORT" | sed 's/ /%20/g')" \
-    "$(printf '%s' "${1:-automated review}" | sed 's/ /%20/g')"
+  printf '%s %s <sub>%s</sub>' "$SIFT_ICON_IMG" "$SIFT_WORDMARK_IMG" "${1:-automated review}"
 }
 
 sift_footer() {
@@ -93,55 +89,33 @@ render_review_body() {
   printf '\n%s\n\n' "$(sift_badge "$SIFT_TAGLINE")"
 
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
-    local detected contributor signal routed opus_used
-    detected="$(jq -r '.contributor.detected' "$plan")"
-    contributor="$(jq -r '.contributor.label // ""' "$plan")"
-    # "No contributor detected" no longer always means the Claude+Opus
-    # fallback: reviewers_plan also falls through that branch to whatever is
-    # actually installed when Opus's companion is not available, and this
-    # banner used to keep naming Opus regardless — false attribution on a
-    # posted review. An opus override with no note is that branch; `sift
-    # claude` also forces opus, but always explains itself in .note.
-    opus_used="$(jq -r '([.reviewers[]? | select(.modelOverride == "opus")] | length > 0)
-      and ((.note // "") == "")' "$plan")"
-    signal="$(jq -r '.contributor.signal // ""' "$plan" | tr -d '\000-\037' | cut -c 1-180)"
-    routed="$(jq -r '[.reviewers[] | "**" + .label + "** (`" + (.model // .provider) + "`)"] | join(" and ")' "$plan")"
-    local contributors note independent failed
-    # Name every contributor. Printing only the top scorer hid the reason a
-    # reviewer was excluded whenever more than one agent had touched the branch.
-    contributors="$(jq -r '[(.contributors // [])[] | .label + " (" + (.matches|tostring) + ")"] | join(", ")' "$plan")"
+    local who contributors note independent
+    # Who answered, with the model (owner: just who ran). Why another reviewer failed or was
+    # skipped stays in the log's `reviewers:` line.
+    who="$(jq -r '[.reviewers[] | select((has("ok") | not) or .ok) | .label + " `" + (.model // .provider) + "`"]
+           | join(" · ")' "$plan" | tr -d '\000-\037')"
+    # Every agent that wrote code in the PR sat out, so say which.
+    contributors="$(jq -r '[(.contributors // [])[] | .label] | join(" and ")' "$plan")"
     note="$(jq -r '.note // ""' "$plan" | tr -d '\000-\037')"
     independent="$(jq -r 'if has("independent") then .independent else true end' "$plan")"
-    failed="$(jq -r '[.reviewers[]? | select(has("ok") and .ok == false)
-                      | .label + " (" + ((.error // "failed") | tostring) + ")"] | join(", ")' "$plan" \
-              | tr -d '\000-\037' | cut -c 1-300)"
-
-    if [ "$detected" = true ]; then
-      printf '> **Coding-agent contributor(s) detected:** **%s**' "${contributors:-$contributor}"
-      [ -n "$signal" ] && printf ' — first signal: `%s`' "$signal"
-      printf '.\n>\n'
-    elif [ "$opus_used" = true ]; then
-      printf '> **Coding-agent contributor:** no recognized signature; using the Claude Opus 5 fallback route.\n>\n'
-    else
-      printf '> **Coding-agent contributor:** no recognized signature.\n>\n'
-    fi
+    printf '> **Reviewers:** %s<br>\n' "$who"
+    printf '> **Checked by** `%s`' "$(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL")"
+    [ -n "$contributors" ] && printf ' · written with %s, so %s not review' "$contributors" \
+      "$(jq -r 'if ((.contributors // []) | length) > 1 then "they did" else "it did" end' "$plan")"
+    printf '\n'
     if [ "$independent" = false ]; then
-      printf '> ⚠️ **Not an independent review.** %s\n>\n' "$note"
+      printf '>\n> **Not an independent review.** %s\n' "$note"
     elif [ -n "$note" ]; then
-      printf '> **Note:** %s\n>\n' "$note"
+      printf '>\n> **Note:** %s\n' "$note"
     fi
-    printf '> **Reviewers asked in parallel:** %s.\n' "$routed"
-    # A review that silently lost half its reviewers reads exactly like a clean
-    # one. Say which reviewer dropped out and why, in the review itself.
-    [ -n "$failed" ] && printf '>\n> ⚠️ **Did not report:** %s. The findings below come only from the reviewer(s) that finished.\n' "$failed"
     printf '\n'
   fi
 
   # The verdict line first — it tells a reader how bad this is before they read
   # a single finding.
   printf '### %s\n\n' "$(sift_verdict_line "${blockers:-0}" "${total:-0}" "$event")"
-  printf '`%s/%s` · inspected `%s` — %s files, +%s −%s against `%s`\n\n' \
-    "$provider" "$model" "$(trunc "$head" 7)" \
+  printf '`%s` · %s files, +%s −%s against `%s`\n\n' \
+    "$(trunc "$head" 7)" \
     "$(jq 'length' "$files" 2>/dev/null)" "$adds" "$dels" "$base"
   printf '%s\n\n' "$(render_counts "$norm" badges)"
 
@@ -203,10 +177,10 @@ render_intent_body() {
   body="$(printf '%s'    "$intent" | jq -r '.body // ""')"
 
   case "$verdict" in
-    fulfils)  vlabel="✅ the change matches what was asked" ;;
-    partial)  vlabel="🟡 the change is incomplete" ;;
-    diverges) vlabel="🔴 this is not what was asked for" ;;
-    *)        vlabel="❔ Sift could not tell" ;;
+    fulfils)  vlabel="The change matches what was asked" ;;
+    partial)  vlabel="The change is incomplete" ;;
+    diverges) vlabel="This is not what was asked for" ;;
+    *)        vlabel="Sift could not tell" ;;
   esac
 
   render_marker intent "$(jq -nc --argjson pr "$pr" --arg head "$head" --arg i "$issue" \
@@ -214,7 +188,7 @@ render_intent_body() {
     '{v:1,type:"intent",pr:$pr,headSha:$head,issue:$i,verdict:$v,model:$m,by:$by,at:$at}')"
   printf '\n%s\n\n' "$(sift_badge "intent check")"
   printf '### %s\n\n' "$vlabel"
-  printf 'does this pull request do what its issue asked? · `%s/%s`\n' "$provider" "$model"
+  printf 'does this pull request do what its issue asked?\n'
   [ -n "$issue" ] && printf '\nissue: **%s**\n' "$issue"
   printf '\n%s\n\n' "$body"
   printf -- '---\n%s\n' "$(sift_footer "$login" 'updated in place on each push.')"

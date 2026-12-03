@@ -102,7 +102,7 @@ verify_run() {
   local raw="$work/raw-verifier" out="$work/verify-out.json" meta="$work/verify-meta.json"
   local model eff total kept unsure dropped rc=0
   VERIFY_ERR=""; mkdir -p "$raw"
-  model="$(cfg_get '.verifier.model' 'claude-opus-5-5')"
+  model="$(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL")"
   eff="$(cfg_get '.providers.claude.reasoningEffort' '')"
   total="$(jq '.findings | length' "$work/norm.json")"
   [ "$total" -gt 0 ] || return 0
