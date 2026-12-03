@@ -1,0 +1,90 @@
+# Sift reference
+
+The details behind the [README](../README.md).
+
+## What it does
+
+An agent (or you) runs `sift <PR URL>` after a push. Sift then:
+
+- reviews the PR in passes. Every pass reads the findings already posted, only raises what is new, and the sweep stops when a pass finds nothing new (cap: `maxPassesPerPr`, default 5);
+- runs the reviewers `claude`, `codex`, `cursor` and `opencode` in parallel on every pass. It reads the commit trailers and PR text to find which coding agent wrote the PR and leaves that one out, so the author never grades its own work;
+- follows the repo's own review guidelines when it has them (a review skill under `.agents/skills/`, a `.github` review file, `CONTRIBUTING.md`, or the `promptPath` named in the repo's `.sift/config.json`);
+- has a second model (the verifier) re-read the code for every candidate before it is posted: it confirms, refutes, marks one unsure (posted, labelled "Not confirmed") or drops it as a duplicate of another candidate or of a finding already posted on the PR (the reviewers it came from are credited on the one that stays);
+- posts ONE grouped GitHub review with inline comments, clearly marked as automated, and sets the `sift/review` commit status;
+- never approves and never blocks: the review is always a comment.
+
+Nothing is sent anywhere except GitHub and the AI CLIs you already use.
+
+## Install
+
+You need `gh` (logged in), `jq`, `git` and `claude`, which the verifier always runs on. `codex`, `cursor-agent` and `opencode` are optional extra reviewers.
+
+```bash
+git clone https://github.com/Wisammad/sift.git && cd sift
+ln -s "$PWD/bin/sift" ~/.local/bin/sift
+sift doctor
+```
+
+## Use
+
+```bash
+sift https://github.com/OWNER/REPO/pull/123           # review until clean
+sift https://github.com/OWNER/REPO/pull/123 --plan    # dry run: posts nothing
+sift https://github.com/OWNER/REPO/pulls              # every open PR, fanoutWorkers at a time
+sift codex https://github.com/OWNER/REPO/pull/123     # only that reviewer (claude|codex|cursor|opencode)
+sift run --repo OWNER/REPO --pr 123                   # one pass (a sweep runs this per pass)
+sift doctor                                           # gh, jq, git, and which reviewers are ready
+sift version | help
+```
+
+At the end of a sweep Sift prints a summary (passes, findings by priority, minor P2 notes counted apart, duration). The log line for each
+pass lists every reviewer with its time, and a failed reviewer says why. A reviewer whose plan has run out is
+skipped, not waited on: Sift reads its error output while it runs and stops it at the first out-of-usage message, for
+example `opencode 6s skipped (out of usage: Free usage limit reached …)`. Any run still going after an hour is stopped too.
+
+## Priorities and comments
+
+Every finding has one priority and one kind.
+
+| priority | meaning |
+|---|---|
+| P0 | must fix before merge: it breaks something users or the system rely on, loses or corrupts data or money, or opens a security hole. Only P0 makes the verdict "blocks the merge" |
+| P1 | should fix: a real bug in a narrower case (an edge case, a race, a missing check), or a broken rule the repo marks as required |
+| P2 | consider: minor or stylistic. Never an inline comment: listed in the review body under "minor notes" |
+
+The kind is `bug`, `rule` (breaks a required repo standard) or `question` (needs the author's answer); the comment title carries a tag only for the last two (`· repo rule`, `· question`). The priority is a badge image (`share/ui/badges/`), the verifier sets it, and an inline comment is a title, a short body (the trigger, then the fix), a `suggestion` when the fix is a clean replacement, and the verifier's "Checked" or "Not confirmed" line. The review body opens with the counts and a list of P0 and P1 findings, each linking to its line in the PR's diff; what each reviewer said is folded away at the end. Comments Sift posted before 0.6 carry the old severities in their hidden marker and are still read back.
+
+## Settings
+
+`~/.sift/config.json` (override the folder with `SIFT_HOME`). Every key is optional.
+
+| key | what it does |
+|---|---|
+| `identity.githubLogin` | the GitHub account to review as; empty means the account `gh` is using |
+| `providers.<name>` | `model` (and `reasoningEffort` for codex, `bin` to point at a CLI) for claude, codex, cursor, opencode |
+| `providers.claude.baseUrl`, `providers.codex.baseUrl` | a gateway that serves that reviewer's model instead of this machine's own login, for example a [txkn](https://github.com/Wisammad/txkn) gateway (`http://127.0.0.1:8770`) in front of another machine's Claude. `model` is then the gateway's name for the model. The reviewer counts as ready without a login here. `SIFT_GATEWAY_TOKEN` is sent as the token when the gateway asks for one, and only to a reviewer that has a gateway. The verifier runs on claude, so it goes the same way: set `verifier.model` to a model name that gateway serves too, or every pass with a finding to check fails |
+| `verifier.model` | the Claude model that re-checks every candidate finding against the code before it is posted (default `claude-opus-5-5`); a failed check fails the pass, nothing is posted |
+| `providerFallback` | spare reviewers to try first, in order, when every planned reviewer failed |
+| `maxPassesPerPr` | most passes in one sweep (default 5) |
+| `fanoutWorkers` | PRs swept at once on a `/pulls` run (default 3) |
+| `maxFindings` | most findings kept per review (default 25) |
+| `maxDiffBytes` | diff size sent to the reviewers (default 400000) |
+| `timeoutSecs` | used to age out abandoned locks (default 900); reviews themselves have no deadline |
+| `tmpRetentionDays` | days before abandoned scratch folders are removed (default 2) |
+
+## Tests
+
+```bash
+./tests/run.sh [filter]
+```
+
+Offline: fake `gh` and `claude` on the PATH, a throwaway `SIFT_HOME`, no network, no cost.
+
+## Measuring
+
+```bash
+eval/outcomes.sh <owner/repo> <merged-since> [merged-until] <out-dir>
+```
+
+Reads (never writes) the PRs merged in a window and classifies every finding Sift posted: FIXED, FALSE_POSITIVE, NOT_FIXING, REPLIED_UNCLEAR, RESOLVED_SILENT or OPEN, with the share of each by priority (older findings show their old severity), reviewer model and verifier result (`findings.csv`, `summary.txt`). It reads three standard replies from people: `Fixed in <sha>`, `False positive: <why>`, `Not fixing: <why>`; the last one on a finding wins. Without one it falls back to Sift's own "no longer flagged" note, older free-text replies and GitHub's outdated flag (a proxy: the commented lines changed). Raw JSON is cached in `<out-dir>/raw/`, so a re-run is cheap. Rules: `eval/outcomes.jq`.
+
