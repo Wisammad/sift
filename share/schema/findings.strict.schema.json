@@ -14,14 +14,15 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path", "line", "start_line", "side", "start_side", "severity", "title", "body", "suggestion"],
+        "required": ["path", "line", "start_line", "side", "start_side", "severity", "kind", "title", "body", "suggestion"],
         "properties": {
           "path": { "type": ["string", "null"] },
           "line": { "type": ["integer", "null"] },
           "start_line": { "type": ["integer", "null"] },
           "side": { "type": ["string", "null"], "enum": ["RIGHT", "LEFT", null] },
           "start_side": { "type": ["string", "null"], "enum": ["RIGHT", "LEFT", null] },
-          "severity": { "type": "string", "enum": ["blocker", "convention", "risk", "nit", "question"] },
+          "severity": { "type": "string", "enum": ["P0", "P1", "P2"] },
+          "kind": { "type": "string", "enum": ["bug", "rule", "question"] },
           "title": { "type": "string" },
           "body": { "type": "string" },
           "suggestion": { "type": ["string", "null"] }

@@ -104,7 +104,7 @@ engine_checkout_release() {
 # underneath it. It never spins on a no-op.
 engine_sweep() {
   local repo="$1" pr="$2" max="${3:-}"
-  local result seen ids pass=0 outcome="" findings=0 fresh=0 total=0
+  local result seen ids minor pass=0 outcome="" findings=0 fresh=0 total=0 fresh_minor=0 total_minor=0
 
   [ -n "$max" ] || max="$(cfg_get '.maxPassesPerPr' 5)"
   case "$max" in ''|*[!0-9]*) max=5 ;; esac
@@ -147,11 +147,18 @@ engine_sweep() {
     fresh="$(jq -n --argjson ids "$ids" --slurpfile seen "$seen" \
       '($ids - $seen[0]) | unique | length' 2>/dev/null)"
     case "$fresh" in ''|*[!0-9]*) fresh=0 ;; esac
+    # P2 notes are in the review body only: they never keep the sweep going, and are counted apart.
+    minor="$(jq -c '(.minor // []) | map(select(. != null))' "$result" 2>/dev/null)"
+    printf '%s' "$minor" | jq -e 'type == "array"' >/dev/null 2>&1 || minor='[]'
+    fresh_minor="$(jq -n --argjson ids "$minor" --slurpfile seen "$seen" \
+      '($ids - $seen[0]) | unique | length' 2>/dev/null)"
+    case "$fresh_minor" in ''|*[!0-9]*) fresh_minor=0 ;; esac
+    total_minor=$((total_minor + fresh_minor))
     jq --slurpfile seen "$seen" --slurpfile r "$result" '
       . + [($r[0].found // [])[] | select(.id as $i | $seen[0] | index($i) | not)]
       | unique_by(.id)' "$SWEEP_FOUND" > "$SWEEP_FOUND.t" 2>/dev/null \
       && mv "$SWEEP_FOUND.t" "$SWEEP_FOUND"
-    jq -n --argjson ids "$ids" --slurpfile seen "$seen" '($seen[0] + $ids) | unique' \
+    jq -n --argjson ids "$ids" --argjson minor "$minor" --slurpfile seen "$seen" '($seen[0] + $ids + $minor) | unique' \
       > "$seen.t" 2>/dev/null && mv "$seen.t" "$seen"
 
     if [ "$fresh" -eq 0 ]; then
@@ -163,7 +170,7 @@ engine_sweep() {
       rm -f "$result" "$seen" 2>/dev/null
       per_pass="${per_pass:+$per_pass, }pass $pass: 0"
       engine_sweep_summary "$repo" "$pr" "$pass" "$max" "$total" "$sweep_started" \
-        "$per_pass" "clean — pass $pass raised nothing new"
+        "$per_pass" "clean — pass $pass raised nothing new" "$total_minor"
       return 0
     fi
     total=$((total + fresh))
@@ -174,7 +181,7 @@ engine_sweep() {
   rm -f "$result" "$seen" 2>/dev/null
   if [ "$outcome" != "posted" ]; then
     engine_sweep_summary "$repo" "$pr" "$pass" "$max" "$total" "$sweep_started" \
-      "$per_pass" "stopped — ${outcome:-the pass reported no outcome}"
+      "$per_pass" "stopped — ${outcome:-the pass reported no outcome}" "$total_minor"
     return 1
   fi
   # The sweep ends on its own once a pass raises nothing new, so this only catches
@@ -183,21 +190,21 @@ engine_sweep() {
   log "milestone: $max passes on $repo#$pr, still finding things ($total posted)"
   log "run it again, or raise maxPassesPerPr in $CONFIG"
   engine_sweep_summary "$repo" "$pr" "$pass" "$max" "$total" "$sweep_started" \
-    "$per_pass" "hit the $max-pass ceiling, still finding things"
+    "$per_pass" "hit the $max-pass ceiling, still finding things" "$total_minor"
   return 0
 }
 
 # What the whole loop did, once, at the end — the per-pass lines scroll away and
 # the thing you actually want ("did this converge, and what did it cost") was
 # never stated anywhere.
-engine_sweep_summary() {   # <repo> <pr> <passes> <max> <total> <started> <per-pass> <verdict>
-  local repo="$1" pr="$2" passes="$3" max="$4" total="$5" started="$6" detail="$7" verdict="$8"
+engine_sweep_summary() {   # <repo> <pr> <passes> <max> <total> <started> <per-pass> <verdict> <minor>
+  local repo="$1" pr="$2" passes="$3" max="$4" total="$5" started="$6" detail="$7" verdict="$8" minor="${9:-0}"
   local secs mins
   secs=$(( $(now_epoch) - started )); [ "$secs" -lt 0 ] && secs=0
   mins=$(( secs / 60 ))
   log "── sweep summary: $repo#$pr ──"
   log "   passes     $passes of $max"
-  log "   findings   $total posted${detail:+  ($detail)}"
+  log "   findings   $total posted${detail:+  ($detail)}$([ "$minor" -gt 0 ] && echo " · $minor minor notes (P2)")"
   # One line for the whole sweep: what was found, by severity, across its passes.
   log "   totals     $(jq '{findings: .}' "${SWEEP_FOUND:-/dev/null}" 2>/dev/null \
     | jq -r -f "$SHARE_DIR/jq/counts.jq" 2>/dev/null || echo 'no findings') across $passes pass(es)"
@@ -216,7 +223,7 @@ engine_sweep_pass() {
   SIFT_PASS_RESULT="$3" "$SIFT_APP/bin/$SIFT_SLUG" run --repo "$1" --pr "$2"
 }
 
-# engine_pass_write <outcome> [findings] [head] [ids-json] [found-json] — how this run ended,
+# engine_pass_write <outcome> [findings] [head] [ids-json] [found-json] [minor-ids-json] — how this run ended,
 # for the sweep loop that spawned it. A no-op when nobody asked, so no other
 # caller has to know the mechanism exists.
 #
@@ -227,12 +234,13 @@ engine_sweep_pass() {
 # never make it spin.
 engine_pass_write() {
   [ -n "${SIFT_PASS_RESULT:-}" ] || return 0
-  local ids="${4:-[]}" found="${5:-[]}"
+  local ids="${4:-[]}" found="${5:-[]}" minor="${6:-[]}"
   printf '%s' "$ids" | jq -e 'type == "array"' >/dev/null 2>&1 || ids='[]'
   printf '%s' "$found" | jq -e 'type == "array"' >/dev/null 2>&1 || found='[]'
+  printf '%s' "$minor" | jq -e 'type == "array"' >/dev/null 2>&1 || minor='[]'
   jq -nc --arg o "$1" --argjson f "${2:-0}" --arg h "${3:-}" --argjson ids "$ids" \
-    --argjson found "$found" \
-    '{outcome:$o, findings:$f, head:$h, ids:$ids, found:$found}' > "$SIFT_PASS_RESULT" 2>/dev/null || true
+    --argjson found "$found" --argjson minor "$minor" \
+    '{outcome:$o, findings:$f, head:$h, ids:$ids, found:$found, minor:$minor}' > "$SIFT_PASS_RESULT" 2>/dev/null || true
 }
 
 # --- fanout: every open PR, N workers, each sweeping until clean -----------
@@ -548,7 +556,7 @@ engine_review_pr() {
       | "- " + (if (.id // "" | tostring | test("^[0-9a-f]{6,64}$")) then "[\(.id)] " else "" end)
         + "\(.severity // "?" | one): \(.path // "?" | one):\(.line // "?" | one)"
         + (if (.title // "") != "" then " — \(.title | one)" else "" end)
-        + (if .declined == true then " — DECLINED (\(.declinedHow // "declined" | one)), do not raise again" else "" end)' \
+        + (if .declined == true then " — DECLINED (\(.declinedHow // "declined" | one)), do not raise again" elif .fixed == true then " — FIXED earlier: if it is reported again, it came back" else "" end)' \
       "$prior_json" > "$work/prior.txt" 2>/dev/null
     log "  #$pr: prior findings (last reviewed $(trunc "$last_sha" 7), $(jq 'length' "$prior_json") prior finding(s), $(jq '[.[] | select(.declined)] | length' "$prior_json") declined)"
   fi
@@ -622,7 +630,7 @@ engine_publish() {
   # Never APPROVE, never REQUEST_CHANGES: the review is only ever a comment.
   local event=COMMENT
   render_review_body "$work/norm.json" "$work/split.json" "$pr" "$head" "$base" \
-                     "$provider" "$model" "$SIFT_LOGIN" "$work/files.json" "$event" "$plan" "$work/dropped.json" > "$work/body.md"
+                     "$provider" "$model" "$SIFT_LOGIN" "$work/files.json" "$event" "$plan" "$work/dropped.json" "$slug" > "$work/body.md"
   if ! post_build_review "$work/split.json" "$work/body.md" "$head" "$event" \
                          "$provider" "$model" "$pr" "$work/review.json"; then
     gh_status "$slug" "$head" error "review payload was incomplete"
@@ -680,8 +688,9 @@ engine_publish() {
   # re-raised forever.
   engine_pass_write posted \
     "$(jq '.findings | length' "$work/norm.json" 2>/dev/null || echo 0)" "$head" \
-    "$(jq -c '[.findings[].id]' "$work/norm.json" 2>/dev/null || echo '[]')" \
-    "$(jq -c '[.findings[] | {id, severity}]' "$work/norm.json" 2>/dev/null || echo '[]')"
+    "$(jq -c '[.findings[] | select(.severity != "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')" \
+    "$(jq -c '[.findings[] | {id, severity}]' "$work/norm.json" 2>/dev/null || echo '[]')" \
+    "$(jq -c '[.findings[] | select(.severity == "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')"
   REVIEWS_THIS_RUN=$((REVIEWS_THIS_RUN + 1))
   log "  #$pr: posted — $counts ($inline_n inline)${cost:+, \$$cost}"
   return 0

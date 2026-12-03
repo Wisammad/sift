@@ -13,6 +13,7 @@ An agent (or you) runs `sift <PR URL>` after a push. Sift then:
 - reviews the PR in passes. Every pass reads the findings already posted, only raises what is new, and the sweep stops when a pass finds nothing new (cap: `maxPassesPerPr`, default 5);
 - runs the reviewers `claude`, `codex`, `cursor` and `opencode` in parallel on every pass. It reads the commit trailers and PR text to find which coding agent wrote the PR and leaves that one out, so the author never grades its own work;
 - follows the repo's own review guidelines when it has them (a review skill under `.agents/skills/`, a `.github` review file, `CONTRIBUTING.md`, or the `promptPath` named in the repo's `.sift/config.json`);
+- has a second model (the verifier) re-read the code for every candidate before it is posted: it confirms, refutes, marks one unsure (posted, labelled "Not confirmed") or drops it as a duplicate of another candidate or of a finding already posted on the PR (the reviewers it came from are credited on the one that stays);
 - posts ONE grouped GitHub review with inline comments, clearly marked as automated, and sets the `sift/review` commit status;
 - never approves and never blocks: the review is always a comment.
 
@@ -40,10 +41,22 @@ sift doctor                                           # gh, jq, git, and which r
 sift version | help
 ```
 
-At the end of a sweep Sift prints a summary (passes, findings by severity, duration). The log line for each
+At the end of a sweep Sift prints a summary (passes, findings by priority, minor P2 notes counted apart, duration). The log line for each
 pass lists every reviewer with its time, and a failed reviewer says why. A reviewer whose plan has run out is
 skipped, not waited on: Sift reads its error output while it runs and stops it at the first out-of-usage message, for
 example `opencode 6s skipped (out of usage: Free usage limit reached …)`. Any run still going after an hour is stopped too.
+
+## Priorities and comments
+
+Every finding has one priority and one kind.
+
+| priority | meaning |
+|---|---|
+| P0 | must fix before merge: it breaks something users or the system rely on, loses or corrupts data or money, or opens a security hole. Only P0 makes the verdict "blocks the merge" |
+| P1 | should fix: a real bug in a narrower case (an edge case, a race, a missing check), or a broken rule the repo marks as required |
+| P2 | consider: minor or stylistic. Never an inline comment: listed in the review body under "minor notes" |
+
+The kind is `bug`, `rule` (breaks a required repo standard) or `question` (needs the author's answer); the comment title carries a tag only for the last two (`· repo rule`, `· question`). The priority is a badge image (`share/ui/badges/`), the verifier sets it, and an inline comment is a title, a short body (the trigger, then the fix), a `suggestion` when the fix is a clean replacement, and the verifier's "Checked" or "Not confirmed" line. The review body opens with the counts and a list of P0 and P1 findings, each linking to its line in the PR's diff; what each reviewer said is folded away at the end. Comments Sift posted before 0.6 carry the old severities in their hidden marker and are still read back.
 
 ## Settings
 
@@ -77,7 +90,7 @@ Offline: fake `gh` and `claude` on the PATH, a throwaway `SIFT_HOME`, no network
 eval/outcomes.sh <owner/repo> <merged-since> [merged-until] <out-dir>
 ```
 
-Reads (never writes) the PRs merged in a window and classifies every finding Sift posted: FIXED, FALSE_POSITIVE, NOT_FIXING, REPLIED_UNCLEAR, RESOLVED_SILENT or OPEN, with the share of each by severity, reviewer model and verifier result (`findings.csv`, `summary.txt`). It reads three standard replies from people: `Fixed in <sha>`, `False positive: <why>`, `Not fixing: <why>`; the last one on a finding wins. Without one it falls back to Sift's own "no longer flagged" note, older free-text replies and GitHub's outdated flag (a proxy: the commented lines changed). Raw JSON is cached in `<out-dir>/raw/`, so a re-run is cheap. Rules: `eval/outcomes.jq`.
+Reads (never writes) the PRs merged in a window and classifies every finding Sift posted: FIXED, FALSE_POSITIVE, NOT_FIXING, REPLIED_UNCLEAR, RESOLVED_SILENT or OPEN, with the share of each by priority (older findings show their old severity), reviewer model and verifier result (`findings.csv`, `summary.txt`). It reads three standard replies from people: `Fixed in <sha>`, `False positive: <why>`, `Not fixing: <why>`; the last one on a finding wins. Without one it falls back to Sift's own "no longer flagged" note, older free-text replies and GitHub's outdated flag (a proxy: the commented lines changed). Raw JSON is cached in `<out-dir>/raw/`, so a re-run is cheap. Rules: `eval/outcomes.jq`.
 
 ## License
 

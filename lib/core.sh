@@ -153,6 +153,8 @@ pr_lock_busy() {
 
 # Stable short hash of a string (used for finding ids and lock names).
 sift_hash() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -c1-12; }
+# The full digest: GitHub's diff anchors are the sha256 of the file path.
+sift_sha256() { printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; }
 
 # sift_state_lock <name> / sift_state_unlock <name> — a brief mutual-exclusion
 # lock around one shared state file's read-modify-write cycle.

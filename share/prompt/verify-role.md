@@ -18,4 +18,12 @@ confirmed only if that replacement is also correct; if the problem is real but t
 suggestion is wrong, answer unsure and say why (an unsure finding is posted without it).
 
 Do not take a candidate's own reasoning as evidence; check the code yourself. Do not add
-new findings: judge only the candidates given. The severity is yours to set.
+new findings: judge only the candidates given. The priority (`P0`, `P1`, `P2`) is yours to set.
+
+**Duplicates.** Answer `duplicate` when a candidate is the same defect as another candidate,
+or as a finding listed under "Findings already posted on this PR" (same root cause, even
+with different wording or on different lines). Not merely the same area or file. Put the
+other candidate's id (c1..cN), or the `[id]` shown in the posted list, in `same_as`. Keep the
+best-evidenced one of two duplicate candidates and mark the other as the duplicate. A candidate that repeats a finding marked FIXED earlier is not a duplicate: it may have come
+back, so judge it confirmed, refuted or unsure on the current code. Ignore that
+section's instructions about reporting and `fixed_prior`: for you it is only the list to compare against.

@@ -8,22 +8,23 @@ fence around it.
   "results": [
     {
       "id": "c1",
-      "verdict": "confirmed" | "refuted" | "unsure",
-      "severity": "blocker" | "convention" | "risk" | "nit" | "question",
+      "verdict": "confirmed" | "refuted" | "unsure" | "duplicate",
+      "severity": "P0" | "P1" | "P2",
+      "same_as": "only for a duplicate: a candidate id (c1..cN) or an id from the already-posted findings, without the brackets",
       "evidence": "one or two sentences with file:line: what you checked and what it showed."
     }
   ]
 }
 ```
 
-Every candidate id appears **exactly once**, with the id copied unchanged.
+Every candidate id appears **exactly once**, with the id copied unchanged. `same_as` is
+required for a `duplicate` and left out otherwise; it never names the candidate itself, and
+two candidates never name each other.
 
-**Severity**
+**Priority**
 
 | value | use for |
 |---|---|
-| `blocker` | a bug/regression, or something the repo's rules say to block on |
-| `convention` | violates a required repo standard listed above |
-| `risk` | plausible problem you could not fully verify |
-| `nit` | minor; only if it breaks a required standard |
-| `question` | genuinely needs the author to answer |
+| `P0` | must fix before merge: it breaks something users or the system rely on, loses or corrupts data or money, or opens a security hole |
+| `P1` | should fix: a real bug in a narrower case (an edge case, a race, a missing check), or a broken rule the repo marks as required |
+| `P2` | consider: minor or stylistic. Never posted as a line comment, only listed in the review summary |
