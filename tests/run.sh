@@ -1296,6 +1296,36 @@ test_verifier_rejects_a_bad_duplicate_answer() (
   teardown
 )
 
+test_verifier_duplicate_of_a_fixed_finding_is_kept_not_confirmed() (
+  setup; _verify_fixture; _verify_dup_fixture
+  echo '[{"id":"abcdef123456","fixed":true,"declined":false},{"id":"abcdef654321","fixed":false,"declined":false}]' > "$w/prior.json"
+  _verify_answer '[{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"abcdef123456","evidence":"looks the same"},
+    {"id":"c2","verdict":"duplicate","severity":"P1","same_as":"abcdef654321","evidence":"same race"},
+    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"e"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  # the repeat of the fixed one is kept, unconfirmed and without its suggestion; the repeat of the open one is dropped
+  eq '["aa","cc"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
+  jq -e '.findings[0].body | endswith("\n\n**Not confirmed:** repeats [abcdef123456], which was closed as fixed: it may have come back. looks the same")' "$w/norm.json" >/dev/null \
+    || { jq -r '.findings[0].body' "$w/norm.json"; return 1; }
+  eq 'Second|already posted' "$(jq -r '.[] | "\(.title)|\(.verdict)"' "$w/dropped.json")" || return 1
+  teardown
+)
+
+test_prior_text_marks_a_fixed_finding() {
+  setup
+  grep -qF 'FIXED earlier: if it is reported again, it came back' "$ROOT/lib/engine.sh" || return 1
+  # run the engine's own formatter over a fixed, a fixed-then-declined and an open entry
+  local jqf; jqf="$(perl -0777 -ne "print \$1 if /jq -r '(def one:.*?)' \\\\\n      \"\\\$prior_json\"/s" "$ROOT/lib/engine.sh")"
+  [ -n "$jqf" ] || { echo "could not find the prior-text formatter"; return 1; }
+  local out; out="$(echo '[{"id":"abcdef123456","severity":"P1","path":"a","line":1,"title":"F","fixed":true,"declined":false},
+    {"id":"abcdef123457","severity":"P1","path":"a","line":2,"title":"D","fixed":true,"declined":true,"declinedHow":"x"},
+    {"id":"abcdef123458","severity":"P1","path":"a","line":3,"title":"O","declined":false}]' | jq -r "$jqf")"
+  printf '%s\n' "$out" | grep 'abcdef123456' | grep -q 'FIXED earlier' || { echo "$out"; return 1; }
+  printf '%s\n' "$out" | grep 'abcdef123457' | grep -q 'FIXED earlier' && { echo "declined also marked fixed"; return 1; }
+  printf '%s\n' "$out" | grep 'abcdef123458' | grep -q 'FIXED' && return 1
+  teardown
+}
+
 test_verifier_sees_the_findings_already_posted() (
   setup; _verify_fixture
   printf -- '- [abcdef123456] P1: a.txt:1 — Old finding\n' > "$w/prior.txt"
@@ -2379,6 +2409,8 @@ t "verifier: duplicate of a candidate merges reviewers" test_verifier_duplicate_
 t "verifier: duplicate of a posted finding is dropped" test_verifier_duplicate_of_a_posted_finding_is_dropped
 t "verifier: duplicate of a refuted candidate is listed" test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed
 t "verifier: bad duplicate answers are rejected" test_verifier_rejects_a_bad_duplicate_answer
+t "verifier: a fixed finding that returns is kept" test_verifier_duplicate_of_a_fixed_finding_is_kept_not_confirmed
+t "prior text: marks a fixed finding"    test_prior_text_marks_a_fixed_finding
 t "verifier: sees the findings already posted" test_verifier_sees_the_findings_already_posted
 t "findings: old severity or no kind rejected" test_validate_rejects_old_severity_and_missing_kind
 t "markers: old severities still read back" test_old_severity_markers_still_read_back

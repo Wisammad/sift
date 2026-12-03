@@ -556,7 +556,7 @@ engine_review_pr() {
       | "- " + (if (.id // "" | tostring | test("^[0-9a-f]{6,64}$")) then "[\(.id)] " else "" end)
         + "\(.severity // "?" | one): \(.path // "?" | one):\(.line // "?" | one)"
         + (if (.title // "") != "" then " — \(.title | one)" else "" end)
-        + (if .declined == true then " — DECLINED (\(.declinedHow // "declined" | one)), do not raise again" else "" end)' \
+        + (if .declined == true then " — DECLINED (\(.declinedHow // "declined" | one)), do not raise again" elif .fixed == true then " — FIXED earlier: if it is reported again, it came back" else "" end)' \
       "$prior_json" > "$work/prior.txt" 2>/dev/null
     log "  #$pr: prior findings (last reviewed $(trunc "$last_sha" 7), $(jq 'length' "$prior_json") prior finding(s), $(jq '[.[] | select(.declined)] | length' "$prior_json") declined)"
   fi

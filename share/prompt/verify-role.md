@@ -24,5 +24,6 @@ new findings: judge only the candidates given. The priority (`P0`, `P1`, `P2`) i
 or as a finding listed under "Findings already posted on this PR" (same root cause, even
 with different wording or on different lines). Not merely the same area or file. Put the
 other candidate's id (c1..cN), or the `[id]` shown in the posted list, in `same_as`. Keep the
-best-evidenced one of two duplicate candidates and mark the other as the duplicate. Ignore that
+best-evidenced one of two duplicate candidates and mark the other as the duplicate. A candidate that repeats a finding marked FIXED earlier is not a duplicate: it may have come
+back, so judge it confirmed, refuted or unsure on the current code. Ignore that
 section's instructions about reporting and `fixed_prior`: for you it is only the list to compare against.

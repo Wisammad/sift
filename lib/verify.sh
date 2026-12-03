@@ -46,35 +46,41 @@ verify_check() {
              else true end))' "$1" >/dev/null 2>&1
 }
 
-# verify_apply <results.json> <work> — keep confirmed and unsure findings with the
+# verify_apply <results.json> <work> <prior.json> — keep confirmed and unsure findings with the
 # verifier's priority and evidence; refuted ones go to dropped.json. Unsure is
 # posted, marked as such (owner: better safe than sorry, a real bug must not vanish).
 # A duplicate follows `same_as` to what it repeats: an already-posted finding or a refuted
 # candidate (dropped, listed), or a kept candidate (dropped, its reviewers join that one's).
+# A repeat of a posted finding that was closed as fixed may be a regression: kept as unsure.
 verify_apply() {
-  local res="$1" work="$2"
-  jq --slurpfile v "$res" '
+  local res="$1" work="$2" prior="$3"
+  jq --slurpfile v "$res" --slurpfile p "$prior" '
     ($v[0].results | map({key: .id, value: .}) | from_entries) as $r
+    | ($p[0] | map(select(.fixed == true and .declined != true) | {key: .id, value: true}) | from_entries) as $fixed
     | def term($k): if ($r[$k].verdict // "") != "duplicate" then $k else term($r[$k].same_as) end;
-      def kept($k): ($r[$k].verdict // "") | IN("confirmed", "unsure");
+      def back($k): ($r[$k].verdict // "") == "duplicate" and ($fixed[term($k)] // false);
+      def kept($k): (($r[$k].verdict // "") | IN("confirmed", "unsure")) or back($k);
     [.findings | to_entries[] | {k: "c\(.key + 1)", f: .value}] as $c
-    | ([$c[] | select($r[.k].verdict == "duplicate") | {t: term(.k), who: (.f.reviewers // [])}
+    | ([$c[] | select($r[.k].verdict == "duplicate" and (back(.k) | not)) | {t: term(.k), who: (.f.reviewers // [])}
         | select(kept(.t))] | group_by(.t) | map({key: .[0].t, value: (map(.who) | add)}) | from_entries) as $extra
     | .findings = [$c[] | select(kept(.k)) | .k as $k | $r[$k] as $x | .f
         | .severity = $x.severity
         | if $x.verdict == "confirmed" then . else del(.suggestion) end
         | .body += (if $x.verdict == "confirmed" then "\n\n**Checked:** " else "\n\n**Not confirmed:** " end)
+          + (if back($k) then "repeats [\(term($k))], which was closed as fixed: it may have come back. " else "" end)
           + $x.evidence
         | if $extra[$k] then .reviewers = ((.reviewers // []) + $extra[$k] | unique_by(.provider)) else . end]' \
     "$work/norm.json" > "$work/norm-verified.json" || return 1
-  jq --slurpfile v "$res" '
+  jq --slurpfile v "$res" --slurpfile p "$prior" '
     ($v[0].results | map({key: .id, value: .}) | from_entries) as $r
+    | ($p[0] | map(select(.fixed == true and .declined != true) | {key: .id, value: true}) | from_entries) as $fixed
     | def term($k): if ($r[$k].verdict // "") != "duplicate" then $k else term($r[$k].same_as) end;
     [.findings | to_entries[] | "c\(.key + 1)" as $k | $r[$k] as $x | .value as $f
      | if $x.verdict == "refuted" then {title: $f.title, verdict: $x.verdict, evidence: $x.evidence}
        elif $x.verdict == "duplicate" then
          term($k) as $t
-         | if $r[$t] == null then {title: $f.title, verdict: "already posted", evidence: "same as [\($t)]: \($x.evidence)"}
+         | if $r[$t] == null and ($fixed[$t] // false) then empty
+           elif $r[$t] == null then {title: $f.title, verdict: "already posted", evidence: "same as [\($t)]: \($x.evidence)"}
            elif $r[$t].verdict == "refuted" then
              {title: $f.title, verdict: "duplicate", evidence: "same as a candidate the verifier refuted: \($r[$t].evidence)"}
            else empty end
@@ -115,7 +121,7 @@ verify_run() {
   if ! verify_check "$out" "$work/norm.json" "$work/prior.json"; then
     VERIFY_ERR="answer did not cover every candidate exactly once, with valid priorities and duplicates"; return 1
   fi
-  verify_apply "$out" "$work" || { VERIFY_ERR="could not apply the answer"; return 1; }
+  verify_apply "$out" "$work" "$work/prior.json" || { VERIFY_ERR="could not apply the answer"; return 1; }
 
   kept="$(jq '.findings | length' "$work/norm.json")"
   unsure="$(jq '[.results[] | select(.verdict == "unsure")] | length' "$out")"
