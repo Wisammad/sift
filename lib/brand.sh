@@ -28,13 +28,6 @@ SIFT_MARKER_NS="$SIFT_SLUG"
 # reviewed and post duplicates. A regex alternation: it is spliced into patterns.
 SIFT_MARKER_NS_LEGACY="goblin|bob"
 
-# The model the Cursor adapter reviews with when nothing else is configured.
-# Cursor's own default is `auto`, which picks whatever is cheapest for the account
-# rather than whatever is best at reading code, so Sift names one. Ids are
-# what `cursor-agent models` prints; a stale id fails at review time with an
-# opaque provider error, so this changes only against that list.
-SIFT_CURSOR_DEFAULT_MODEL="cursor-grok-4.6-high"
-
 # The model the OpenCode adapter reviews with when none is configured. Free, and per
 # opencode.ai/docs/zen its provider keeps no data and does not train on it. A paid
 # Zen model (e.g. opencode/deepseek-v4.1-flash) needs credits on the account.

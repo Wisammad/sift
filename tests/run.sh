@@ -60,6 +60,7 @@ test_reviews_hour_limit() (
   printf '{}' > "$SIFT_HOME/schema"
   cat > "$fake" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = models ] && exit 0
 last=''
 while [ "$#" -gt 0 ]; do
   if [ "$1" = --output-last-message ]; then shift; last="$1"; fi
@@ -2303,15 +2304,32 @@ test_no_fixed_replies_without_a_new_commit() {
 }
 
 # ----------------------------------------------------------------- cursor ---
-test_cursor_defaults_to_the_named_grok() {
+test_cursor_defaults_to_the_latest_grok_fast() {
   setup
-  # Cursor's own default is `auto`, which picks for cost rather than for reading
-  # code, so Sift names a model.
-  eq "$SIFT_CURSOR_DEFAULT_MODEL" "$(cfg_get '.providers.cursor.model' x)" || return 1
-  case "$SIFT_CURSOR_DEFAULT_MODEL" in
-    cursor-grok-4.6-*) ;;
-    *) echo "the default is no longer a Grok 4.6 id: $SIFT_CURSOR_DEFAULT_MODEL"; return 1 ;;
-  esac
+  . "$ROOT/lib/providers.sh"; providers_load
+  # No model in the config: the newest Grok "high fast" the CLI lists, by version, not by name.
+  cfg_ensure; eq "" "$(cfg_read | jq -r '.providers.cursor.model')" || return 1
+  local fake="$SIFT_HOME/cursor-agent"
+  printf '#!/bin/sh\nprintf "auto - Auto\\ncomposer-2.0 - Composer 2\\ncomposer-2.5 - Composer 2.5\\ncomposer-2.5-fast - Composer 2.5 Fast\\ncursor-grok-4.6-high-fast - Grok 4.6 Fast\\ngrok-4.7-high-fast - Grok 4.7 High Fast\\ngrok-4.7-xhigh-fast - Grok 4.7 Extra High Fast\\ncursor-grok-4.10-high-fast - Grok 4.10 Fast\\ngrok-4.10.9-high-fast - Grok\\ngrok-4.10.10-high-fast - Grok\\n"\n' > "$fake"
+  chmod +x "$fake"
+  eq "grok-4.10.10-high-fast" "$(provider_cursor_newest "$fake" grok -high-fast)" || return 1
+  eq "composer-2.5" "$(provider_cursor_newest "$fake" composer '')" || { echo "composer: the -fast one or none"; return 1; }
+  # None listed: nothing, and the review runs on the CLI's own default.
+  printf '#!/bin/sh\necho "auto - Auto"\n' > "$fake"
+  eq "" "$(provider_cursor_newest "$fake" grok -high-fast)" || return 1
+  # A failed listing is a failure, not "none listed"; a hung one is stopped by the limit.
+  printf '#!/bin/sh\necho "grok-4.7-high-fast - Grok"; exit 3\n' > "$fake"
+  local rc=0; provider_cursor_newest "$fake" grok -high-fast >/dev/null || rc=$?
+  eq 3 "$rc" || return 1
+  printf '#!/bin/sh\nsleep 30\n' > "$fake"
+  rc=0; SIFT_REVIEWER_LIMIT_SECS=1 provider_cursor_newest "$fake" grok -high-fast >/dev/null || rc=$?
+  eq 124 "$rc" || return 1
+  # and a review whose listing fails says so, without running a model it did not choose
+  provider_cursor_bin() { printf '%s' "$SIFT_HOME/cursor-agent"; }
+  printf '#!/bin/sh\nexit 3\n' > "$fake"
+  mkdir -p "$SIFT_HOME/raw"; : > "$SIFT_HOME/prompt"
+  provider_cursor_review "$SIFT_HOME/prompt" "$SIFT_HOME" "" "$SIFT_HOME/out.json" "$SIFT_HOME/raw" && return 1
+  eq "could not list cursor-agent models (exit 3)" "$SIFT_P_ERRMSG" || return 1
   teardown
 }
 
@@ -2324,6 +2342,7 @@ test_cursor_falls_back_when_the_cli_rejects_the_model() {
   # refusal, not a review that failed. Without the retry, every review on a
   # cursor-agent older than that id fails with an opaque provider error.
   provider_cursor_bin() { echo /bin/false; }
+  provider_cursor_newest() { case "$2" in grok) echo grok-4.7-high-fast ;; composer) echo composer-2.5 ;; esac; }
   provider_cursor_invoke() {
     printf '%s\n' "${5:-<none>}" >> "$seen"
     if [ -n "${5:-}" ]; then
@@ -2333,9 +2352,49 @@ test_cursor_falls_back_when_the_cli_rejects_the_model() {
   }
   : > "$SIFT_HOME/prompt"
   provider_cursor_review "$SIFT_HOME/prompt" "$SIFT_HOME" "" "$SIFT_HOME/out.json" "$raw" || return 1
-  eq "$SIFT_CURSOR_DEFAULT_MODEL
+  eq "grok-4.7-high-fast
 <none>" "$(cat "$seen")" || return 1
   eq "cursor-auto" "$SIFT_P_MODEL" || return 1
+  teardown
+}
+
+test_cursor_falls_back_to_composer_when_grok_is_out_of_usage() {
+  setup
+  . "$ROOT/lib/providers.sh"; providers_load; . "$ROOT/lib/findings.sh"
+  local raw="$SIFT_HOME/raw" seen="$SIFT_HOME/seen"; mkdir -p "$raw"; : > "$seen"
+  provider_cursor_bin() { echo /bin/false; }
+  provider_cursor_newest() { case "$2" in grok) echo grok-4.7-high-fast ;; composer) echo composer-2.5 ;; esac; }
+  provider_cursor_invoke() {
+    printf '%s\n' "$5" >> "$seen"
+    case "$5" in
+      grok-*) echo "You've hit your usage limit for Grok. Upgrade to keep going." > "$4/stderr.txt"; return 1 ;;
+      *) printf '{"result":"{\\"findings\\":[]}"}' > "$4/stdout.json"; : > "$4/stderr.txt"; return 0 ;;
+    esac
+  }
+  : > "$SIFT_HOME/prompt"
+  provider_cursor_review "$SIFT_HOME/prompt" "$SIFT_HOME" "" "$SIFT_HOME/out.json" "$raw" || return 1
+  eq "grok-4.7-high-fast
+composer-2.5" "$(cat "$seen")" || return 1
+  eq "composer-2.5" "$SIFT_P_MODEL" || return 1
+  # A failure that only carries a 429 (here a timestamp) is not out of usage: no fallback.
+  provider_cursor_invoke() {
+    printf '%s\n' "$5" >> "$seen"; echo "ts=14:37:14.429Z level=ERROR stream closed" > "$4/stderr.txt"; return 1
+  }
+  : > "$seen"
+  provider_cursor_review "$SIFT_HOME/prompt" "$SIFT_HOME" "" "$SIFT_HOME/out.json" "$raw" && return 1
+  eq "grok-4.7-high-fast" "$(cat "$seen")" || return 1
+  provider_cursor_invoke() {
+    printf '%s\n' "$5" >> "$seen"
+    case "$5" in
+      grok-*) echo "You've hit your usage limit for Grok. Upgrade to keep going." > "$4/stderr.txt"; return 1 ;;
+      *) printf '{"result":"{\\"findings\\":[]}"}' > "$4/stdout.json"; : > "$4/stderr.txt"; return 0 ;;
+    esac
+  }
+  # A model set in the config is used as set: no fallback.
+  : > "$seen"; cfg_set '.providers.cursor.model = "grok-4.7-high-fast"'
+  provider_cursor_review "$SIFT_HOME/prompt" "$SIFT_HOME" "" "$SIFT_HOME/out.json" "$raw" && return 1
+  eq "grok-4.7-high-fast" "$(cat "$seen")" || return 1
+  eq quota "$SIFT_P_ERRKIND" || return 1
   teardown
 }
 
@@ -2518,7 +2577,8 @@ t "close: refusals"                      test_close_refusals
 t "close: idempotent, fails loudly"      test_close_is_idempotent
 t "engine: a fixed bug that returns is raised" test_drop_posted_keeps_returning_bugs
 t "close: prior-findings prefixes"       test_prior_findings_close_prefixes
-t "cursor: default model is grok 4.6"    test_cursor_defaults_to_the_named_grok
+t "cursor: default is the latest grok fast" test_cursor_defaults_to_the_latest_grok_fast
+t "cursor: composer only once grok is out of usage" test_cursor_falls_back_to_composer_when_grok_is_out_of_usage
 t "cursor: unknown model falls back"     test_cursor_falls_back_when_the_cli_rejects_the_model
 t "engine: exact audits isolate checkout" test_exact_audits_use_isolated_checkouts
 t "security: no token reaches the model" test_no_token_reaches_the_model
