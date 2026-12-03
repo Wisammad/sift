@@ -1,4 +1,4 @@
-<img src="share/ui/sift.png" width="96" alt="Sift">
+<img src="share/ui/bunny.svg" width="96" alt="Sift">
 
 # Sift
 
