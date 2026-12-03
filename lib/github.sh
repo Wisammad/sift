@@ -74,11 +74,18 @@ gh_prior_review() {
 # `.line` can be null on outdated comments (only the deprecated `position`
 # survives), so fall back to original_line.
 gh_prior_findings() {
-  local all resolved
+  local all resolved notes
   all="$(gh api --paginate --slurp "repos/$1/pulls/$2/comments?per_page=100")" || return 1
   resolved="$(gh_resolved_thread_roots "$1" "$2")" || return 1
+  # Findings only a review body lists (P2 notes, unanchored ones) have no comment to read
+  # back: each review marker's `bodyOnly` names them. They are never fixed or declined.
+  notes="$(gh api --paginate "repos/$1/pulls/$2/reviews?per_page=100" --jq '.[] | (.body // "")
+    | capture("<!-- ('"$SIFT_MARKER_NS"'|'"$SIFT_MARKER_NS_LEGACY"'):review (?<j>\\{.*?\\}) -->") // empty | .j')" || return 1
+  notes="$(printf '%s\n' "$notes" | jq -sc '[.[] | .bodyOnly // [] | .[]] | unique_by(.id)')" || return 1
   printf '%s' "$all" | jq -c 'add // []' | jq -c --arg ns "$SIFT_MARKER_NS" --arg legacy "$SIFT_MARKER_NS_LEGACY" \
-    --argjson resolved "$resolved" -f "$SHARE_DIR/jq/prior-findings.jq"
+    --argjson resolved "$resolved" -f "$SHARE_DIR/jq/prior-findings.jq" \
+    | jq -c --argjson notes "$notes" '(map(.id)) as $ids
+        | . + [$notes[] | select(.id as $i | $ids | index($i) | not) | . + {declined: false, fixed: false}]'
 }
 
 # Review threads, 100 per GraphQL page. `id` is the thread's node id (what the resolve

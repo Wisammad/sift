@@ -63,13 +63,17 @@ verify_apply() {
     [.findings | to_entries[] | {k: "c\(.key + 1)", f: .value}] as $c
     | ([$c[] | select($r[.k].verdict == "duplicate" and (back(.k) | not)) | {t: term(.k), who: (.f.reviewers // [])}
         | select(kept(.t))] | group_by(.t) | map({key: .[0].t, value: (map(.who) | add)}) | from_entries) as $extra
-    | .findings = [$c[] | select(kept(.k)) | .k as $k | $r[$k] as $x | .f
+    # Several repeats of one fixed finding that came back: the first stands for all of them.
+    | ([$c[] | select(back(.k))] | group_by(term(.k))
+        | map({key: .[0].k, value: (map(.f.reviewers // []) | add)}) | from_entries) as $back
+    | .findings = [$c[] | select((kept(.k) and (back(.k) | not)) or ($back[.k] != null)) | .k as $k | $r[$k] as $x | .f
         | .severity = $x.severity
         | if $x.verdict == "confirmed" then . else del(.suggestion) end
         | .body += (if $x.verdict == "confirmed" then "\n\n**Checked:** " else "\n\n**Not confirmed:** " end)
           + (if back($k) then "repeats [\(term($k))], which was closed as fixed: it may have come back. " else "" end)
           + $x.evidence
-        | if $extra[$k] then .reviewers = ((.reviewers // []) + $extra[$k] | unique_by(.provider)) else . end]' \
+        | if $extra[$k] then .reviewers = ((.reviewers // []) + $extra[$k] | unique_by(.provider)) else . end
+        | if $back[$k] then .reviewers = ((.reviewers // []) + $back[$k] | unique_by(.provider)) else . end]' \
     "$work/norm.json" > "$work/norm-verified.json" || return 1
   jq --slurpfile v "$res" --slurpfile p "$prior" '
     ($v[0].results | map({key: .id, value: .}) | from_entries) as $r

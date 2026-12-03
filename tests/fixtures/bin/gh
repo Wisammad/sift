@@ -85,6 +85,10 @@ if [ "${1:-}" = "api" ]; then
     GET:repos/*/pulls/*/comments|GET:repos/*/pulls/*/comments\?*)
       [ -n "${GH_FAKE_COMMENTS:-}" ] && [ -f "$GH_FAKE_COMMENTS" ] && cat "$GH_FAKE_COMMENTS"
       exit 0 ;;
+    # What the caller's --jq would print: one review marker's JSON per line.
+    GET:repos/*/pulls/*/reviews\?*)
+      [ -n "${GH_FAKE_REVIEW_MARKERS:-}" ] && [ -f "$GH_FAKE_REVIEW_MARKERS" ] && cat "$GH_FAKE_REVIEW_MARKERS"
+      exit 0 ;;
   esac
 
   case "$path" in

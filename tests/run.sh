@@ -1311,6 +1311,33 @@ test_verifier_duplicate_of_a_fixed_finding_is_kept_not_confirmed() (
   teardown
 )
 
+test_verifier_repeats_of_one_returning_fix_become_one() (
+  setup; _verify_fixture; _verify_dup_fixture
+  echo '[{"id":"abcdef123456","fixed":true,"declined":false}]' > "$w/prior.json"
+  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"P0","evidence":"e"},
+    {"id":"c2","verdict":"duplicate","severity":"P1","same_as":"abcdef123456","evidence":"came back"},
+    {"id":"c3","verdict":"duplicate","severity":"P1","same_as":"c2","evidence":"same as c2"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  # c3 -> c2 -> the fixed one: one comment for the returning bug, nothing listed as dropped
+  eq '["aa","bb"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
+  eq '[]' "$(jq -c '.' "$w/dropped.json")" || return 1
+  teardown
+)
+
+test_prior_findings_read_back_body_only_notes() (
+  setup
+  . "$ROOT/lib/github.sh"
+  printf '[]' > "$SIFT_HOME/comments.json"; export GH_FAKE_COMMENTS="$SIFT_HOME/comments.json"
+  export GH_FAKE_THREADS="$SIFT_HOME/threads.json"; threads_fixture "$GH_FAKE_THREADS"
+  printf '%s\n' '{"v":1,"type":"review","bodyOnly":[{"id":"aaaaaaaaaaaa","severity":"P2","path":"a.txt","line":3,"title":"Tiny"}]}' \
+    '{"v":1,"type":"review"}' '{"v":1,"type":"review","bodyOnly":[{"id":"aaaaaaaaaaaa","severity":"P2","path":"a.txt","line":3,"title":"Tiny"}]}' \
+    > "$SIFT_HOME/markers"; export GH_FAKE_REVIEW_MARKERS="$SIFT_HOME/markers"
+  local prior; prior="$(gh_prior_findings acme/repo 7)" || return 1
+  # once, as posted and open, with no comment to reply to
+  eq '[{"id":"aaaaaaaaaaaa","severity":"P2","path":"a.txt","line":3,"title":"Tiny","declined":false,"fixed":false}]' "$prior" || return 1
+  teardown
+)
+
 test_prior_text_marks_a_fixed_finding() {
   setup
   grep -qF 'FIXED earlier: if it is reported again, it came back' "$ROOT/lib/engine.sh" || return 1
@@ -2081,8 +2108,15 @@ test_review_body_lists_findings_with_diff_anchors() {
     {id:"p1b",severity:"P1",kind:"bug",path:"src/b.ts",line:5,side:"RIGHT",title:"Second [one]",body:"b"},
     {id:"p2a",severity:"P2",kind:"bug",path:"src/c.ts",line:9,side:"RIGHT",title:"Tiny thing",body:"minor body"},
     {id:"p0a",severity:"P0",kind:"bug",path:"src/z.ts",line:20,side:"LEFT",title:"First",body:"b"},
-    {id:"p1a",severity:"P1",kind:"rule",path:"src/a.ts",line:7,side:"RIGHT",title:"Second a",body:"b"}]}' > "$SIFT_HOME/norm.json"
-  jq -n '{inline:[],demoted:[],minor:[{path:"src/c.ts",line:9,title:"Tiny thing",body:"minor body"}]}' > "$SIFT_HOME/split.json"
+    {id:"p1a",severity:"P1",kind:"rule",path:"src/a.ts",line:7,side:"RIGHT",title:"Second a",body:"b"},
+    {id:"p1d",severity:"P1",kind:"bug",path:"src/d.ts",line:400,side:"RIGHT",title:"Off the diff",body:"far away"}]}' > "$SIFT_HOME/norm.json"
+  # The list is the line comments; a finding with no line is listed once, in its own section.
+  jq -n '{inline:[
+      {id:"p1b",severity:"P1",path:"src/b.ts",line:5,side:"RIGHT",title:"Second [one]"},
+      {id:"p0a",severity:"P0",path:"src/z.ts",line:20,side:"LEFT",title:"First"},
+      {id:"p1a",severity:"P1",path:"src/a.ts",line:7,side:"RIGHT",title:"Second a"}],
+    demoted:[{id:"p1d",severity:"P1",path:"src/d.ts",line:400,title:"Off the diff",body:"far away"}],
+    minor:[{id:"p2a",severity:"P2",path:"src/c.ts",line:9,title:"Tiny thing",body:"minor body"}]}' > "$SIFT_HOME/split.json"
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   local body sha
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main codex m me "$SIFT_HOME/files.json" COMMENT '' '' acme/repo)"
@@ -2096,7 +2130,11 @@ test_review_body_lists_findings_with_diff_anchors() {
   printf '%s' "$body" | grep -qF 'minor body' || return 1
   printf '%s' "$body" | grep -qF '<details><summary>What each reviewer said</summary>' || return 1
   # the P2 id is still recorded as posted, and one P0 blocks the merge
-  printf '%s' "$body" | grep -q '"findingIds":\["p1b","p2a","p0a","p1a"\]' || { echo "ids"; return 1; }
+  printf '%s' "$body" | grep -q '"findingIds":\["p1b","p2a","p0a","p1a","p1d"\]' || { echo "ids"; return 1; }
+  eq 1 "$(printf '%s\n' "$body" | grep -v '^<!--' | grep -c 'Off the diff')" || { echo "the unanchored finding is listed twice"; return 1; }
+  # and the marker names what only the body holds, for the next pass to read back
+  printf '%s' "$body" | grep -q '"bodyOnly":\[{"id":"p2a","severity":"P2","path":"src/c.ts","line":9,"title":"Tiny thing"},{"id":"p1d",' \
+    || { echo "bodyOnly"; return 1; }
   printf '%s' "$body" | grep -qF 'Sift blocks the merge.' || return 1
   teardown
 }
@@ -2410,6 +2448,8 @@ t "verifier: duplicate of a posted finding is dropped" test_verifier_duplicate_o
 t "verifier: duplicate of a refuted candidate is listed" test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed
 t "verifier: bad duplicate answers are rejected" test_verifier_rejects_a_bad_duplicate_answer
 t "verifier: a fixed finding that returns is kept" test_verifier_duplicate_of_a_fixed_finding_is_kept_not_confirmed
+t "verifier: repeats of one returning fix become one" test_verifier_repeats_of_one_returning_fix_become_one
+t "prior findings: body-only notes read back" test_prior_findings_read_back_body_only_notes
 t "prior text: marks a fixed finding"    test_prior_text_marks_a_fixed_finding
 t "verifier: sees the findings already posted" test_verifier_sees_the_findings_already_posted
 t "findings: old severity or no kind rejected" test_validate_rejects_old_severity_and_missing_kind

@@ -73,9 +73,12 @@ render_inline_body() {
 render_review_body() {
   local norm="$1" split="$2" pr="$3" head="$4" base="$5" provider="$6" model="$7" login="$8" files="$9"
   local event="${10:-COMMENT}" plan="${11:-}" dropped="${12:-}" slug="${13:-}"
-  local ids counts adds dels blockers total
+  local ids body_only counts adds dels blockers total
 
   ids="$(jq -c '[.findings[].id]' "$norm" 2>/dev/null)"
+  # Findings this body lists but no line comment holds (P2 notes, unanchored ones): the
+  # marker names them, so the next pass reads them back as posted (gh_prior_findings).
+  body_only="$(jq -c '[(.minor // [])[], (.demoted // [])[] | {id, severity, path, line, title}]' "$split" 2>/dev/null)"
   counts="$(jq -c '[.findings[]?.severity] | group_by(.) | map({key: .[0], value: length}) | from_entries' "$norm" 2>/dev/null)"
   adds="$(jq '[.[].additions] | add // 0' "$files" 2>/dev/null)"
   dels="$(jq '[.[].deletions] | add // 0' "$files" 2>/dev/null)"
@@ -85,8 +88,8 @@ render_review_body() {
   render_marker review "$(jq -nc \
     --arg bot "$SIFT_SHORT" --arg p "$provider" --arg m "$model" --argjson pr "$pr" \
     --arg head "$head" --arg by "$login" --argjson at "$(now_epoch)" \
-    --argjson counts "${counts:-{\}}" --argjson ids "${ids:-[]}" \
-    '{v:1,type:"review",bot:$bot,provider:$p,model:$m,pr:$pr,headSha:$head,by:$by,at:$at,counts:$counts,findingIds:$ids}')"
+    --argjson counts "${counts:-{\}}" --argjson ids "${ids:-[]}" --argjson bodyOnly "${body_only:-[]}" \
+    '{v:1,type:"review",bot:$bot,provider:$p,model:$m,pr:$pr,headSha:$head,by:$by,at:$at,counts:$counts,findingIds:$ids,bodyOnly:$bodyOnly}')"
   printf '\n%s\n\n' "$(sift_badge "$SIFT_TAGLINE")"
 
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
@@ -142,23 +145,19 @@ render_review_body() {
     "$(jq 'length' "$files" 2>/dev/null)" "$adds" "$dels" "$base"
   printf '%s\n\n' "$(render_counts "$norm" badges)"
 
-  # The list a reader scans first: P0 then P1, each linking to its line in the PR's diff.
-  # GitHub names a file's diff anchor by the sha256 of its path.
-  local row sev path line side ptitle sha anchor
-  if [ -n "$slug" ] && jq -e '[.findings[] | select(.severity != "P2")] | length > 0' "$norm" >/dev/null 2>&1; then
+  # The list a reader scans first: the line comments, P0 then P1, each linking to its line in
+  # the PR's diff (GitHub names a file's diff anchor by the sha256 of its path). Findings with
+  # no line have their own section below, so none is listed twice.
+  local sev path line side ptitle anchor
+  if [ -n "$slug" ] && jq -e '(.inline // []) | length > 0' "$split" >/dev/null 2>&1; then
     printf '**Findings**\n\n'
-    jq -r '[.findings[] | select(.severity != "P2")] | sort_by([.severity, (.path // ""), (.line // 0)])[]
-      | [.severity, (.path // ""), (.line // ""), (.side // "RIGHT"),
-         (.title | gsub("[\n\r]+"; " ") | gsub("\\[|\\]"; ""))] | map(tostring) | join("\u001f")' "$norm" |
+    jq -r '(.inline // []) | sort_by([.severity, .path, .line])[]
+      | [.severity, .path, .line, (.side // "RIGHT"),
+         (.title | gsub("[\n\r]+"; " ") | gsub("\\[|\\]"; ""))] | map(tostring) | join("\u001f")' "$split" |
     while IFS=$'\037' read -r sev path line side ptitle; do
-      if [ -z "$path" ]; then
-        row="$(sift_priority_img "$sev") $ptitle"
-      else
-        sha="$(sift_sha256 "$path")"
-        anchor="#diff-$sha"; [ -n "$line" ] && anchor="$anchor$([ "$side" = LEFT ] && echo L || echo R)$line"
-        row="$(sift_priority_img "$sev") [$ptitle](https://github.com/$slug/pull/$pr/files$anchor) · \`$path${line:+:$line}\`"
-      fi
-      printf -- '- %s\n' "$row"
+      anchor="#diff-$(sift_sha256 "$path")$([ "$side" = LEFT ] && echo L || echo R)$line"
+      printf -- '- %s [%s](https://github.com/%s/pull/%s/files%s) · `%s:%s`\n' \
+        "$(sift_priority_img "$sev")" "$ptitle" "$slug" "$pr" "$anchor" "$path" "$line"
     done
     printf '\n'
   fi
