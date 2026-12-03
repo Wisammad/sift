@@ -10,7 +10,7 @@ sift_default_config() {
   "providers": {
     "claude": { "model": "opus", "bin": "", "baseUrl": "" },
     "codex":  { "model": "", "reasoningEffort": "medium", "bin": "", "baseUrl": "" },
-    "cursor": { "model": "$SIFT_CURSOR_DEFAULT_MODEL", "bin": "" },
+    "cursor": { "model": "", "bin": "" },
     "opencode": { "model": "$SIFT_OPENCODE_DEFAULT_MODEL", "bin": "" }
   },
   "providerFallback": [],
