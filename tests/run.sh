@@ -1481,7 +1481,7 @@ test_sift_voice_covers_every_verdict() {
   b="$(sift_verdict_line 0 3 COMMENT)"
   c="$(sift_verdict_line 2 5 COMMENT)"
   d="$(sift_verdict_line 0 0 APPROVE)"
-  eq "Clean: nothing found."                  "$a" || return 1
+  eq "$(sift_verdict_img fulfils) Clean: nothing found." "$a" || return 1
   # Must be true of the counts that produced it: this line fires for a lone
   # convention hit too, so it cannot claim an exception was smelled.
   eq "Sift has notes."                         "$b" || return 1

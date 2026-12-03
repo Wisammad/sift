@@ -78,6 +78,6 @@ sift_verdict_line() {
   elif [ "${total:-0}" -gt 0 ] 2>/dev/null; then
     printf '%s' "Sift has notes."
   else
-    printf '%s' "Clean: nothing found."
+    printf '%s Clean: nothing found.' "$(sift_verdict_img fulfils)"   # owner: a green tick
   fi
 }
