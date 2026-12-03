@@ -49,6 +49,13 @@ sift_priority_img() {
     "$SIFT_REPO_SLUG" "$p" "$1"
 }
 
+# sift_verdict_img <fulfils|incomplete|diverges|unknown> — the intent verdict's badge, in the
+# same pixel style.
+sift_verdict_img() {
+  printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/verdicts/%s.svg" alt="%s" width="20" height="20" align="top">' \
+    "$SIFT_REPO_SLUG" "$1" "$1"
+}
+
 # --- Sift's voice ----------------------------------------------------
 # SCOPE: Sift speaks in the REVIEW HEADER ONLY. Inline findings stay in a
 # plain professional register — they are the working surface a developer reads

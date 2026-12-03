@@ -1619,6 +1619,10 @@ test_posted_text_has_no_emoji() {
   echo '{"contributors":[{"label":"Claude"}],"independent":false,"note":"n","reviewers":[{"label":"OpenCode","ok":false,"kind":"quota","error":"out of usage"},{"label":"Cursor","ok":false,"error":"x"}]}' > "$plan"
   body="$body$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT "$plan")"
   printf '%s' "$body" | grep -q 'OpenCode' && { echo "a reviewer that did not answer is listed"; return 1; }
+  # each intent verdict carries its pixel badge instead
+  for v in fulfils incomplete diverges unknown; do
+    printf '%s' "$body" | grep -qF "share/ui/verdicts/$v.svg" || { echo "no $v badge"; return 1; }
+  done
   printf '%s' "$body" | grep -qE '🔴|🟠|🟡|🟢|🔵|🟣|⚪|⚫|✅|❔|⚠|❌' && { echo "emoji in posted text"; return 1; }
   grep -qE '🔴|🟠|🟡|🟢|🔵|🟣|⚪|⚫|✅|❔|⚠|❌' "$ROOT/lib/post.sh" && { echo "emoji in a posted reply"; return 1; }
   teardown

@@ -177,10 +177,10 @@ render_intent_body() {
   body="$(printf '%s'    "$intent" | jq -r '.body // ""')"
 
   case "$verdict" in
-    fulfils)  vlabel="The change matches what was asked" ;;
-    partial)  vlabel="The change is incomplete" ;;
-    diverges) vlabel="This is not what was asked for" ;;
-    *)        vlabel="Sift could not tell" ;;
+    fulfils)  vlabel="$(sift_verdict_img fulfils) The change matches what was asked" ;;
+    partial)  vlabel="$(sift_verdict_img incomplete) The change is incomplete" ;;
+    diverges) vlabel="$(sift_verdict_img diverges) This is not what was asked for" ;;
+    *)        vlabel="$(sift_verdict_img unknown) Sift could not tell" ;;
   esac
 
   render_marker intent "$(jq -nc --argjson pr "$pr" --arg head "$head" --arg i "$issue" \
