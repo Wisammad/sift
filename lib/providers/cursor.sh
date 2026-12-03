@@ -66,7 +66,7 @@ provider_cursor_newest() {
   list="$(mktemp)"
   "$1" models </dev/null > "$list" 2>/dev/null & sift_wait_limited $! || rc=$?
   [ "$rc" = 0 ] && sed -n "s/^\\(\\(cursor-\\)\\{0,1\\}$2-\\([0-9][0-9.]*\\)$3\\) - .*/\\3 \\1/p" "$list" \
-    | sort -t. -k1,1n -k2,2n | tail -1 | cut -d' ' -f2
+    | sort -t ' ' -k1,1V | tail -1 | cut -d' ' -f2
   rm -f "$list"
   return "$rc"
 }

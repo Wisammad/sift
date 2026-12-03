@@ -2310,9 +2310,9 @@ test_cursor_defaults_to_the_latest_grok_fast() {
   # No model in the config: the newest Grok "high fast" the CLI lists, by version, not by name.
   cfg_ensure; eq "" "$(cfg_read | jq -r '.providers.cursor.model')" || return 1
   local fake="$SIFT_HOME/cursor-agent"
-  printf '#!/bin/sh\nprintf "auto - Auto\\ncomposer-2.0 - Composer 2\\ncomposer-2.5 - Composer 2.5\\ncomposer-2.5-fast - Composer 2.5 Fast\\ncursor-grok-4.6-high-fast - Grok 4.6 Fast\\ngrok-4.7-high-fast - Grok 4.7 High Fast\\ngrok-4.7-xhigh-fast - Grok 4.7 Extra High Fast\\ncursor-grok-4.10-high-fast - Grok 4.10 Fast\\n"\n' > "$fake"
+  printf '#!/bin/sh\nprintf "auto - Auto\\ncomposer-2.0 - Composer 2\\ncomposer-2.5 - Composer 2.5\\ncomposer-2.5-fast - Composer 2.5 Fast\\ncursor-grok-4.6-high-fast - Grok 4.6 Fast\\ngrok-4.7-high-fast - Grok 4.7 High Fast\\ngrok-4.7-xhigh-fast - Grok 4.7 Extra High Fast\\ncursor-grok-4.10-high-fast - Grok 4.10 Fast\\ngrok-4.10.9-high-fast - Grok\\ngrok-4.10.10-high-fast - Grok\\n"\n' > "$fake"
   chmod +x "$fake"
-  eq "cursor-grok-4.10-high-fast" "$(provider_cursor_newest "$fake" grok -high-fast)" || return 1
+  eq "grok-4.10.10-high-fast" "$(provider_cursor_newest "$fake" grok -high-fast)" || return 1
   eq "composer-2.5" "$(provider_cursor_newest "$fake" composer '')" || { echo "composer: the -fast one or none"; return 1; }
   # None listed: nothing, and the review runs on the CLI's own default.
   printf '#!/bin/sh\necho "auto - Auto"\n' > "$fake"
