@@ -12,17 +12,23 @@ providers_load() {
   done
 }
 
+# What a CLI says when the account's plan or credit has run out. Also read while a
+# reviewer runs (sift_wait_limited), so only phrases that mean exactly that: a bare
+# "429" or "billing" can sit in an unrelated log line, and stays in the post-mortem below.
+# A spend cap is a quota too: Codex words it "You hit your spend cap set by the owner of
+# your workspace. Ask an owner to increase your spend cap".
+SIFT_QUOTA_WORDS='usage limit|rate limit|quota|too many requests|out of usage|spend cap|spending limit|credit balance|insufficient (account )?funds'
+
+# sift_quota_line <file> — the first out-of-usage message in a CLI's error output, trimmed.
+sift_quota_line() { grep -Eio -m1 ".{0,60}($SIFT_QUOTA_WORDS).{0,140}" "$1" 2>/dev/null; }
+
 # Map a CLI's error text onto a stable kind so the engine can react (a quota
 # error should fall back to another provider; a transient one should retry).
 provider_classify_error() {
   local t; t="$(lc "${1:-}")"
+  if printf '%s' "$t" | grep -Eq "$SIFT_QUOTA_WORDS"; then echo quota; return; fi
   case "$t" in
-    *"rate limit"*|*"quota"*|*"usage limit"*|*"too many requests"*|*429*) echo quota ;;
-    *"out of usage"*|*"actionrequired"*|*"increase limits"*|*"increase your limit"*) echo quota ;;
-    # A spend cap is a quota. Codex words it "You hit your spend cap set by the
-    # owner of your workspace. Ask an owner to increase your spend cap", which
-    # matched none of the above and landed in `other`.
-    *"spend cap"*|*"spending limit"*|*"billing"*|*"credit balance"*|*"insufficient funds"*|*"insufficient account funds"*) echo quota ;;
+    *429*|*"actionrequired"*|*"increase limits"*|*"increase your limit"*|*"billing"*) echo quota ;;
     *"not logged in"*|*"unauthorized"*|*"authentication"*|*"invalid api key"*|*401*) echo auth ;;
     *"hastrustdialogaccepted"*|*"workspace has not been trusted"*|*"not been trusted"*) echo setup ;;
     *"timeout"*|*"timed out"*|*"econnreset"*|*"network"*|*"socket"*|*5[0-9][0-9]*) echo transient ;;

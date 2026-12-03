@@ -91,7 +91,7 @@ provider_cursor_invoke() {
   ( cd "$dir" 2>/dev/null || exit 1
     "$bin" "$@" \
       > "$raw/stdout.json" 2> "$raw/stderr.txt" < "$pf"
-  ) & sift_wait_limited $! || rc=$?
+  ) & sift_wait_limited $! "$raw/stderr.txt" || rc=$?
   return "$rc"
 }
 
@@ -134,7 +134,7 @@ provider_cursor_review() {
   fi
 
   SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
-  [ "$rc" = 124 ] && return 124   # the hour limit stopped it; sift_wait_limited set the reason
+  case "$rc" in 124|125) return "$rc" ;; esac   # the hour or a usage limit stopped it; sift_wait_limited set the reason
   SIFT_P_MODEL="${model:-cursor-auto}"
   SIFT_P_COST_KNOWN=false; SIFT_P_COST_USD=0
   SIFT_P_TOKENS_IN=0; SIFT_P_TOKENS_OUT=0; SIFT_P_TURNS=0
