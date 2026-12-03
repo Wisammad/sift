@@ -60,6 +60,7 @@ test_reviews_hour_limit() (
   printf '{}' > "$SIFT_HOME/schema"
   cat > "$fake" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = models ] && exit 0
 last=''
 while [ "$#" -gt 0 ]; do
   if [ "$1" = --output-last-message ]; then shift; last="$1"; fi
@@ -2316,6 +2317,19 @@ test_cursor_defaults_to_the_latest_grok_fast() {
   # None listed: nothing, and the review runs on the CLI's own default.
   printf '#!/bin/sh\necho "auto - Auto"\n' > "$fake"
   eq "" "$(provider_cursor_newest "$fake" grok -high-fast)" || return 1
+  # A failed listing is a failure, not "none listed"; a hung one is stopped by the limit.
+  printf '#!/bin/sh\necho "grok-4.7-high-fast - Grok"; exit 3\n' > "$fake"
+  local rc=0; provider_cursor_newest "$fake" grok -high-fast >/dev/null || rc=$?
+  eq 3 "$rc" || return 1
+  printf '#!/bin/sh\nsleep 30\n' > "$fake"
+  rc=0; SIFT_REVIEWER_LIMIT_SECS=1 provider_cursor_newest "$fake" grok -high-fast >/dev/null || rc=$?
+  eq 124 "$rc" || return 1
+  # and a review whose listing fails says so, without running a model it did not choose
+  provider_cursor_bin() { printf '%s' "$SIFT_HOME/cursor-agent"; }
+  printf '#!/bin/sh\nexit 3\n' > "$fake"
+  mkdir -p "$SIFT_HOME/raw"; : > "$SIFT_HOME/prompt"
+  provider_cursor_review "$SIFT_HOME/prompt" "$SIFT_HOME" "" "$SIFT_HOME/out.json" "$SIFT_HOME/raw" && return 1
+  eq "could not list cursor-agent models (exit 3)" "$SIFT_P_ERRMSG" || return 1
   teardown
 }
 
@@ -2362,6 +2376,20 @@ test_cursor_falls_back_to_composer_when_grok_is_out_of_usage() {
   eq "grok-4.7-high-fast
 composer-2.5" "$(cat "$seen")" || return 1
   eq "composer-2.5" "$SIFT_P_MODEL" || return 1
+  # A failure that only carries a 429 (here a timestamp) is not out of usage: no fallback.
+  provider_cursor_invoke() {
+    printf '%s\n' "$5" >> "$seen"; echo "ts=14:37:14.429Z level=ERROR stream closed" > "$4/stderr.txt"; return 1
+  }
+  : > "$seen"
+  provider_cursor_review "$SIFT_HOME/prompt" "$SIFT_HOME" "" "$SIFT_HOME/out.json" "$raw" && return 1
+  eq "grok-4.7-high-fast" "$(cat "$seen")" || return 1
+  provider_cursor_invoke() {
+    printf '%s\n' "$5" >> "$seen"
+    case "$5" in
+      grok-*) echo "You've hit your usage limit for Grok. Upgrade to keep going." > "$4/stderr.txt"; return 1 ;;
+      *) printf '{"result":"{\\"findings\\":[]}"}' > "$4/stdout.json"; : > "$4/stderr.txt"; return 0 ;;
+    esac
+  }
   # A model set in the config is used as set: no fallback.
   : > "$seen"; cfg_set '.providers.cursor.model = "grok-4.7-high-fast"'
   provider_cursor_review "$SIFT_HOME/prompt" "$SIFT_HOME" "" "$SIFT_HOME/out.json" "$raw" && return 1

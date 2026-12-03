@@ -59,10 +59,16 @@ provider_cursor_probe() {
 # the newest Grok fast, and the newest Composer only once that is out of usage (owner,
 # 2026-12-03). Cursor's own default, `auto`, picks for cost rather than for reading code,
 # and a model id written into Sift went stale (cursor-grok-4.6-high).
+# Listing is a CLI run like a review: under the same hour limit, and a failed listing is
+# its exit code, never read as "none listed".
 provider_cursor_newest() {
-  "$1" models </dev/null 2>/dev/null \
-    | sed -n "s/^\\(\\(cursor-\\)\\{0,1\\}$2-\\([0-9][0-9.]*\\)$3\\) - .*/\\3 \\1/p" \
+  local list rc=0
+  list="$(mktemp)"
+  "$1" models </dev/null > "$list" 2>/dev/null & sift_wait_limited $! || rc=$?
+  [ "$rc" = 0 ] && sed -n "s/^\\(\\(cursor-\\)\\{0,1\\}$2-\\([0-9][0-9.]*\\)$3\\) - .*/\\3 \\1/p" "$list" \
     | sort -t. -k1,1n -k2,2n | tail -1 | cut -d' ' -f2
+  rm -f "$list"
+  return "$rc"
 }
 
 # provider_cursor_errtext <raw> <rc> — why a run failed: stderr, else the JSON error on stdout.
@@ -101,7 +107,9 @@ provider_cursor_review() {
   bin="$(provider_cursor_bin)" || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="cursor-agent not found"; return 1; }
   model="${SIFT_MODEL_OVERRIDE:-$(cfg_get '.providers.cursor.model' '')}"
   if [ -z "$model" ]; then
-    model="$(provider_cursor_newest "$bin" grok -high-fast)"; picked="$model"
+    model="$(provider_cursor_newest "$bin" grok -high-fast)" \
+      || { rc=$?; SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="could not list cursor-agent models (exit $rc)"; return 1; }
+    picked="$model"
     [ -n "$model" ] || log "  cursor-agent lists no Grok fast model — reviewing with its own default"
   fi
   t0="$(now_epoch)"
@@ -122,10 +130,10 @@ provider_cursor_review() {
   fi
 
   # The Grok it picked is out of usage: once more on the newest Composer. A model set in the
-  # config is left as set.
+  # config is left as set. Only the out-of-usage words count: a bare 429 can be a timestamp.
   if [ -n "$picked" ] && [ "$model" = "$picked" ] && [ "$rc" != 0 ] \
-     && { [ "$rc" = 125 ] || [ "$(provider_classify_error "$(provider_cursor_errtext "$raw" "$rc")")" = quota ]; }; then
-    fallback="$(provider_cursor_newest "$bin" composer '')"
+     && { [ "$rc" = 125 ] || provider_cursor_errtext "$raw" "$rc" | grep -Eqi "$SIFT_QUOTA_WORDS"; }; then
+    fallback="$(provider_cursor_newest "$bin" composer '')" || fallback=""
     if [ -n "$fallback" ]; then
       log "  cursor: $model is out of usage — reviewing with $fallback"
       model="$fallback"; rc=0
