@@ -2,7 +2,7 @@
 
 # Sift
 
-**Sift your code like flour. The bugs stay in the sieve.**
+**Let AI cook. Sift before you ship. Leave no crumbs.**
 
 An AI code reviewer for GitHub pull requests that runs on the AI subscriptions you already pay for.
 
