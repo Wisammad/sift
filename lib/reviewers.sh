@@ -368,7 +368,7 @@ reviewers_merge() {
 
   local max; max="$(cfg_get '.maxFindings' 25)"
   jq --argjson max "$max" '
-    def rank: {blocker:0,convention:1,risk:2,question:3,nit:4}[.] // 9;
+    def rank: {P0:0,P1:1,P2:2}[.] // 9;
     # Two reviewers describing the SAME defect must collapse into one comment.
     # Grouping by .id could never do that: the id is a hash of path + title, and
     # independent models do not choose byte-identical titles. The proof was this

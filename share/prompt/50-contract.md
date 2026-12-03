@@ -14,9 +14,10 @@ fence around it.
       "line": 42,
       "start_line": 40,
       "side": "RIGHT",
-      "severity": "blocker" | "convention" | "risk" | "nit" | "question",
-      "title": "short imperative summary",
-      "body": "what is wrong and what to do instead. markdown.",
+      "severity": "P0" | "P1" | "P2",
+      "kind": "bug" | "rule" | "question",
+      "title": "what goes wrong, at most 8 words",
+      "body": "the trigger, then the fix; at most about 70 words. markdown.",
       "suggestion": "optional replacement code for exactly those lines"
     }
   ],
@@ -40,15 +41,26 @@ in the diff below:
 - A finding whose line is not in the diff is still valuable: include it with the correct
   `path` and omit `line`. It will be reported in the summary instead of inline.
 
-**Severity**
+**Priority**
 
 | value | use for |
 |---|---|
-| `blocker` | a bug/regression, or something the repo's rules say to block on |
-| `convention` | violates a required repo standard listed above |
-| `risk` | plausible problem you could not fully verify |
-| `nit` | minor; only if it breaks a required standard |
-| `question` | genuinely needs the author to answer |
+| `P0` | must fix before merge: it breaks something users or the system rely on, loses or corrupts data or money, or opens a security hole |
+| `P1` | should fix: a real bug in a narrower case (an edge case, a race, a missing check), or a broken rule the repo marks as required |
+| `P2` | consider: minor or stylistic. Never posted as a line comment, only listed in the review summary |
+
+**Kind**
+
+| value | use for |
+|---|---|
+| `bug` | something fails at runtime or gives a wrong result |
+| `rule` | breaks a required repo standard listed above |
+| `question` | genuinely needs the author's answer |
+
+**Writing a finding.** `title` is what goes wrong, in at most 8 words. `body` is at most
+about 70 words: the concrete trigger (the input or sequence of events) in 1-3 sentences,
+then one sentence on the fix. Do not restate code the reader can see. Include `suggestion`
+whenever the fix is a clean replacement of exactly the commented lines.
 
 **`fixed_prior`** lists the ids of findings from "Findings already posted" that the
 current code has fixed. Check the code for each one before you list it: the author is

@@ -238,7 +238,7 @@ test_validate_rejects_bad_severity() {
 
 test_validate_rejects_empty_body() {
   setup
-  echo '{"summary":"s","findings":[{"severity":"nit","title":"t","body":""}]}' > "$SIFT_HOME/f.json"
+  echo '{"summary":"s","findings":[{"severity":"P2","kind":"bug","title":"t","body":""}]}' > "$SIFT_HOME/f.json"
   jq -e -f "$ROOT/share/jq/validate.jq" "$SIFT_HOME/f.json" >/dev/null 2>&1 && return 1
   teardown
 }
@@ -247,21 +247,21 @@ test_normalize_sorts_dedupes_caps() {
   setup
   cat > "$SIFT_HOME/f.json" <<'JSON'
 {"summary":"s","findings":[
- {"severity":"nit","title":"z","body":"b","path":"p.ts","line":5},
- {"severity":"blocker","title":"a","body":"b","path":"p.ts","line":9},
- {"severity":"nit","title":"Z","body":"b","path":"p.ts","line":5}
+ {"severity":"P2","kind":"bug","title":"z","body":"b","path":"p.ts","line":5},
+ {"severity":"P0","kind":"bug","title":"a","body":"b","path":"p.ts","line":9},
+ {"severity":"P2","kind":"bug","title":"Z","body":"b","path":"p.ts","line":5}
 ]}
 JSON
   local out; out="$(jq --argjson max 25 -f "$ROOT/share/jq/normalize.jq" "$SIFT_HOME/f.json")"
-  # blocker first, and the case-insensitive duplicate title collapses
-  eq "blocker" "$(printf '%s' "$out" | jq -r '.findings[0].severity')" || return 1
+  # P0 first, and the case-insensitive duplicate title collapses
+  eq "P0" "$(printf '%s' "$out" | jq -r '.findings[0].severity')" || return 1
   eq "2"       "$(printf '%s' "$out" | jq -r '.findings | length')"    || return 1
   teardown
 }
 
 test_normalize_drops_inverted_range() {
   setup
-  echo '{"summary":"s","findings":[{"severity":"nit","title":"t","body":"b","path":"p","line":3,"start_line":9}]}' > "$SIFT_HOME/f.json"
+  echo '{"summary":"s","findings":[{"severity":"P2","kind":"bug","title":"t","body":"b","path":"p","line":3,"start_line":9}]}' > "$SIFT_HOME/f.json"
   local out; out="$(jq --argjson max 25 -f "$ROOT/share/jq/normalize.jq" "$SIFT_HOME/f.json")"
   eq "null" "$(printf '%s' "$out" | jq -r '.findings[0].start_line')" || return 1
   teardown
@@ -488,7 +488,7 @@ test_findings_extract_skips_a_blank_fence() {
   setup
   . "$ROOT/lib/findings.sh"
   # A blank fence before the real JSON: on jq 1.6 its whitespace passed as JSON.
-  printf 'Here:\n```\n\n```\n{"findings":[{"severity":"risk"}]}\n' > "$SIFT_HOME/raw.txt"
+  printf 'Here:\n```\n\n```\n{"findings":[{"severity":"P1","kind":"bug"}]}\n' > "$SIFT_HOME/raw.txt"
   findings_extract "$SIFT_HOME/raw.txt" "$SIFT_HOME/out.json" || return 1
   eq "1" "$(jq '.findings | length' "$SIFT_HOME/out.json" 2>/dev/null)" \
     || { echo "a blank fence was taken as the review"; return 1; }
@@ -570,9 +570,9 @@ JSON
   grep -q 'a.ts LEFT 11'  "$SIFT_HOME/addr.json" || return 1
   cat > "$SIFT_HOME/n.json" <<'JSON'
 {"findings":[
- {"path":"a.ts","line":11,"side":"RIGHT","severity":"nit","title":"ok","body":"b"},
- {"path":"a.ts","line":900,"side":"RIGHT","severity":"nit","title":"bad","body":"b"},
- {"path":null,"line":null,"severity":"risk","title":"wide","body":"b"}]}
+ {"path":"a.ts","line":11,"side":"RIGHT","severity":"P1","kind":"bug","title":"ok","body":"b"},
+ {"path":"a.ts","line":900,"side":"RIGHT","severity":"P1","kind":"bug","title":"bad","body":"b"},
+ {"path":null,"line":null,"severity":"P1","kind":"bug","title":"wide","body":"b"}]}
 JSON
   diff_split_findings "$SIFT_HOME/n.json" "$SIFT_HOME/addr.json" "$SIFT_HOME/split.json"
   # an unanchorable finding must be demoted, never dropped
@@ -719,10 +719,10 @@ JSON
   # (a hash of path + title) could never match across reviewers. This feature
   # reviewing itself is what exposed it: one bug, two titles, two blockers posted.
   cat > "$work/norm-codex.json" <<'JSON'
-{"summary":"Codex summary","findings":[{"id":"codex-id-1","severity":"blocker","title":"Continue when one reviewer succeeds","body":"Codex detail","path":"a.ts","line":2}],"intent_note":null}
+{"summary":"Codex summary","findings":[{"id":"codex-id-1","severity":"P0","kind":"bug","title":"Continue when one reviewer succeeds","body":"Codex detail","path":"a.ts","line":2}],"intent_note":null}
 JSON
   cat > "$work/norm-cursor.json" <<'JSON'
-{"summary":"Cursor summary","findings":[{"id":"cursor-id-9","severity":"risk","title":"Treat any reviewer failure as total failure","body":"Cursor detail","path":"a.ts","line":2},{"id":"cursor-id-4","severity":"nit","title":"Elsewhere","body":"Different line entirely","path":"a.ts","line":40}],"intent_note":null}
+{"summary":"Cursor summary","findings":[{"id":"cursor-id-9","severity":"P1","kind":"bug","title":"Treat any reviewer failure as total failure","body":"Cursor detail","path":"a.ts","line":2},{"id":"cursor-id-4","severity":"P2","kind":"bug","title":"Elsewhere","body":"Different line entirely","path":"a.ts","line":40}],"intent_note":null}
 JSON
   echo '{"provider":"codex","ok":true,"model":"gpt-test","costUsd":0,"durationMs":1}' > "$work/meta-codex.json"
   echo '{"provider":"cursor","ok":true,"model":"cursor-test","costUsd":0,"durationMs":1}' > "$work/meta-cursor.json"
@@ -732,7 +732,7 @@ JSON
   local same; same="$(jq -c '.findings[] | select(.line == 2)' "$work/merged.json")"
   eq "2" "$(printf '%s' "$same" | jq '.reviewers | length')" || return 1
   # The higher severity of the two wins the merged finding.
-  eq "blocker" "$(printf '%s' "$same" | jq -r '.severity')" || return 1
+  eq "P0" "$(printf '%s' "$same" | jq -r '.severity')" || return 1
   printf '%s' "$same" | jq -e '.body | contains("Codex detail") and contains("Cursor detail")' >/dev/null || return 1
   printf '%s' "$same" | jq -e '.body | contains("CODEX:") and contains("CURSOR:")' >/dev/null \
     || { echo "merged body lost its per-reviewer attribution"; return 1; }
@@ -758,8 +758,8 @@ JSON
   # lossless". They must stay two findings.
   cat > "$work/norm-codex.json" <<'JSON'
 {"summary":"Codex summary","findings":[
-  {"id":"codex-id-1","severity":"blocker","title":"Unquoted expansion","body":"Splits on whitespace","path":"a.ts","line":9,"suggestion":"quote it"},
-  {"id":"codex-id-2","severity":"nit","title":"Prefer a case statement","body":"Cleaner than nested if","path":"a.ts","line":9}
+  {"id":"codex-id-1","severity":"P0","kind":"bug","title":"Unquoted expansion","body":"Splits on whitespace","path":"a.ts","line":9,"suggestion":"quote it"},
+  {"id":"codex-id-2","severity":"P2","kind":"bug","title":"Prefer a case statement","body":"Cleaner than nested if","path":"a.ts","line":9}
 ],"intent_note":null}
 JSON
   cat > "$work/norm-cursor.json" <<'JSON'
@@ -770,9 +770,9 @@ JSON
   reviewers_merge "$work/plan.json" "$work" "$work/merged.json" "$work/final.json" || return 1
   eq "2" "$(jq '.findings | length' "$work/merged.json")" \
     || { echo "two distinct same-reviewer findings at one line collapsed into one"; return 1; }
-  jq -e '.findings[] | select(.title == "Unquoted expansion") | .severity == "blocker" and .suggestion == "quote it"' \
+  jq -e '.findings[] | select(.title == "Unquoted expansion") | .severity == "P0" and .suggestion == "quote it"' \
     "$work/merged.json" >/dev/null || { echo "the first finding lost its own fields"; return 1; }
-  jq -e '.findings[] | select(.title == "Prefer a case statement") | .severity == "nit"' \
+  jq -e '.findings[] | select(.title == "Prefer a case statement") | .severity == "P2"' \
     "$work/merged.json" >/dev/null || { echo "the second finding was buried instead of kept distinct"; return 1; }
   teardown
 }
@@ -923,7 +923,7 @@ test_reviewers_survive_one_failure() (
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
   findings_run() {
     local p="$1" out="$4"
-    printf '{"summary":"%s review","findings":[{"id":"x","severity":"blocker","title":"Real bug","body":"%s found it","path":"a.ts","line":3}],"intent_note":null}\n' "$p" "$p" > "$out"
+    printf '{"summary":"%s review","findings":[{"id":"x","severity":"P0","kind":"bug","title":"Real bug","body":"%s found it","path":"a.ts","line":3}],"intent_note":null}\n' "$p" "$p" > "$out"
     SIFT_P_MODEL="$p-model"; SIFT_P_COST_USD=0; SIFT_P_DURATION_MS=5
   }
   cat > "$work/plan.json" <<'JSON'
@@ -974,7 +974,7 @@ test_reviewers_fallback_to_spare_provider() (
     local p="$1" out="$4"
     case "$p" in
       codex)
-        printf '{"summary":"codex spare","findings":[{"id":"x","severity":"risk","title":"Spare worked","body":"codex","path":"a.ts","line":1}],"intent_note":null}\n' > "$out"
+        printf '{"summary":"codex spare","findings":[{"id":"x","severity":"P1","kind":"bug","title":"Spare worked","body":"codex","path":"a.ts","line":1}],"intent_note":null}\n' > "$out"
         SIFT_P_MODEL="codex-model"; SIFT_P_COST_USD=0; SIFT_P_DURATION_MS=5
         return 0
         ;;
@@ -1157,11 +1157,11 @@ _verify_fixture() {
   git -C "$src" add -A
   git -C "$src" -c user.email=t@t -c user.name=t commit -q -m x
   echo '{"number":7,"title":"t","body":"","base":"main","author":"u"}' > "$w/pr.json"
-  : > "$w/diff.txt"; : > "$w/ticket.txt"
+  : > "$w/diff.txt"; : > "$w/ticket.txt"; echo '[]' > "$w/prior.json"
   jq -n '{summary:"s",findings:[
-    {id:"aa",severity:"blocker",path:"a.txt",line:1,side:"RIGHT",title:"First",body:"b1",suggestion:"fix1"},
-    {id:"bb",severity:"risk",path:"a.txt",line:1,side:"RIGHT",title:"Second",body:"b2"},
-    {id:"cc",severity:"nit",path:"a.txt",line:1,side:"RIGHT",title:"Third",body:"b3",suggestion:"fix3"}]}' > "$w/norm.json"
+    {id:"aa",severity:"P0",kind:"bug",path:"a.txt",line:1,side:"RIGHT",title:"First",body:"b1",suggestion:"fix1"},
+    {id:"bb",severity:"P1",kind:"bug",path:"a.txt",line:1,side:"RIGHT",title:"Second",body:"b2"},
+    {id:"cc",severity:"P2",kind:"bug",path:"a.txt",line:1,side:"RIGHT",title:"Third",body:"b3",suggestion:"fix3"}]}' > "$w/norm.json"
   . "$ROOT/lib/engine.sh"
   providers_load   # the engine does this in cmd_run; without it the tests lean on an earlier test
 }
@@ -1173,13 +1173,13 @@ _verify_answer() { # _verify_answer <results-json>
 
 test_verifier_drops_only_refuted() (
   setup; _verify_fixture
-  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"convention","evidence":"a.txt:1 breaks the rule"},
-    {"id":"c2","verdict":"refuted","severity":"risk","evidence":"a.txt:1 guards it"},
-    {"id":"c3","verdict":"unsure","severity":"nit","evidence":"could not tell"}]'
+  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"P1","evidence":"a.txt:1 breaks the rule"},
+    {"id":"c2","verdict":"refuted","severity":"P1","evidence":"a.txt:1 guards it"},
+    {"id":"c3","verdict":"unsure","severity":"P2","evidence":"could not tell"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
   # Refuted is dropped; unsure is posted, marked as not confirmed.
   eq '["aa","cc"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
-  eq convention "$(jq -r '.findings[0].severity' "$w/norm.json")" || return 1
+  eq P1 "$(jq -r '.findings[0].severity' "$w/norm.json")" || return 1
   jq -e '.findings[0].body | endswith("\n\n**Checked:** a.txt:1 breaks the rule")' "$w/norm.json" >/dev/null \
     || { echo "no Checked line"; return 1; }
   jq -e '.findings[1].body | endswith("\n\n**Not confirmed:** could not tell")' "$w/norm.json" >/dev/null \
@@ -1204,13 +1204,104 @@ test_verifier_keys_each_candidate() (
   setup; _verify_fixture
   # Two reviewers, same path and title, different lines: normalize gives them one id.
   jq -n '{findings:[
-    {id:"dup",severity:"risk",path:"a.txt",line:1,side:"RIGHT",title:"Same",body:"line 1"},
-    {id:"dup",severity:"risk",path:"a.txt",line:2,side:"RIGHT",title:"Same",body:"line 2"}]}' > "$w/norm.json"
-  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"risk","evidence":"a.txt:1 fails"},
-    {"id":"c2","verdict":"refuted","severity":"risk","evidence":"a.txt:2 is guarded"}]'
+    {id:"dup",severity:"P1",kind:"bug",path:"a.txt",line:1,side:"RIGHT",title:"Same",body:"line 1"},
+    {id:"dup",severity:"P1",kind:"bug",path:"a.txt",line:2,side:"RIGHT",title:"Same",body:"line 2"}]}' > "$w/norm.json"
+  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"P1","evidence":"a.txt:1 fails"},
+    {"id":"c2","verdict":"refuted","severity":"P1","evidence":"a.txt:2 is guarded"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
   eq '[1]' "$(jq -c '[.findings[].line]' "$w/norm.json")" || return 1
   eq 'a.txt:2 is guarded' "$(jq -r '.[0].evidence' "$w/dropped.json")" || return 1
+  teardown
+)
+
+_verify_dup_fixture() {
+  jq -n '{findings:[
+    {id:"aa",severity:"P0",kind:"bug",path:"a.txt",line:1,side:"RIGHT",title:"First",body:"b1",reviewers:[{provider:"codex",model:"m1"}]},
+    {id:"bb",severity:"P1",kind:"bug",path:"a.txt",line:2,side:"RIGHT",title:"Second",body:"b2",reviewers:[{provider:"cursor",model:"m2"}]},
+    {id:"cc",severity:"P1",kind:"bug",path:"a.txt",line:3,side:"RIGHT",title:"Third",body:"b3"}]}' > "$w/norm.json"
+}
+
+test_verifier_duplicate_of_a_candidate_merges_reviewers() (
+  setup; _verify_fixture; _verify_dup_fixture
+  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"P0","evidence":"e1"},
+    {"id":"c2","verdict":"duplicate","severity":"P1","same_as":"c3","evidence":"same bug as c3"},
+    {"id":"c3","verdict":"duplicate","severity":"P1","same_as":"c1","evidence":"same bug as c1"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  # c2 -> c3 -> c1: one comment is left, credited to the reviewers of the whole chain.
+  eq '["aa"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
+  eq '["codex","cursor"]' "$(jq -c '[.findings[0].reviewers[].provider] | sort' "$w/norm.json")" || return 1
+  eq '[]' "$(jq -c '.' "$w/dropped.json")" || return 1
+  teardown
+)
+
+test_verifier_duplicate_of_a_posted_finding_is_dropped() (
+  setup; _verify_fixture; _verify_dup_fixture
+  echo '[{"id":"abcdef123456","severity":"P1","path":"a.txt","line":1,"title":"Old"}]' > "$w/prior.json"
+  _verify_answer '[{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"abcdef123456","evidence":"the same race"},
+    {"id":"c2","verdict":"confirmed","severity":"P1","evidence":"e"},
+    {"id":"c3","verdict":"refuted","severity":"P1","evidence":"guarded"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '["bb"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
+  eq 'First|already posted|same as [abcdef123456]: the same race' \
+    "$(jq -r '.[] | select(.title == "First") | "\(.title)|\(.verdict)|\(.evidence)"' "$w/dropped.json")" || return 1
+  . "$ROOT/lib/render.sh"
+  echo '{"findings":[],"demoted":[],"inline":[]}' > "$w/split.json"; echo '[]' > "$w/files.json"
+  render_review_body "$w/norm.json" "$w/split.json" 7 abc main claude m me "$w/files.json" COMMENT '' "$w/dropped.json" > "$w/body.md"
+  grep -qF -- '- **First** — already posted: same as [abcdef123456]' "$w/body.md" || return 1
+  teardown
+)
+
+test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed() (
+  setup; _verify_fixture; _verify_dup_fixture
+  _verify_answer '[{"id":"c1","verdict":"refuted","severity":"P0","evidence":"a.txt:1 guards it"},
+    {"id":"c2","verdict":"duplicate","severity":"P1","same_as":"c1","evidence":"same"},
+    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"e"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '["cc"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
+  eq 'First|Second' "$(jq -r 'map(.title) | join("|")' "$w/dropped.json")" || return 1
+  jq -e '.[1].evidence | contains("a.txt:1 guards it")' "$w/dropped.json" >/dev/null || return 1
+  teardown
+)
+
+test_verifier_rejects_a_bad_duplicate_answer() (
+  setup; _verify_fixture; _verify_dup_fixture
+  echo '[{"id":"abcdef123456"}]' > "$w/prior.json"
+  local ok='{"id":"c3","verdict":"confirmed","severity":"P1","evidence":"e"}' bad
+  # missing same_as, itself, an unknown key, a cycle, and a chain that ends nowhere
+  for bad in \
+    '{"id":"c1","verdict":"duplicate","severity":"P0","evidence":"e"}' \
+    '{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"c1","evidence":"e"}' \
+    '{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"c9","evidence":"e"}' \
+    '{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"ffffffffffff","evidence":"e"}'; do
+    jq -n --argjson a "$bad" --argjson o "$ok" '{results:[$a,{id:"c2",verdict:"confirmed",severity:"P1",evidence:"e"},$o]}' > "$w/res.json"
+    verify_check "$w/res.json" "$w/norm.json" "$w/prior.json" && { echo "accepted: $bad"; return 1; }
+  done
+  jq -n --argjson o "$ok" '{results:[
+    {id:"c1",verdict:"duplicate",severity:"P0",same_as:"c2",evidence:"e"},
+    {id:"c2",verdict:"duplicate",severity:"P1",same_as:"c1",evidence:"e"},$o]}' > "$w/res.json"
+  verify_check "$w/res.json" "$w/norm.json" "$w/prior.json" && { echo "accepted a cycle"; return 1; }
+  # an old severity is a contract violation too, and a valid duplicate passes
+  jq -n --argjson o "$ok" '{results:[{id:"c1",verdict:"confirmed",severity:"blocker",evidence:"e"},
+    {id:"c2",verdict:"confirmed",severity:"P1",evidence:"e"},$o]}' > "$w/res.json"
+  verify_check "$w/res.json" "$w/norm.json" "$w/prior.json" && { echo "accepted an old severity"; return 1; }
+  jq -n --argjson o "$ok" '{results:[{id:"c1",verdict:"duplicate",severity:"P0",same_as:"abcdef123456",evidence:"e"},
+    {id:"c2",verdict:"duplicate",severity:"P1",same_as:"c3",evidence:"e"},$o]}' > "$w/res.json"
+  verify_check "$w/res.json" "$w/norm.json" "$w/prior.json" || { echo "rejected a valid answer"; return 1; }
+  # through the run: a cycle fails the pass, nothing is applied
+  _verify_answer '[{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"c2","evidence":"e"},
+    {"id":"c2","verdict":"duplicate","severity":"P1","same_as":"c1","evidence":"e"},
+    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"e"}]'
+  verify_run "$w" acme/repo 7 "$src" >/dev/null && { echo "a cycle was applied"; return 1; }
+  eq 3 "$(jq '.findings | length' "$w/norm.json")" || return 1
+  teardown
+)
+
+test_verifier_sees_the_findings_already_posted() (
+  setup; _verify_fixture
+  printf -- '- [abcdef123456] P1: a.txt:1 — Old finding\n' > "$w/prior.txt"
+  verify_prompt "$w" acme/repo "$src" "$w/verify.txt"
+  grep -q 'Findings already posted on this PR' "$w/verify.txt" || return 1
+  grep -qF -- '- [abcdef123456] P1: a.txt:1 — Old finding' "$w/verify.txt" || return 1
   teardown
 )
 
@@ -1248,10 +1339,10 @@ test_verifier_failure_changes_nothing() (
   verify_run "$w" acme/repo 7 "$src" >/dev/null && { echo "is_error was accepted"; return 1; }
   eq "quota hit" "$VERIFY_ERR" || return 1
   # An id the verifier skipped is an invalid answer, never a silent keep or drop.
-  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"risk","evidence":"e"},
-    {"id":"c2","verdict":"confirmed","severity":"risk","evidence":"e"}]'
+  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"P1","evidence":"e"},
+    {"id":"c2","verdict":"confirmed","severity":"P1","evidence":"e"}]'
   verify_run "$w" acme/repo 7 "$src" >/dev/null && { echo "a missing id was accepted"; return 1; }
-  eq "answer did not cover every candidate exactly once" "$VERIFY_ERR" || return 1
+  eq "answer did not cover every candidate exactly once, with valid priorities and duplicates" "$VERIFY_ERR" || return 1
   eq "$before" "$(cat "$w/norm.json")" || return 1
   # The engine turns that into a failed pass with the reason, and posts nothing.
   grep -qF 'engine_pass_write "the review itself failed (verifier: $VERIFY_ERR)" 0 "$head"' "$ROOT/lib/engine.sh" \
@@ -1295,7 +1386,7 @@ test_reviewer_prompt_is_unchanged_by_the_role_args() (
   head -c "$(wc -c < "$SHARE_DIR/prompt/00-role.md")" "$w/default.txt" | cmp - "$SHARE_DIR/prompt/00-role.md" || return 1
   verify_prompt "$w" acme/repo "$src" "$w/verify.txt"
   grep -q 'You are verifying candidate findings' "$w/verify.txt" || return 1
-  grep -q '"id":"c2","severity":"risk","path":"a.txt"' "$w/verify.txt" || return 1
+  grep -q '"id":"c2","severity":"P1","kind":"bug","path":"a.txt"' "$w/verify.txt" || return 1
   teardown
 )
 
@@ -1348,14 +1439,13 @@ test_render_counts_is_never_empty() {
   # got a review header reading "****".
   setup
   . "$ROOT/lib/render.sh"
-  echo '{"findings":[{"severity":"blocker"},{"severity":"convention"},{"severity":"convention"}]}' > "$SIFT_HOME/f.json"
+  echo '{"findings":[{"severity":"P0"},{"severity":"P1"},{"severity":"P1"}]}' > "$SIFT_HOME/f.json"
   local out; out="$(render_counts "$SIFT_HOME/f.json")"
+  eq "1 P0 · 2 P1" "$out" || return 1
+  # the review body gets badge images in place of the text labels
+  out="$(render_counts "$SIFT_HOME/f.json" badges)"
   case "$out" in
-    *"1 blocker"*) ;;
-    *) echo "got: '$out'"; return 1 ;;
-  esac
-  case "$out" in
-    *"2 convention"*) ;;
+    *'alt="P0"'*'> 1 · '*'alt="P1"'*'> 2') ;;
     *) echo "got: '$out'"; return 1 ;;
   esac
   echo '{"findings":[]}' > "$SIFT_HOME/e.json"
@@ -1614,14 +1704,14 @@ test_no_hardcoded_personal_paths() {
 # ------------------------------------------------------------------ post ---
 test_post_fold_preserves_findings() {
   # Regression: the body-only fallback used to `del(.comments)`, so a review
-  # whose header said "2 blocker, 1 convention" shipped with nothing attached
+  # whose header said "2 P0, 1 P1" shipped with nothing attached
   # anywhere (PR #1442). A finding may lose its line anchor, never itself.
   setup
   . "$ROOT/lib/render.sh"; . "$ROOT/lib/post.sh"
   cat > "$SIFT_HOME/p.json" <<'JSON'
 {"commit_id":"abc","event":"COMMENT","body":"### review header\n","comments":[
-  {"path":"a.ts","line":10,"side":"RIGHT","body":"<!-- sift:finding {\"id\":\"x\"} -->\n🔴 blocker **First problem**\n\ndetail one\n"},
-  {"path":"b.ts","line":20,"side":"RIGHT","body":"<!-- sift:finding {\"id\":\"y\"} -->\n🔴 blocker **Second problem**\n\ndetail two\n"}]}
+  {"path":"a.ts","line":10,"side":"RIGHT","body":"<!-- sift:finding {\"id\":\"x\"} -->\n**First problem**\n\ndetail one\n"},
+  {"path":"b.ts","line":20,"side":"RIGHT","body":"<!-- sift:finding {\"id\":\"y\"} -->\n**Second problem**\n\ndetail two\n"}]}
 JSON
   post_fold_into_body "$SIFT_HOME/p.json" "$SIFT_HOME/o.json" || return 1
   eq "0" "$(jq '.comments | length' "$SIFT_HOME/o.json")" || return 1
@@ -1655,8 +1745,8 @@ test_post_build_attaches_every_inline_finding() {
   setup
   . "$ROOT/lib/render.sh"; . "$ROOT/lib/post.sh"
   cat > "$SIFT_HOME/split.json" <<'JSON'
-{"inline":[{"id":"i1","path":"a.ts","line":3,"severity":"blocker","title":"One","body":"b1"},
-           {"id":"i2","path":"b.ts","line":9,"severity":"risk","title":"Two","body":"b2"}]}
+{"inline":[{"id":"i1","path":"a.ts","line":3,"severity":"P0","kind":"bug","title":"One","body":"b1"},
+           {"id":"i2","path":"b.ts","line":9,"severity":"P1","kind":"bug","title":"Two","body":"b2"}]}
 JSON
   echo 'header' > "$SIFT_HOME/body.md"
   post_build_review "$SIFT_HOME/split.json" "$SIFT_HOME/body.md" abc123 COMMENT \
@@ -1845,6 +1935,7 @@ test_fanout_dequeue_is_exclusive() (
 #   N       posted N findings, all with ids new to this sweep
 #   sameN   posted N findings reusing pass 1's ids — what a finding GitHub
 #           never anchored inline looks like on the pass after it
+#   minorN  posted only N P2 notes (in the review body, never inline)
 #   none    the pass wrote no result at all (gated, crashed, interrupted)
 #   <text>  any other outcome, e.g. a failure or the daily cap
 # That keeps every sweep test to a single readable line.
@@ -1863,14 +1954,17 @@ sweep_stub_pass() {
   step="$(sed -n "${n}p" "$SIFT_HOME/sweep-script")"
   case "$step" in
     ''|none) return 1 ;;
+    minor*)  jq -nc --argjson ids "$(sweep_ids "p2-$n" "${step#minor}")" \
+               '{outcome:"posted",findings:($ids|length),head:"abc",ids:[],minor:$ids,
+                 found:[$ids[] | {id:., severity:"P2"}]}' > "$3"; return 0 ;;
     same*)   cnt="${step#same}"; tag="pass1" ;;
     [0-9]*)  cnt="$step";        tag="pass$n" ;;
     *)       jq -nc --arg o "$step" '{outcome:$o,findings:0,head:"abc",ids:[]}' > "$3"; return 0 ;;
   esac
-  # Severities alternate blocker, risk, blocker… so totals are checkable.
+  # Priorities alternate P0, P1, P0… so totals are checkable.
   jq -nc --argjson f "$cnt" --argjson ids "$(sweep_ids "$tag" "$cnt")" \
     '{outcome:"posted",findings:$f,head:"abc",ids:$ids,
-      found:[$ids | to_entries[] | {id:.value, severity:(if .key % 2 == 0 then "blocker" else "risk" end)}]}' > "$3"
+      found:[$ids | to_entries[] | {id:.value, severity:(if .key % 2 == 0 then "P0" else "P1" end)}]}' > "$3"
 }
 sweep_passes() { wc -l < "$SIFT_HOME/sweep-passes" 2>/dev/null | tr -d ' '; }
 
@@ -1879,16 +1973,115 @@ test_sweep_summary_totals_by_severity() (
   . "$ROOT/lib/engine.sh"
   engine_sweep_pass() { sweep_stub_pass "$@"; }
   local out
-  # Pass 1: blocker, risk, blocker. Pass 2: blocker. Pass 3: pass 1's ids again
+  # Pass 1: P0, P1, P0. Pass 2: P0. Pass 3: pass 1's ids again
   # plus nothing new, so nothing is counted twice and the sweep ends there.
   sweep_script 3 1 same3
   out="$(engine_sweep acme/repo 42 2>&1)"
-  printf '%s\n' "$out" | grep -q 'totals     🔴 3 blocker · 🟡 1 risk across 3 pass(es)' \
+  printf '%s\n' "$out" | grep -q 'totals     3 P0 · 1 P1 across 3 pass(es)' \
     || { echo "summary line wrong:"; printf '%s\n' "$out" | grep totals; return 1; }
   sweep_script 0
   out="$(engine_sweep acme/repo 42 2>&1)"
   printf '%s\n' "$out" | grep -q 'totals     no findings across 1 pass(es)' \
     || { echo "clean sweep line wrong:"; printf '%s\n' "$out" | grep totals; return 1; }
+  teardown
+)
+
+test_validate_rejects_old_severity_and_missing_kind() {
+  setup
+  local f="$SIFT_HOME/f.json" v
+  for v in '{"severity":"blocker","kind":"bug"}' '{"severity":"P0"}' '{"severity":"P0","kind":"nit"}' '{"kind":"bug"}'; do
+    jq -n --argjson x "$v" '{summary:"s",findings:[$x + {title:"t",body:"b"}]}' > "$f"
+    jq -e -f "$ROOT/share/jq/validate.jq" "$f" >/dev/null 2>&1 && { echo "accepted $v"; return 1; }
+  done
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"rule","title":"t","body":"b"}]}' > "$f"
+  jq -e -f "$ROOT/share/jq/validate.jq" "$f" >/dev/null || return 1
+  teardown
+}
+
+test_old_severity_markers_still_read_back() {
+  # Comments posted before the P0/P1/P2 change carry the old severity in their marker.
+  setup
+  local c='{"id":1,"path":"a","line":4,"user":{"login":"g","type":"User"},"body":"<!-- sift:finding {\"id\":\"abcdef123456\",\"severity\":\"blocker\"} -->\n🔴 blocker **Old title**\n\ntext"}'
+  local out; out="$(jq -nc --argjson c "$c" '[$c]' | jq -c -f "$ROOT/share/jq/prior-findings.jq")"
+  eq "blocker|abcdef123456|Old title" "$(printf '%s' "$out" | jq -r '.[0] | "\(.severity)|\(.id)|\(.title)"')" || return 1
+  # and the new shape: a badge image before the bold title does not hide the title
+  c='{"id":2,"path":"a","line":4,"user":{"login":"g","type":"User"},"body":"<!-- sift:finding {\"id\":\"abcdef123457\",\"severity\":\"P1\",\"kind\":\"rule\"} -->\n<img src=\"x.svg\" alt=\"P1\" width=\"20\"> **New title** · repo rule\n\ntext"}'
+  eq "P1|New title" "$(jq -nc --argjson c "$c" '[$c]' | jq -c -f "$ROOT/share/jq/prior-findings.jq" | jq -r '.[0] | "\(.severity)|\(.title)"')" || return 1
+  teardown
+}
+
+test_split_routes_p2_to_minor() {
+  setup
+  . "$ROOT/lib/diff.sh"
+  echo '["a.ts RIGHT 3"]' > "$SIFT_HOME/addr.json"
+  echo '{"findings":[
+    {"path":"a.ts","line":3,"severity":"P1","kind":"bug","title":"in","body":"b"},
+    {"path":"a.ts","line":3,"severity":"P2","kind":"bug","title":"minor, anchored","body":"b"},
+    {"path":null,"severity":"P2","kind":"bug","title":"minor, no line","body":"b"},
+    {"path":null,"severity":"P1","kind":"bug","title":"wide","body":"b"}]}' > "$SIFT_HOME/n.json"
+  diff_split_findings "$SIFT_HOME/n.json" "$SIFT_HOME/addr.json" "$SIFT_HOME/split.json"
+  eq '["in"] ["wide"] ["minor, anchored","minor, no line"]' \
+    "$(jq -c '[.inline[].title]' "$SIFT_HOME/split.json") $(jq -c '[.demoted[].title]' "$SIFT_HOME/split.json") $(jq -c '[.minor[].title]' "$SIFT_HOME/split.json")" || return 1
+  teardown
+}
+
+test_inline_body_has_badge_and_kind_tag() {
+  setup
+  . "$ROOT/lib/render.sh"
+  local f body first badge
+  badge='<img src="https://raw.githubusercontent.com/Wisammad/sift/main/share/ui/badges/p1.svg" alt="P1" width="20" height="20" align="top">'
+  f='{"id":"aa","severity":"P1","kind":"rule","title":"Breaks the rule","body":"Why.","suggestion":"fixed()"}'
+  body="$(render_inline_body "$f" codex m 7 abc)"
+  first="$(printf '%s\n' "$body" | sed -n 2p)"
+  eq "$badge **Breaks the rule** · repo rule" "$first" || return 1
+  printf '%s' "$body" | head -1 | grep -q '"severity":"P1","kind":"rule"' || { echo "kind missing from the marker"; return 1; }
+  printf '%s' "$body" | grep -q '^```suggestion$' || return 1
+  # a bug carries no tag, a question says so
+  body="$(render_inline_body "$(printf '%s' "$f" | jq -c '.kind = "bug" | .severity = "P0"')" codex m 7 abc)"
+  eq '**Breaks the rule**' "$(printf '%s\n' "$body" | sed -n 2p | sed 's/^<img[^>]*> //')" || return 1
+  body="$(render_inline_body "$(printf '%s' "$f" | jq -c '.kind = "question"')" codex m 7 abc)"
+  printf '%s\n' "$body" | sed -n 2p | grep -q '\*\*Breaks the rule\*\* · question$' || return 1
+  teardown
+}
+
+test_review_body_lists_findings_with_diff_anchors() {
+  setup
+  . "$ROOT/lib/render.sh"
+  jq -n '{summary:"#### CODEX — independent review\n\nsays hi",findings:[
+    {id:"p1b",severity:"P1",kind:"bug",path:"src/b.ts",line:5,side:"RIGHT",title:"Second [one]",body:"b"},
+    {id:"p2a",severity:"P2",kind:"bug",path:"src/c.ts",line:9,side:"RIGHT",title:"Tiny thing",body:"minor body"},
+    {id:"p0a",severity:"P0",kind:"bug",path:"src/z.ts",line:20,side:"LEFT",title:"First",body:"b"},
+    {id:"p1a",severity:"P1",kind:"rule",path:"src/a.ts",line:7,side:"RIGHT",title:"Second a",body:"b"}]}' > "$SIFT_HOME/norm.json"
+  jq -n '{inline:[],demoted:[],minor:[{path:"src/c.ts",line:9,title:"Tiny thing",body:"minor body"}]}' > "$SIFT_HOME/split.json"
+  echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
+  local body sha
+  body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main codex m me "$SIFT_HOME/files.json" COMMENT '' '' acme/repo)"
+  # P0 first, then P1 by path; the P2 is not in the list
+  eq "First|Second a|Second one" "$(printf '%s\n' "$body" | grep '^- <img' | sed 's/.*\[\(.*\)\](http.*/\1/' | tr '\n' '|' | sed 's/|$//')" || return 1
+  # GitHub names a file's anchor by the sha256 of its path (LEFT lines use L)
+  sha="$(printf '%s' 'src/z.ts' | shasum -a 256 | cut -d' ' -f1)"
+  printf '%s' "$body" | grep -qF "[First](https://github.com/acme/repo/pull/7/files#diff-${sha}L20) · \`src/z.ts:20\`" \
+    || { echo "anchor wrong"; printf '%s\n' "$body" | grep First; return 1; }
+  printf '%s' "$body" | grep -qF '<details><summary>1 minor note(s) (P2), not posted as line comments</summary>' || return 1
+  printf '%s' "$body" | grep -qF 'minor body' || return 1
+  printf '%s' "$body" | grep -qF '<details><summary>What each reviewer said</summary>' || return 1
+  # the P2 id is still recorded as posted, and one P0 blocks the merge
+  printf '%s' "$body" | grep -q '"findingIds":\["p1b","p2a","p0a","p1a"\]' || { echo "ids"; return 1; }
+  printf '%s' "$body" | grep -qF 'Sift blocks the merge.' || return 1
+  teardown
+}
+
+test_p2_only_pass_does_not_loop_or_count_as_posted() (
+  setup
+  . "$ROOT/lib/engine.sh"
+  engine_sweep_pass() { sweep_stub_pass "$@"; }
+  local out
+  sweep_script minor3 minor3
+  out="$(engine_sweep acme/repo 42 2>&1)"
+  eq 1 "$(sweep_passes)" || { echo "the sweep went on after a P2-only pass"; return 1; }
+  printf '%s\n' "$out" | grep -q 'findings   0 posted  (pass 1: 0) · 3 minor notes (P2)' \
+    || { printf '%s\n' "$out" | grep findings; return 1; }
+  printf '%s\n' "$out" | grep -q 'totals     3 P2 across 1 pass(es)' || return 1
   teardown
 )
 
@@ -2182,6 +2375,17 @@ t "providers: claude effort only when set" test_claude_effort_is_passed_only_whe
 t "providers: a gateway serves the claude and codex reviewers" test_a_gateway_serves_the_claude_and_codex_reviewers
 t "verifier: drops only what it refutes" test_verifier_drops_only_refuted
 t "verifier: one key per candidate"     test_verifier_keys_each_candidate
+t "verifier: duplicate of a candidate merges reviewers" test_verifier_duplicate_of_a_candidate_merges_reviewers
+t "verifier: duplicate of a posted finding is dropped" test_verifier_duplicate_of_a_posted_finding_is_dropped
+t "verifier: duplicate of a refuted candidate is listed" test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed
+t "verifier: bad duplicate answers are rejected" test_verifier_rejects_a_bad_duplicate_answer
+t "verifier: sees the findings already posted" test_verifier_sees_the_findings_already_posted
+t "findings: old severity or no kind rejected" test_validate_rejects_old_severity_and_missing_kind
+t "markers: old severities still read back" test_old_severity_markers_still_read_back
+t "diff: P2 goes to minor, never inline"  test_split_routes_p2_to_minor
+t "render: badge and kind tag inline"     test_inline_body_has_badge_and_kind_tag
+t "render: findings list with diff anchors" test_review_body_lists_findings_with_diff_anchors
+t "sweep: a P2-only pass ends the sweep"  test_p2_only_pass_does_not_loop_or_count_as_posted
 t "verifier: no candidates, no call"      test_verifier_is_not_called_without_candidates
 t "verifier: no code, no verdict"        test_verifier_needs_the_code
 t "verifier: failure posts nothing"       test_verifier_failure_changes_nothing

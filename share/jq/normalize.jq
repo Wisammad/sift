@@ -6,7 +6,7 @@
 # already posted.
 
 def sevrank:
-  { "blocker": 0, "convention": 1, "risk": 2, "question": 3, "nit": 4 }[.] // 9;
+  { "P0": 0, "P1": 1, "P2": 2 }[.] // 9;
 
 # The two verdict fields are ADVISORY (a header hint and a secondary "does it do
 # what the ticket asked" note), and different models phrase them differently:
@@ -50,7 +50,9 @@ def canon_suggested:
           start_line: (if (.start_line | type) == "number" and .start_line > 0 then (.start_line | floor) else null end),
           side:       (if (.side // "RIGHT") == "LEFT" then "LEFT" else "RIGHT" end),
           start_side: (if (.start_side // null) == "LEFT" then "LEFT" else null end),
-          severity:   (.severity // "risk"),
+          # severity and kind are gated by validate.jq: nothing here invents a missing one.
+          severity:   .severity,
+          kind:       .kind,
           title:      ((.title // (.body | split("\n")[0])) | .[0:120]),
           body:       (.body | ltrimstr("\n") | rtrimstr("\n")),
           suggestion: (if (.suggestion // "") == "" then null else .suggestion end)

@@ -4,7 +4,7 @@
 # Usage: jq -e -f validate.jq findings.json >/dev/null
 #
 # It gates STRUCTURE and the fields that actually decide what gets posted
-# (finding severity, non-empty body). It does NOT gate the advisory verdict
+# (finding severity and kind, non-empty body). It does NOT gate the advisory verdict
 # vocabulary: `suggested_verdict` and `intent_note.verdict` are coerced to the
 # canonical set in normalize.jq, so rejecting a synonym here would only burn a
 # retry and can fail an otherwise-good review (Grok 4.5 says "matches", not
@@ -24,8 +24,10 @@ if type != "object" then bad("root is not an object") else . end
 # when findings is empty, so `jq -e` would exit non-zero and reject a perfectly
 # valid clean review. An array comprehension always produces exactly one value.
 | ( [ .findings[]
-    | if (.severity | IN("blocker","convention","risk","nit","question")) | not
+    | if (.severity | IN("P0","P1","P2")) | not
         then bad("finding.severity=\(.severity)") else . end
+    | if (.kind | IN("bug","rule","question")) | not
+        then bad("finding.kind=\(.kind)") else . end
     | if (.body | type) != "string" or ((.body | length) == 0)
         then bad("finding.body is empty") else . end
     | if (.title != null) and ((.title | type) != "string")
