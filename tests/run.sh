@@ -1573,6 +1573,8 @@ JSON
   printf '%s' "$body" | grep -q 'did not review' && { echo "said the reviewer did not review"; return 1; }
   # one line for the commit, without the provider/model soup
   printf '%s' "$body" | grep -qxF '`abc` · 1 files, +1 −0 against `main`' || { printf '%s\n' "$body" | grep files; return 1; }
+  # nothing found: the verdict says so, no counts line repeats it
+  printf '%s' "$body" | grep -qx 'no findings' && { echo "\"no findings\" repeats the clean verdict"; return 1; }
 
   # A run with no independent reviewer left must say so in the review itself.
   jq '.independent = false | .note = "every available agent contributed; this is not independent"' \

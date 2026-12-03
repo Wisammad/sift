@@ -127,7 +127,8 @@ render_review_body() {
   printf '`%s` · %s files, +%s −%s against `%s`\n\n' \
     "$(trunc "$head" 7)" \
     "$(jq 'length' "$files" 2>/dev/null)" "$adds" "$dels" "$base"
-  printf '%s\n\n' "$(render_counts "$norm" badges)"
+  # The counts only when there is something to count: "Clean: nothing found." already says none.
+  [ "${total:-0}" -gt 0 ] 2>/dev/null && printf '%s\n\n' "$(render_counts "$norm" badges)"
 
   # The list a reader scans first: the line comments, P0 then P1, each linking to its line in
   # the PR's diff (GitHub names a file's diff anchor by the sha256 of its path). Findings with
