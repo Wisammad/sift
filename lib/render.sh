@@ -89,19 +89,29 @@ render_review_body() {
   printf '\n%s\n\n' "$(sift_badge "$SIFT_TAGLINE")"
 
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
-    local who contributors note independent
+    local who sat checked note independent
     # Who answered, with the model (owner: just who ran). Why another reviewer failed or was
     # skipped stays in the log's `reviewers:` line.
     who="$(jq -r '[.reviewers[] | select((has("ok") | not) or .ok) | .label + " `" + (.model // .provider) + "`"]
            | join(" · ")' "$plan" | tr -d '\000-\037')"
-    # Every agent that wrote code in the PR sat out, so say which.
-    contributors="$(jq -r '[(.contributors // [])[] | .label] | join(" and ")' "$plan")"
+    # The agents that wrote code in the PR and did not answer as a reviewer. One can still
+    # review when it is the only one left; the "not independent" line then says so.
+    sat="$(jq -r '[.reviewers[] | select((has("ok") | not) or .ok) | .provider] as $ran
+           | [(.contributors // [])[] | select(.provider as $p | $ran | index($p) | not) | .label]
+           | if length == 0 then "" else "written with " + join(" and ") + ", so "
+               + (if length > 1 then "they" else "it" end) + " did not review" end' "$plan")"
+    # The verifier ran only when there was something to check: a finding kept, or one dropped.
+    checked=""
+    if [ "${total:-0}" -gt 0 ] || { [ -s "$dropped" ] && [ "$(jq 'length' "$dropped")" -gt 0 ]; }; then
+      checked="**Checked by** \`$(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL")\`"
+    fi
     note="$(jq -r '.note // ""' "$plan" | tr -d '\000-\037')"
     independent="$(jq -r 'if has("independent") then .independent else true end' "$plan")"
-    printf '> **Reviewers:** %s<br>\n' "$who"
-    printf '> **Checked by** `%s`' "$(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL")"
-    [ -n "$contributors" ] && printf ' · written with %s, so %s not review' "$contributors" \
-      "$(jq -r 'if ((.contributors // []) | length) > 1 then "they did" else "it did" end' "$plan")"
+    printf '> **Reviewers:** %s' "$who"
+    if [ -n "$checked" ] && [ -n "$sat" ]; then printf '<br>\n> %s · %s' "$checked" "$sat"
+    elif [ -n "$checked" ]; then printf '<br>\n> %s' "$checked"
+    elif [ -n "$sat" ]; then printf '<br>\n> W%s' "${sat#w}"
+    fi
     printf '\n'
     if [ "$independent" = false ]; then
       printf '>\n> **Not an independent review.** %s\n' "$note"

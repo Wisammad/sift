@@ -1560,8 +1560,17 @@ JSON
   printf '%s' "$body" | grep -qxF '> **Reviewers:** Cursor `cursor-test`<br>' \
     || { echo "only who answered is listed"; printf '%s\n' "$body" | grep Reviewers; return 1; }
   printf '%s' "$body" | grep -q 'cursor-agent not installed' && { echo "a failure reason leaked into the review"; return 1; }
-  printf '%s' "$body" | grep -qF '> **Checked by** `claude-opus-5-5` · written with Claude and OpenAI Codex, so they did not review' \
-    || { printf '%s\n' "$body" | grep Checked; return 1; }
+  # Nothing was checked (no finding, none dropped): no "Checked by"; both authors sat out.
+  printf '%s' "$body" | grep -qxF '> Written with Claude and OpenAI Codex, so they did not review' \
+    || { printf '%s\n' "$body" | grep -i written; return 1; }
+  printf '%s' "$body" | grep -q 'Checked by' && { echo "claimed a check that did not run"; return 1; }
+  # A finding was checked; Claude wrote the PR and is also the one that reviewed: it did review.
+  echo '{"summary":"s","findings":[{"id":"x","severity":"P1","kind":"bug","path":"a","line":1,"title":"t","body":"b"}]}' > "$SIFT_HOME/norm1.json"
+  echo '{"contributors":[{"provider":"claude","label":"Claude"}],"independent":false,"note":"only Claude was left","reviewers":[{"provider":"claude","label":"Claude","model":"opus","ok":true}]}' > "$SIFT_HOME/plan1.json"
+  body="$(render_review_body "$SIFT_HOME/norm1.json" "$SIFT_HOME/split.json" 7 abc main \
+    claude claude/opus me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan1.json")"
+  printf '%s' "$body" | grep -qxF '> **Checked by** `claude-opus-5-5`' || { printf '%s\n' "$body" | grep -i checked; return 1; }
+  printf '%s' "$body" | grep -q 'did not review' && { echo "said the reviewer did not review"; return 1; }
   # one line for the commit, without the provider/model soup
   printf '%s' "$body" | grep -qxF '`abc` · 1 files, +1 −0 against `main`' || { printf '%s\n' "$body" | grep files; return 1; }
 
@@ -1592,7 +1601,7 @@ JSON
     'codex+cursor' 'codex/codex + cursor/cursor' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
   printf '%s' "$body" | grep '^> \*\*Reviewers:' | grep -qi 'opus' \
     && { echo "claimed the Opus fallback route when it was not used"; return 1; }
-  printf '%s' "$body" | grep -qF '> **Reviewers:** OpenAI Codex `codex` · Cursor `cursor`<br>' || return 1
+  printf '%s' "$body" | grep -qxF '> **Reviewers:** OpenAI Codex `codex` · Cursor `cursor`' || return 1
 
   # When the plan DID take the Claude+Opus branch, the banner must still say so.
   jq '.reviewers = [{provider:"claude",label:"Claude Opus 5",modelOverride:"opus",model:"claude",ok:true},
