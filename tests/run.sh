@@ -1484,9 +1484,9 @@ test_sift_voice_covers_every_verdict() {
   eq "$(sift_verdict_img fulfils) Clean: nothing found." "$a" || return 1
   # Must be true of the counts that produced it: this line fires for a lone
   # convention hit too, so it cannot claim an exception was smelled.
-  eq "Sift has notes."                         "$b" || return 1
-  eq "Sift blocks the merge."                 "$c" || return 1
-  eq "Sift approves."            "$d" || return 1
+  eq "$(sift_verdict_img incomplete) Sift has notes." "$b" || return 1
+  eq "$(sift_verdict_img diverges) Sift blocks the merge." "$c" || return 1
+  eq "$(sift_verdict_img fulfils) Sift approves." "$d" || return 1
   # non-numeric input must not crash the review render
   [ -n "$(sift_verdict_line "" "" COMMENT)" ] || return 1
   teardown

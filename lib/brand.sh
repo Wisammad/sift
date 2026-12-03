@@ -71,13 +71,14 @@ sift_verdict_img() {
 #   sift_verdict_line <P0 count> <total> <event>
 sift_verdict_line() {
   local blockers="${1:-0}" total="${2:-0}" event="${3:-COMMENT}"
+  # Never plain text (owner): a red X blocks, a ! has notes, a green tick is clean.
   if [ "$event" = "APPROVE" ]; then
-    printf '%s' "Sift approves."
+    printf '%s Sift approves.' "$(sift_verdict_img fulfils)"
   elif [ "${blockers:-0}" -gt 0 ] 2>/dev/null; then
-    printf '%s' "Sift blocks the merge."
+    printf '%s Sift blocks the merge.' "$(sift_verdict_img diverges)"
   elif [ "${total:-0}" -gt 0 ] 2>/dev/null; then
-    printf '%s' "Sift has notes."
+    printf '%s Sift has notes.' "$(sift_verdict_img incomplete)"
   else
-    printf '%s Clean: nothing found.' "$(sift_verdict_img fulfils)"   # owner: a green tick
+    printf '%s Clean: nothing found.' "$(sift_verdict_img fulfils)"
   fi
 }
