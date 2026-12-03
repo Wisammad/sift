@@ -87,10 +87,10 @@ provider_codex_review() {
     "$bin" "$@" - \
       > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$pf" &
   fi
-  sift_wait_limited $! || rc=$?
+  sift_wait_limited $! "$raw/stderr.txt" || rc=$?
 
   SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
-  [ "$rc" = 124 ] && return 124   # the hour limit stopped it; sift_wait_limited set the reason
+  case "$rc" in 124|125) return "$rc" ;; esac   # the hour or a usage limit stopped it; sift_wait_limited set the reason
   SIFT_P_MODEL="${model:-codex-default}"
   SIFT_P_COST_KNOWN=false
   SIFT_P_COST_USD=0

@@ -42,8 +42,9 @@ sift version | help
 ```
 
 At the end of a sweep Sift prints a summary (passes, findings by priority, minor P2 notes counted apart, duration). The log line for each
-pass lists every reviewer with its time, and a failed reviewer says why, for example
-`opencode 3s failed (OpenCode Go usage limit reached)`.
+pass lists every reviewer with its time, and a failed reviewer says why. A reviewer whose plan has run out is
+skipped, not waited on: Sift reads its error output while it runs and stops it at the first out-of-usage message, for
+example `opencode 6s skipped (out of usage: Free usage limit reached …)`. Any run still going after an hour is stopped too.
 
 ## Priorities and comments
 
