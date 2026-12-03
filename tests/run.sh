@@ -1564,6 +1564,8 @@ JSON
   printf '%s' "$body" | grep -qxF '> Written with Claude and OpenAI Codex, so they did not review' \
     || { printf '%s\n' "$body" | grep -i written; return 1; }
   printf '%s' "$body" | grep -q 'Checked by' && { echo "claimed a check that did not run"; return 1; }
+  # nothing found: the verdict says so, no counts line repeats it
+  printf '%s' "$body" | grep -qx 'no findings' && { echo "\"no findings\" repeats the clean verdict"; return 1; }
   # A finding was checked; Claude wrote the PR and is also the one that reviewed: it did review.
   echo '{"summary":"s","findings":[{"id":"x","severity":"P1","kind":"bug","path":"a","line":1,"title":"t","body":"b"}]}' > "$SIFT_HOME/norm1.json"
   echo '{"contributors":[{"provider":"claude","label":"Claude"}],"independent":false,"note":"only Claude was left","reviewers":[{"provider":"claude","label":"Claude","model":"opus","ok":true}]}' > "$SIFT_HOME/plan1.json"
@@ -1573,8 +1575,6 @@ JSON
   printf '%s' "$body" | grep -q 'did not review' && { echo "said the reviewer did not review"; return 1; }
   # one line for the commit, without the provider/model soup
   printf '%s' "$body" | grep -qxF '`abc` · 1 files, +1 −0 against `main`' || { printf '%s\n' "$body" | grep files; return 1; }
-  # nothing found: the verdict says so, no counts line repeats it
-  printf '%s' "$body" | grep -qx 'no findings' && { echo "\"no findings\" repeats the clean verdict"; return 1; }
 
   # A run with no independent reviewer left must say so in the review itself.
   jq '.independent = false | .note = "every available agent contributed; this is not independent"' \
