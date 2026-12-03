@@ -68,6 +68,7 @@ done
 [ "$(cat)" = 'review input' ] || exit 9
 [ -n "${FAKE_CALLS:-}" ] && echo x >> "$FAKE_CALLS"
 [ "${FAKE_IGNORE_TERM:-0}" = 1 ] && trap '' TERM
+[ "${FAKE_QUOTA_HANG:-0}" = 1 ] && echo 'level=ERROR error.error="AI_APICallError: Free usage limit reached. Subscribe to keep going"' >&2
 sleep "${FAKE_SLEEP:-2}"
 if [ "${FAKE_REVIEW_FAIL:-0}" = 1 ]; then echo 'quota exhausted' >&2; exit 1; fi
 [ -z "$last" ] || printf '{"findings":[]}' > "$last"
@@ -102,6 +103,20 @@ SH
   eq 124 "$rc" || return 1
   [ $(( $(date +%s) - t0 )) -lt 20 ] || { echo "TERM-proof CLI outlived the limit"; return 1; }
   sleep 1; pgrep -f "sleep 37" >/dev/null && { echo "a TERM-proof process survived"; return 1; }
+  # A CLI that says it is out of usage and then hangs (opencode does) is stopped within
+  # seconds, not at the hour, and named as out of usage. One run, no retry.
+  unset FAKE_IGNORE_TERM; : > "$FAKE_CALLS"; export FAKE_QUOTA_HANG=1; rc=0; t0="$(date +%s)"
+  SIFT_REVIEWER_LIMIT_SECS=3600
+  findings_run cursor "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/out" "$raw" || rc=$?
+  eq 125 "$rc" || return 1
+  eq quota "$SIFT_P_ERRKIND" || return 1
+  case "$SIFT_P_ERRMSG" in "out of usage: "*"Free usage limit reached"*) ;; *) echo "reason: $SIFT_P_ERRMSG"; return 1 ;; esac
+  [ $(( $(date +%s) - t0 )) -lt 15 ] || { echo "the usage limit did not stop it"; return 1; }
+  eq 1 "$(wc -l < "$FAKE_CALLS" | tr -d ' ')" || return 1
+  sleep 1; pgrep -f "sleep 37" >/dev/null && { echo "the out-of-usage CLI's child survived"; return 1; }
+  # Only words that mean out of usage stop a run: a 429 in a timestamp does not.
+  printf 'ts=14:37:14.429Z level=ERROR tool read failed\n' > "$raw/other.txt"
+  sift_quota_line "$raw/other.txt" && { echo "an unrelated error line stopped a run"; return 1; }
   return 0
 )
 
@@ -666,6 +681,9 @@ test_reviewer_failure_reason_reaches_the_timings_line() (
   [ "$(reviewers_timings "$work" | wc -l | tr -d ' ')" = 1 ] || return 1
   reviewers_timings "$work" | grep -Eq 'failed \(OpenCode Go usage limit reached; x+…\)$' || return 1
   [ "$(reviewers_timings "$work" | wc -c | tr -d ' ')" -lt 140 ] || return 1
+  # Out of usage is a skip, not a failure of the review.
+  printf '{"provider":"opencode","ok":false,"kind":"quota","error":"out of usage: Free usage limit reached","durationMs":6000}\n' > "$work/meta-opencode.json"
+  eq "codex 4s ok, opencode 6s skipped (out of usage: Free usage limit reached)" "$(reviewers_timings "$work")" || return 1
   teardown
 )
 
@@ -701,7 +719,7 @@ JSON
   findings_run() { SIFT_P_ERRKIND=quota; SIFT_P_ERRMSG="out of usage"; return 1; }
   reviewer_run_one cursor "" "$work/prompt" "$work" "$work" && return 1
   # Real seconds: the codex stub above waits for cursor to start, so it can cross one.
-  reviewers_timings "$work" | grep -Eqx 'codex [0-9]+s ok, cursor [0-9]+s failed \(out of usage\)' \
+  reviewers_timings "$work" | grep -Eqx 'codex [0-9]+s ok, cursor [0-9]+s skipped \(out of usage\)' \
     || { echo "unexpected timings line: $(reviewers_timings "$work")"; return 1; }
   teardown
 )

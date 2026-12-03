@@ -44,14 +44,17 @@ provider_opencode_review() {
 
   # The `plan` agent is opencode's read-only one: the review reads the scratch
   # clone and must not edit it. The prompt goes on stdin, since a whole diff can
-  # exceed Linux's 128 KiB limit for a single argument.
+  # exceed Linux's 128 KiB limit for a single argument. Out of usage, opencode logs the
+  # error and hangs with nothing on stdout or stderr, so its errors go to stderr, where
+  # sift_wait_limited sees them. A set --title skips the extra model call that names the session.
   ( cd "$dir" 2>/dev/null || exit 1
-    "$bin" run --agent plan --format json --model "$model" \
+    "$bin" run --agent plan --format json --model "$model" --title "sift review" \
+      --print-logs --log-level ERROR \
       > "$raw/stdout.json" 2> "$raw/stderr.txt" < "$pf"
-  ) & sift_wait_limited $! || rc=$?
+  ) & sift_wait_limited $! "$raw/stderr.txt" || rc=$?
 
   SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
-  [ "$rc" = 124 ] && return 124   # the hour limit stopped it; sift_wait_limited set the reason
+  case "$rc" in 124|125) return "$rc" ;; esac   # the hour or a usage limit stopped it; sift_wait_limited set the reason
   SIFT_P_MODEL="$model"
   SIFT_P_COST_KNOWN=false; SIFT_P_COST_USD=0
   SIFT_P_TOKENS_IN=0; SIFT_P_TOKENS_OUT=0; SIFT_P_TURNS=0

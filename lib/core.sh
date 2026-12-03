@@ -33,29 +33,47 @@ sift_tree_pids() {   # <pid> and every process under it
   echo "$1"
 }
 
-# sift_wait_limited <pid> — wait for a backgrounded CLI run; 124 when it hit the limit.
-# At the limit the whole tree, collected once, gets TERM and ten seconds later KILL: a
+# sift_wait_limited <pid> [stderr-file] — wait for a backgrounded CLI run; 124 when it hit
+# the hour limit, 125 when it said it is out of usage.
+# At the limit the whole tree, collected once, gets TERM, and KILL if still alive ten seconds later: a
 # CLI that ignores TERM outlives the subshell that started it, so it cannot be found
 # by walking from that subshell afterwards. A finished run cancels the watchdog by
 # killing its sleep before the flag is written.
+#
+# A CLI can also run out of its plan and then hang instead of exiting: opencode 1.18 logs
+# "Free usage limit reached" and waits. Given the run's stderr, the watchdog reads it every
+# 5 s and stops the run at the first out-of-usage line: 125, with that line as the reason,
+# so the reviewer is skipped in seconds instead of after the hour.
 sift_wait_limited() {
-  local pid="$1" flag="${RUNTMP:-/tmp}/.limit-$1" dog rc
-  rm -f "$flag"
-  ( sleep "$SIFT_REVIEWER_LIMIT_SECS" || exit 0
-    : > "$flag"
+  local pid="$1" err="${2:-}" flag="${RUNTMP:-/tmp}/.limit-$1" dog rc
+  rm -f "$flag" "$flag.why"
+  ( left="$SIFT_REVIEWER_LIMIT_SECS"
+    while [ "$left" -gt 0 ]; do
+      step=5; [ "$left" -lt 5 ] && step="$left"
+      sleep "$step" || exit 0
+      left=$((left - step))
+      [ -n "$err" ] && sift_quota_line "$err" > "$flag.why" && break
+    done
+    # The flag says why: empty is the hour limit, a line is the usage limit.
+    mv "$flag.why" "$flag" 2>/dev/null || : > "$flag"
     pids="$(sift_tree_pids "$pid")"
     for p in $pids; do kill -TERM "$p" 2>/dev/null; done
-    sleep 10
+    n=0; while [ "$n" -lt 10 ] && kill -0 $pids 2>/dev/null; do sleep 1; n=$((n + 1)); done
     for p in $pids; do kill -KILL "$p" 2>/dev/null; done ) &
   dog=$!
   wait "$pid"; rc=$?
   if [ -e "$flag" ]; then wait "$dog"; else sift_kill_tree "$dog"; wait "$dog" 2>/dev/null; fi
+  if [ "$rc" != 0 ] && [ -s "$flag" ]; then
+    SIFT_P_ERRKIND=quota; SIFT_P_ERRMSG="out of usage: $(tr -s '[:space:]' ' ' < "$flag")"
+    rm -f "$flag"
+    return 125
+  fi
   if [ "$rc" != 0 ] && [ -e "$flag" ]; then
     rm -f "$flag"
     SIFT_P_ERRKIND=timeout; SIFT_P_ERRMSG="no answer after $(( SIFT_REVIEWER_LIMIT_SECS / 60 )) min, stopped"
     return 124
   fi
-  rm -f "$flag"
+  rm -f "$flag" "$flag.why"
   return "$rc"
 }
 

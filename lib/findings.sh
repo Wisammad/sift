@@ -127,8 +127,8 @@ findings_run() {
   if [ "$rc" -eq 0 ] && findings_validate "$tmp" "$errf"; then
     findings_normalize "$tmp" "$out"; return $?
   fi
-  # A transport failure or timeout is not something a reprompt can fix.
-  if [ "$rc" -eq 1 ] || [ "$rc" -eq 124 ]; then return "$rc"; fi
+  # A transport failure, timeout or used-up plan is not something a reprompt can fix.
+  if [ "$rc" -eq 1 ] || [ "$rc" -eq 124 ] || [ "$rc" -eq 125 ]; then return "$rc"; fi
 
   log "  output rejected ($(head -c 120 "$errf" 2>/dev/null)) — retrying once"
   local pf2="$raw/prompt-repair.txt"
