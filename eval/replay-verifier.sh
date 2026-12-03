@@ -34,7 +34,7 @@ n=0
 while IFS= read -r item <&3; do
   n=$((n + 1))
   slug="$(jq -r .slug <<<"$item")"; pr="$(jq -r .pr <<<"$item")"; sha="$(jq -r .headSha <<<"$item")"
-  base="$(sift_repo_dir "$slug")"; work="$out_dir/work-$n"; rm -rf "$work"; mkdir -p "$work/raw"
+  base="$(sift_repo_dir "$slug")"; work="$out_dir/work-$n"; rm -rf "$work"; mkdir -p "$work/raw"; echo '[]' > "$work/prior.json"
   if [ ! -d "$base/.git" ]; then engine_base_init "$slug" "$base" </dev/null || { record "$item" unfetchable "no base clone"; continue; }; fi
   engine_base_refresh "$base"
   git -C "$base" fetch --quiet origin "$sha" </dev/null 2>/dev/null
@@ -57,7 +57,7 @@ while IFS= read -r item <&3; do
   findings_restore_env
   secs=$(( ${SIFT_P_DURATION_MS:-0} / 1000 ))
   if [ "$rc" != 0 ]; then record "$item" error "${SIFT_P_ERRMSG:-failed}" "$secs" "${SIFT_P_COST_USD:-0}"; continue; fi
-  if ! verify_check "$work/out.json" "$work/norm.json"; then record "$item" error "invalid answer" "$secs" "${SIFT_P_COST_USD:-0}"; continue; fi
+  if ! verify_check "$work/out.json" "$work/norm.json" "$work/prior.json"; then record "$item" error "invalid answer" "$secs" "${SIFT_P_COST_USD:-0}"; continue; fi
   record "$item" "$(jq -r '.results[0].verdict' "$work/out.json")" "$(jq -r '.results[0].evidence' "$work/out.json")" \
     "$secs" "${SIFT_P_COST_USD:-0}"
   rm -rf "$work/repo"

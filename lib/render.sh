@@ -27,10 +27,12 @@ sift_footer() {
 # render_marker <type> <json-object>
 render_marker() { printf '<!-- %s:%s %s -->' "$SIFT_MARKER_NS" "$1" "$(printf '%s' "$2" | jq -c .)"; }
 
-# render_counts <findings.json> — "🔴 1 blocker · 🟠 2 convention"
+# render_counts <findings.json> [badges] — "1 P0 · 2 P1", or with `badges` the badge images.
 render_counts() {
-  local out
-  out="$(jq -r -f "$SHARE_DIR/jq/counts.jq" "$1" 2>/dev/null)"
+  local out imgs='{}'
+  [ "${2:-}" = badges ] && imgs="$(jq -nc --arg a "$(sift_priority_img P0)" --arg b "$(sift_priority_img P1)" \
+    --arg c "$(sift_priority_img P2)" '{P0:$a,P1:$b,P2:$c}')"
+  out="$(jq -r --argjson imgs "$imgs" -f "$SHARE_DIR/jq/counts.jq" "$1" 2>/dev/null)"
   # Never return empty: this goes straight into the review body, and a silent
   # failure here once shipped a literal "****" to a real pull request.
   if [ -n "$out" ]; then printf '%s' "$out"; else printf 'findings below'; fi
@@ -39,19 +41,21 @@ render_counts() {
 # render_inline_body <finding-json> <provider> <model> <pr> <head>
 render_inline_body() {
   local f="$1" provider="$2" model="$3" pr="$4" head="$5"
-  local sev title body sug marker agents
+  local sev kind tag="" title body sug marker agents
   sev="$(printf '%s'   "$f" | jq -r '.severity')"
+  kind="$(printf '%s'  "$f" | jq -r '.kind')"
   title="$(printf '%s' "$f" | jq -r '.title')"
   body="$(printf '%s'  "$f" | jq -r '.body')"
   sug="$(printf '%s'   "$f" | jq -r '.suggestion // ""')"
 
   agents="$(printf '%s' "$f" | jq -c '.reviewers // []' 2>/dev/null)"
   marker="$(render_marker finding "$(jq -nc \
-    --arg id "$(printf '%s' "$f" | jq -r '.id')" --arg sev "$sev" --arg m "$model" \
+    --arg id "$(printf '%s' "$f" | jq -r '.id')" --arg sev "$sev" --arg kind "$kind" --arg m "$model" \
     --argjson pr "$pr" --arg head "$head" --argjson reviewers "${agents:-[]}" \
-    '{v:1,id:$id,pr:$pr,headSha:$head,severity:$sev,model:$m,reviewers:$reviewers}')")"
+    '{v:1,id:$id,pr:$pr,headSha:$head,severity:$sev,kind:$kind,model:$m,reviewers:$reviewers}')")"
 
-  printf '%s\n%s **%s**\n\n%s\n' "$marker" "$(sift_severity_label "$sev")" "$title" "$body"
+  case "$kind" in rule) tag=" · repo rule" ;; question) tag=" · question" ;; esac
+  printf '%s\n%s **%s**%s\n\n%s\n' "$marker" "$(sift_priority_img "$sev")" "$title" "$tag" "$body"
   # A suggestion block only renders as applyable if it replaces exactly the
   # commented range, so only emit one when the model gave a clean replacement.
   if [ -n "$sug" ] && [ "$sug" != "null" ]; then
@@ -65,24 +69,27 @@ render_inline_body() {
   fi
 }
 
-# render_review_body <norm.json> <split.json> <pr> <head> <base> <provider> <model> <login> <files.json> <event> [plan] [dropped.json]
+# render_review_body <norm.json> <split.json> <pr> <head> <base> <provider> <model> <login> <files.json> <event> [plan] [dropped.json] [slug]
 render_review_body() {
   local norm="$1" split="$2" pr="$3" head="$4" base="$5" provider="$6" model="$7" login="$8" files="$9"
-  local event="${10:-COMMENT}" plan="${11:-}" dropped="${12:-}"
-  local ids counts adds dels blockers total
+  local event="${10:-COMMENT}" plan="${11:-}" dropped="${12:-}" slug="${13:-}"
+  local ids body_only counts adds dels blockers total
 
   ids="$(jq -c '[.findings[].id]' "$norm" 2>/dev/null)"
+  # Findings this body lists but no line comment holds (P2 notes, unanchored ones): the
+  # marker names them, so the next pass reads them back as posted (gh_prior_findings).
+  body_only="$(jq -c '[(.minor // [])[], (.demoted // [])[] | {id, severity, path, line, title}]' "$split" 2>/dev/null)"
   counts="$(jq -c '[.findings[]?.severity] | group_by(.) | map({key: .[0], value: length}) | from_entries' "$norm" 2>/dev/null)"
   adds="$(jq '[.[].additions] | add // 0' "$files" 2>/dev/null)"
   dels="$(jq '[.[].deletions] | add // 0' "$files" 2>/dev/null)"
-  blockers="$(jq '[.findings[]? | select(.severity=="blocker")] | length' "$norm" 2>/dev/null)"
+  blockers="$(jq '[.findings[]? | select(.severity=="P0")] | length' "$norm" 2>/dev/null)"
   total="$(jq '.findings | length' "$norm" 2>/dev/null)"
 
   render_marker review "$(jq -nc \
     --arg bot "$SIFT_SHORT" --arg p "$provider" --arg m "$model" --argjson pr "$pr" \
     --arg head "$head" --arg by "$login" --argjson at "$(now_epoch)" \
-    --argjson counts "${counts:-{\}}" --argjson ids "${ids:-[]}" \
-    '{v:1,type:"review",bot:$bot,provider:$p,model:$m,pr:$pr,headSha:$head,by:$by,at:$at,counts:$counts,findingIds:$ids}')"
+    --argjson counts "${counts:-{\}}" --argjson ids "${ids:-[]}" --argjson bodyOnly "${body_only:-[]}" \
+    '{v:1,type:"review",bot:$bot,provider:$p,model:$m,pr:$pr,headSha:$head,by:$by,at:$at,counts:$counts,findingIds:$ids,bodyOnly:$bodyOnly}')"
   printf '\n%s\n\n' "$(sift_badge "$SIFT_TAGLINE")"
 
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
@@ -136,10 +143,33 @@ render_review_body() {
   printf '`%s/%s` · inspected `%s` — %s files, +%s −%s against `%s`\n\n' \
     "$provider" "$model" "$(trunc "$head" 7)" \
     "$(jq 'length' "$files" 2>/dev/null)" "$adds" "$dels" "$base"
-  printf '**%s**\n\n' "$(render_counts "$norm")"
+  printf '%s\n\n' "$(render_counts "$norm" badges)"
 
-  local summary; summary="$(jq -r '.summary // ""' "$norm")"
-  [ -n "$summary" ] && printf '%s\n\n' "$summary"
+  # The list a reader scans first: the line comments, P0 then P1, each linking to its line in
+  # the PR's diff (GitHub names a file's diff anchor by the sha256 of its path). Findings with
+  # no line have their own section below, so none is listed twice.
+  local sev path line side ptitle anchor
+  if [ -n "$slug" ] && jq -e '(.inline // []) | length > 0' "$split" >/dev/null 2>&1; then
+    printf '**Findings**\n\n'
+    jq -r '(.inline // []) | sort_by([.severity, .path, .line])[]
+      | [.severity, .path, .line, (.side // "RIGHT"),
+         (.title | gsub("[\n\r]+"; " ") | gsub("\\[|\\]"; ""))] | map(tostring) | join("\u001f")' "$split" |
+    while IFS=$'\037' read -r sev path line side ptitle; do
+      anchor="#diff-$(sift_sha256 "$path")$([ "$side" = LEFT ] && echo L || echo R)$line"
+      printf -- '- %s [%s](https://github.com/%s/pull/%s/files%s) · `%s:%s`\n' \
+        "$(sift_priority_img "$sev")" "$ptitle" "$slug" "$pr" "$anchor" "$path" "$line"
+    done
+    printf '\n'
+  fi
+
+  # P2 is never an inline comment: listed here, so it is read and not forgotten.
+  local nmin; nmin="$(jq '.minor | length' "$split" 2>/dev/null || echo 0)"
+  if [ "${nmin:-0}" -gt 0 ]; then
+    printf '<details><summary>%s minor note(s) (P2), not posted as line comments</summary>\n\n' "$nmin"
+    jq -r '.minor[] | "- `\(.path // "repo")\(if .line then ":\(.line)" else "" end)` — **\(.title)**\n\n  \(.body | gsub("\n"; "\n  "))\n"' \
+      "$split" 2>/dev/null
+    printf '\n</details>\n\n'
+  fi
 
   # Findings that couldn't be anchored to a diff line are reported here rather
   # than silently dropped.
@@ -157,6 +187,9 @@ render_review_body() {
     jq -r '.[] | "- **\(.title | gsub("[\n\r]+"; " "))** — \(.verdict): \(.evidence | gsub("[\n\r]+"; " "))"' "$dropped"
     printf '\n</details>\n\n'
   fi
+
+  local summary; summary="$(jq -r '.summary // ""' "$norm")"
+  [ -n "$summary" ] && printf '<details><summary>What each reviewer said</summary>\n\n%s\n\n</details>\n\n' "$summary"
 
   printf -- '---\n%s\n' "$(sift_footer "$login")"
 }

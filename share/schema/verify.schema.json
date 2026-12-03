@@ -13,8 +13,9 @@
         "required": ["id", "verdict", "severity", "evidence"],
         "properties": {
           "id": { "type": "string" },
-          "verdict": { "type": "string", "enum": ["confirmed", "refuted", "unsure"] },
-          "severity": { "type": "string", "enum": ["blocker", "convention", "risk", "nit", "question"] },
+          "verdict": { "type": "string", "enum": ["confirmed", "refuted", "unsure", "duplicate"] },
+          "severity": { "type": "string", "enum": ["P0", "P1", "P2"] },
+          "same_as": { "type": "string", "description": "Only for a duplicate: the candidate key (c1..cN) or the [id] of an already-posted finding it repeats." },
           "evidence": { "type": "string", "description": "One or two sentences with file:line." }
         }
       }

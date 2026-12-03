@@ -4,6 +4,7 @@
 #
 # Unanchorable findings are DEMOTED into the review body, never dropped: a real
 # problem on a line outside the diff is still worth telling the author about.
+# P2 never becomes an inline comment: it goes to `minor`, listed in the review body.
 #
 # Note the `. as $f` binding: inside `$set | index(...)` the input becomes $set,
 # so the finding's own fields must be captured before that pipe.
@@ -22,5 +23,6 @@
             and (($f.start_line == null) or has_anchor($f.path; $sside; $f.start_line))
         )}
     )
-  | { inline:  [ .[] | select(._ok)       | del(._ok) ],
-      demoted: [ .[] | select(._ok | not) | del(._ok) ] }
+  | { inline:  [ .[] | select(._ok and .severity != "P2")       | del(._ok) ],
+      demoted: [ .[] | select((._ok | not) and .severity != "P2") | del(._ok) ],
+      minor:   [ .[] | select(.severity == "P2")                  | del(._ok) ] }

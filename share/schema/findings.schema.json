@@ -22,7 +22,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["severity", "title", "body"],
+        "required": ["severity", "kind", "title", "body"],
         "properties": {
           "path": { "type": "string", "description": "Repo-relative path of the changed file. Omit only for repo-wide findings." },
           "line": { "type": "integer", "description": "Line number in the NEW file (or old file when side is LEFT). For a range, the LAST line." },
@@ -31,11 +31,16 @@
           "start_side": { "type": "string", "enum": ["RIGHT", "LEFT"] },
           "severity": {
             "type": "string",
-            "enum": ["blocker", "convention", "risk", "nit", "question"],
-            "description": "blocker = bug/regression or a rule the repo says to block on; convention = violates a required repo standard; risk = plausible problem worth confirming; nit = minor; question = needs author input."
+            "enum": ["P0", "P1", "P2"],
+            "description": "P0 = must fix before merge (breaks something users or the system rely on, loses or corrupts data or money, opens a security hole); P1 = should fix (a real bug in a narrower case, or a broken rule the repo marks as required); P2 = consider (minor or stylistic)."
           },
-          "title": { "type": "string", "description": "Short imperative summary, under ~80 chars." },
-          "body": { "type": "string", "description": "The comment. Explain the problem and the fix. Markdown." },
+          "kind": {
+            "type": "string",
+            "enum": ["bug", "rule", "question"],
+            "description": "bug = something fails; rule = breaks a required repo standard; question = needs the author's answer."
+          },
+          "title": { "type": "string", "description": "What goes wrong, in at most 8 words." },
+          "body": { "type": "string", "description": "At most about 70 words: the concrete trigger in 1-3 sentences, then one sentence on the fix. Markdown." },
           "suggestion": { "type": "string", "description": "Optional replacement code for exactly the commented line range. Omit unless it applies cleanly." }
         }
       }
