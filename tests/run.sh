@@ -2398,6 +2398,25 @@ composer-2.5" "$(cat "$seen")" || return 1
   teardown
 }
 
+test_opencode_log_level_matches_the_cli() {
+  setup
+  . "$ROOT/lib/providers.sh"; providers_load
+  local fake="$SIFT_HOME/opencode" raw="$SIFT_HOME/raw" level
+  mkdir -p "$raw"; : > "$SIFT_HOME/prompt"
+  printf '#!/bin/sh\nif [ "$2" = --help ]; then printf "%%s\\n" "$FAKE_HELP"; exit 0; fi\nprintf "%%s\\n" "$*" > "$FAKE_ARGS"; cat >/dev/null; exit 1\n' > "$fake"
+  chmod +x "$fake"
+  provider_opencode_bin() { printf '%s' "$SIFT_HOME/opencode"; }
+  export FAKE_ARGS="$SIFT_HOME/args"
+  # 1.x lists the levels in capitals, 2.x in lower case, and each refuses the other's.
+  for level in ERROR error; do
+    if [ "$level" = ERROR ]; then export FAKE_HELP='--log-level  log level  [string] [choices: "DEBUG", "INFO", "WARN", "ERROR"]'
+    else export FAKE_HELP='--log-level <all|trace|debug|info|warn|warning|error|fatal|none>'; fi
+    provider_opencode_review "$SIFT_HOME/prompt" "$SIFT_HOME" "" "$SIFT_HOME/out.json" "$raw" >/dev/null 2>&1
+    grep -q -- "--log-level $level" "$FAKE_ARGS" || { echo "wanted $level, got: $(cat "$FAKE_ARGS")"; return 1; }
+  done
+  teardown
+}
+
 test_base_refresh_fetches_after_waiting() (
   setup
   . "$ROOT/lib/engine.sh"
@@ -2579,6 +2598,7 @@ t "engine: a fixed bug that returns is raised" test_drop_posted_keeps_returning_
 t "close: prior-findings prefixes"       test_prior_findings_close_prefixes
 t "cursor: default is the latest grok fast" test_cursor_defaults_to_the_latest_grok_fast
 t "cursor: composer only once grok is out of usage" test_cursor_falls_back_to_composer_when_grok_is_out_of_usage
+t "opencode: log level spelled as the CLI wants" test_opencode_log_level_matches_the_cli
 t "cursor: unknown model falls back"     test_cursor_falls_back_when_the_cli_rejects_the_model
 t "engine: exact audits isolate checkout" test_exact_audits_use_isolated_checkouts
 t "security: no token reaches the model" test_no_token_reaches_the_model

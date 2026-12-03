@@ -40,16 +40,21 @@ provider_opencode_review() {
   bin="$(provider_opencode_bin)" || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="opencode not found"; return 1; }
   model="${SIFT_MODEL_OVERRIDE:-$(cfg_get '.providers.opencode.model' '')}"
   model="${model:-$SIFT_OPENCODE_DEFAULT_MODEL}"
+  # opencode 1.x takes `--log-level ERROR` and 2.x only `error`; each refuses the other's
+  # spelling before reviewing anything, so ask the installed CLI which one it is.
+  local level=error
+  "$bin" run --help 2>&1 | grep -q '"ERROR"' && level=ERROR
   t0="$(now_epoch)"
 
   # The `plan` agent is opencode's read-only one: the review reads the scratch
   # clone and must not edit it. The prompt goes on stdin, since a whole diff can
-  # exceed Linux's 128 KiB limit for a single argument. Out of usage, opencode logs the
+  # exceed Linux's 128 KiB limit for a single argument. Out of usage, opencode 1.x logs the
   # error and hangs with nothing on stdout or stderr, so its errors go to stderr, where
-  # sift_wait_limited sees them. A set --title skips the extra model call that names the session.
+  # sift_wait_limited sees them (2.x puts a model error on stdout and exits). A set --title
+  # skips the extra model call that names the session.
   ( cd "$dir" 2>/dev/null || exit 1
     "$bin" run --agent plan --format json --model "$model" --title "sift review" \
-      --print-logs --log-level ERROR \
+      --print-logs --log-level "$level" \
       > "$raw/stdout.json" 2> "$raw/stderr.txt" < "$pf"
   ) & sift_wait_limited $! "$raw/stderr.txt" || rc=$?
 
