@@ -143,7 +143,7 @@ post_fixed_replies() {
       # the thread stays open and `sift close` can still finish it. Resolve only after the
       # reply landed: a thread resolved without it would read as declined next pass.
       if ! gh api -X POST "repos/$slug/pulls/$pr/comments/$cid/replies" \
-          -f body="✅ no longer flagged as of \`$(trunc "$head" 7)\` — $SIFT_NAME" \
+          -f body="no longer flagged as of \`$(trunc "$head" 7)\` — $SIFT_NAME" \
           --silent >/dev/null 2>&1; then
         log "  could not post the fixed reply on comment $cid; thread left open" >&2
       elif th="$(gh_thread_for_comment "$slug" "$pr" "$cid" 2>/dev/null)"; then

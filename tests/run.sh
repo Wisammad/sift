@@ -1481,12 +1481,12 @@ test_sift_voice_covers_every_verdict() {
   b="$(sift_verdict_line 0 3 COMMENT)"
   c="$(sift_verdict_line 2 5 COMMENT)"
   d="$(sift_verdict_line 0 0 APPROVE)"
-  eq "Clean: nothing found."                  "$a" || return 1
+  eq "$(sift_verdict_img fulfils) Clean: nothing found." "$a" || return 1
   # Must be true of the counts that produced it: this line fires for a lone
   # convention hit too, so it cannot claim an exception was smelled.
-  eq "Sift has notes."                         "$b" || return 1
-  eq "Sift blocks the merge."                 "$c" || return 1
-  eq "Sift approves."            "$d" || return 1
+  eq "$(sift_verdict_img incomplete) Sift has notes." "$b" || return 1
+  eq "$(sift_verdict_img diverges) Sift blocks the merge." "$c" || return 1
+  eq "$(sift_verdict_img fulfils) Sift approves." "$d" || return 1
   # non-numeric input must not crash the review render
   [ -n "$(sift_verdict_line "" "" COMMENT)" ] || return 1
   teardown
@@ -1556,15 +1556,23 @@ JSON
   local body
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
     'codex+cursor' 'codex/gpt-test + cursor/cursor-test' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
-  printf '%s' "$body" | grep -qF 'Coding-agent contributor(s) detected' || return 1
-  # EVERY contributor is named, not just the top scorer.
-  printf '%s' "$body" | grep -q 'Claude' || return 1
-  printf '%s' "$body" | grep -q 'OpenAI Codex' || return 1
-  printf '%s' "$body" | grep -q 'Reviewers asked in parallel' || return 1
-  # A review that quietly lost a reviewer reads exactly like a complete one.
-  printf '%s' "$body" | grep -qF 'Did not report' \
-    || { echo "the review hid that a reviewer never reported"; return 1; }
-  printf '%s' "$body" | grep -q 'cursor-agent not installed' || return 1
+  # Only who answered, with its model; EVERY contributor is named.
+  printf '%s' "$body" | grep -qxF '> **Reviewers:** Cursor `cursor-test`<br>' \
+    || { echo "only who answered is listed"; printf '%s\n' "$body" | grep Reviewers; return 1; }
+  printf '%s' "$body" | grep -q 'cursor-agent not installed' && { echo "a failure reason leaked into the review"; return 1; }
+  # Nothing was checked (no finding, none dropped): no "Checked by"; both authors sat out.
+  printf '%s' "$body" | grep -qxF '> Written with Claude and OpenAI Codex, so they did not review' \
+    || { printf '%s\n' "$body" | grep -i written; return 1; }
+  printf '%s' "$body" | grep -q 'Checked by' && { echo "claimed a check that did not run"; return 1; }
+  # A finding was checked; Claude wrote the PR and is also the one that reviewed: it did review.
+  echo '{"summary":"s","findings":[{"id":"x","severity":"P1","kind":"bug","path":"a","line":1,"title":"t","body":"b"}]}' > "$SIFT_HOME/norm1.json"
+  echo '{"contributors":[{"provider":"claude","label":"Claude"}],"independent":false,"note":"only Claude was left","reviewers":[{"provider":"claude","label":"Claude","model":"opus","ok":true}]}' > "$SIFT_HOME/plan1.json"
+  body="$(render_review_body "$SIFT_HOME/norm1.json" "$SIFT_HOME/split.json" 7 abc main \
+    claude claude/opus me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan1.json")"
+  printf '%s' "$body" | grep -qxF '> **Checked by** `claude-opus-5-5`' || { printf '%s\n' "$body" | grep -i checked; return 1; }
+  printf '%s' "$body" | grep -q 'did not review' && { echo "said the reviewer did not review"; return 1; }
+  # one line for the commit, without the provider/model soup
+  printf '%s' "$body" | grep -qxF '`abc` · 1 files, +1 −0 against `main`' || { printf '%s\n' "$body" | grep files; return 1; }
 
   # A run with no independent reviewer left must say so in the review itself.
   jq '.independent = false | .note = "every available agent contributed; this is not independent"' \
@@ -1573,24 +1581,6 @@ JSON
     'codex' 'codex/gpt-test' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan2.json")"
   printf '%s' "$body" | grep -qF 'Not an independent review' \
     || { echo "a self-review was presented as an independent one"; return 1; }
-  teardown
-}
-
-test_render_only_claude_is_not_the_fallback() {
-  setup
-  . "$ROOT/lib/render.sh"
-  echo '{"summary":"s","findings":[]}' > "$SIFT_HOME/norm.json"
-  echo '{"inline":[],"demoted":[]}' > "$SIFT_HOME/split.json"
-  echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
-  local plan='{"contributor":{"detected":false},"contributors":[],"independent":true,"reviewers":[{"provider":"claude","label":"Claude Opus 5","modelOverride":"opus","model":"opus","ok":true,"error":""}]}' body
-  printf '%s' "$plan" | jq '.note = "Claude Opus 5 was requested as the only reviewer"' > "$SIFT_HOME/plan.json"
-  body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
-    claude claude/opus me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
-  printf '%s' "$body" | grep -q 'fallback route' && { echo "sift claude was posted as the fallback route"; return 1; }
-  printf '%s' "$plan" | jq '.note = ""' > "$SIFT_HOME/plan.json"
-  body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
-    claude claude/opus me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
-  printf '%s' "$body" | grep -q 'fallback route' || { echo "the real fallback lost its banner"; return 1; }
   teardown
 }
 
@@ -1609,9 +1599,9 @@ JSON
   local body
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
     'codex+cursor' 'codex/codex + cursor/cursor' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
-  printf '%s' "$body" | grep -qi 'opus' \
+  printf '%s' "$body" | grep '^> \*\*Reviewers:' | grep -qi 'opus' \
     && { echo "claimed the Opus fallback route when it was not used"; return 1; }
-  printf '%s' "$body" | grep -qF 'no recognized signature' || return 1
+  printf '%s' "$body" | grep -qxF '> **Reviewers:** OpenAI Codex `codex` · Cursor `cursor`' || return 1
 
   # When the plan DID take the Claude+Opus branch, the banner must still say so.
   jq '.reviewers = [{provider:"claude",label:"Claude Opus 5",modelOverride:"opus",model:"claude",ok:true},
@@ -1619,8 +1609,31 @@ JSON
     "$SIFT_HOME/plan.json" > "$SIFT_HOME/plan2.json"
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
     'claude+codex' 'claude/opus + codex/codex' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan2.json")"
-  printf '%s' "$body" | grep -qi 'opus' \
+  printf '%s' "$body" | grep '^> \*\*Reviewers:' | grep -qi 'opus' \
     || { echo "dropped the Opus fallback mention when it WAS used"; return 1; }
+  teardown
+}
+
+test_posted_text_has_no_emoji() {
+  # The owner's call: no coloured circles or other emoji in anything Sift posts.
+  setup
+  . "$ROOT/lib/render.sh"
+  local v body="" plan="$SIFT_HOME/plan.json"
+  for v in fulfils partial diverges unknown; do
+    body="$body$(render_intent_body "{\"verdict\":\"$v\",\"issue\":\"X-1\",\"body\":\"b\"}" 7 abc codex codex/m me)"
+  done
+  echo '{"summary":"s","findings":[]}' > "$SIFT_HOME/norm.json"
+  echo '{"inline":[],"demoted":[]}' > "$SIFT_HOME/split.json"
+  echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
+  echo '{"contributors":[{"label":"Claude"}],"independent":false,"note":"n","reviewers":[{"label":"OpenCode","ok":false,"kind":"quota","error":"out of usage"},{"label":"Cursor","ok":false,"error":"x"}]}' > "$plan"
+  body="$body$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT "$plan")"
+  printf '%s' "$body" | grep -q 'OpenCode' && { echo "a reviewer that did not answer is listed"; return 1; }
+  # each intent verdict carries its pixel badge instead
+  for v in fulfils incomplete diverges unknown; do
+    printf '%s' "$body" | grep -qF "share/ui/verdicts/$v.svg" || { echo "no $v badge"; return 1; }
+  done
+  printf '%s' "$body" | grep -qE '🔴|🟠|🟡|🟢|🔵|🟣|⚪|⚫|✅|❔|⚠|❌' && { echo "emoji in posted text"; return 1; }
+  grep -qE '🔴|🟠|🟡|🟢|🔵|🟣|⚪|⚫|✅|❔|⚠|❌' "$ROOT/lib/post.sh" && { echo "emoji in a posted reply"; return 1; }
   teardown
 }
 
@@ -2524,7 +2537,6 @@ t "reviewers: contributor signal strips backticks" test_contributor_signal_strip
 t "reviewers: one failure is survivable"   test_reviewers_survive_one_failure
 t "reviewers: spare tried when all fail"   test_reviewers_fallback_to_spare_provider
 t "engine: interrupt stops the run"     test_interrupt_stops_the_run
-t "render: sift claude is not the fallback" test_render_only_claude_is_not_the_fallback
 t "sweep: result files are per PR"      test_sweep_files_are_per_pr
 t "sweep: one-line totals by severity"    test_sweep_summary_totals_by_severity
 t "engine: base refresh fetches after waiting" test_base_refresh_fetches_after_waiting
@@ -2553,6 +2565,7 @@ t "markers: old severities still read back" test_old_severity_markers_still_read
 t "diff: P2 goes to minor, never inline"  test_split_routes_p2_to_minor
 t "render: badge and kind tag inline"     test_inline_body_has_badge_and_kind_tag
 t "render: findings list with diff anchors" test_review_body_lists_findings_with_diff_anchors
+t "render: no emoji in posted text"       test_posted_text_has_no_emoji
 t "sweep: a P2-only pass ends the sweep"  test_p2_only_pass_does_not_loop_or_count_as_posted
 t "verifier: no candidates, no call"      test_verifier_is_not_called_without_candidates
 t "verifier: no code, no verdict"        test_verifier_needs_the_code

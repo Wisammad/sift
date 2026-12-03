@@ -13,8 +13,10 @@ SIFT_EMOJI="🐰"   # terminal output only
 SIFT_REPO_URL="https://github.com/Wisammad/sift"
 # Derived, never written twice.
 SIFT_REPO_SLUG="${SIFT_REPO_URL#https://github.com/}"
-# The icon at the top of every posted review, served from this public repo.
-SIFT_ICON_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/sift.png\" width=\"20\" align=\"top\" alt=\"$SIFT_SHORT\">"
+# The pixel bunny and the SIFT block at the top of every posted review, served from this
+# public repo like the priority badges.
+SIFT_ICON_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/bunny.svg\" width=\"20\" height=\"20\" align=\"top\" alt=\"$SIFT_SHORT\">"
+SIFT_WORDMARK_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/wordmark.svg\" width=\"36\" height=\"20\" align=\"top\" alt=\"$SIFT_SHORT\">"
 
 # Hidden HTML marker prefix. Every artifact Sift posts carries one of:
 #   <!-- sift:review  {...} -->   the grouped review body
@@ -33,6 +35,9 @@ SIFT_MARKER_NS_LEGACY="goblin|bob"
 # Zen model (e.g. opencode/deepseek-v4.1-flash) needs credits on the account.
 SIFT_OPENCODE_DEFAULT_MODEL="opencode/deepseek-v4.1-flash-free"
 
+# The model that checks every candidate finding when verifier.model is not set.
+SIFT_VERIFIER_DEFAULT_MODEL="claude-opus-5-5"
+
 # Priority vocabulary: P0 = must fix before merge, P1 = should fix, P2 = consider (never an
 # inline comment). The order here IS the display/sort order.
 SIFT_SEVERITIES="P0 P1 P2"
@@ -42,6 +47,13 @@ sift_priority_img() {
   local p; p="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
   printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/badges/%s.svg" alt="%s" width="20" height="20" align="top">' \
     "$SIFT_REPO_SLUG" "$p" "$1"
+}
+
+# sift_verdict_img <fulfils|incomplete|diverges|unknown> — the intent verdict's badge, in the
+# same pixel style.
+sift_verdict_img() {
+  printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/verdicts/%s.svg" alt="%s" width="20" height="20" align="top">' \
+    "$SIFT_REPO_SLUG" "$1" "$1"
 }
 
 # --- Sift's voice ----------------------------------------------------
@@ -59,13 +71,14 @@ sift_priority_img() {
 #   sift_verdict_line <P0 count> <total> <event>
 sift_verdict_line() {
   local blockers="${1:-0}" total="${2:-0}" event="${3:-COMMENT}"
+  # Never plain text (owner): a red X blocks, a ! has notes, a green tick is clean.
   if [ "$event" = "APPROVE" ]; then
-    printf '%s' "Sift approves."
+    printf '%s Sift approves.' "$(sift_verdict_img fulfils)"
   elif [ "${blockers:-0}" -gt 0 ] 2>/dev/null; then
-    printf '%s' "Sift blocks the merge."
+    printf '%s Sift blocks the merge.' "$(sift_verdict_img diverges)"
   elif [ "${total:-0}" -gt 0 ] 2>/dev/null; then
-    printf '%s' "Sift has notes."
+    printf '%s Sift has notes.' "$(sift_verdict_img incomplete)"
   else
-    printf '%s' "Clean: nothing found."
+    printf '%s Clean: nothing found.' "$(sift_verdict_img fulfils)"
   fi
 }

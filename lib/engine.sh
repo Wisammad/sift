@@ -713,7 +713,7 @@ engine_dry_run() {
   echo "addressable lines: $(jq 'length' "$work/addr.json")"
   echo "review rules from: $(prompt_discover "$rules_dir" "$slug" 2>/dev/null | sed "s|$rules_dir/||" || echo '(built-in fallback)')"
   echo "ticket context:    $([ -s "$work/ticket.txt" ] && echo "$(wc -c < "$work/ticket.txt" | tr -d ' ') bytes" || echo none)"
-  echo "verifier:          $(cfg_get '.verifier.model' 'claude-opus-5-5') (would check every candidate finding after the reviewers)"
+  echo "verifier:          $(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL") (would check every candidate finding after the reviewers)"
   echo "verdict would be:  comment → (computed after findings)"
   echo
   echo "no model was called and nothing was posted."
