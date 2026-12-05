@@ -1463,16 +1463,18 @@ test_graph_section_lists_outside_uses_only() (
   # most files first, then most uses, then name
   eq 'alpha beta quoted ' "$(grep '^### ' <<<"$s" | sed 's/^### `\([^`]*\)`.*/\1/' | tr '\n' ' ')" || return 1
   # the byte budget cuts at a symbol and says how many were left out
-  cfg_set '.graph.maxBytes = 380'
+  # (a budget that fits the header and alpha, not beta: independent of the header's wording)
+  local max; max=$(( $(sed '/^### `beta`/,$d' "$w/graph.md" | wc -c) + 64 ))
+  cfg_set ".graph.maxBytes = $max"
   graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph2.md" || return 1
-  [ "$(wc -c < "$w/graph2.md")" -le 380 ] || { echo "over budget"; return 1; }
+  [ "$(wc -c < "$w/graph2.md")" -le "$max" ] || { echo "over budget"; return 1; }
   grep -qF '`alpha`' "$w/graph2.md" && grep -qF 'more symbols left out (graph.maxBytes)' "$w/graph2.md" || { cat "$w/graph2.md"; return 1; }
   # nothing outside uses the change: a heading and one sentence
   jq -n '[{filename:"lib/a.ts", patch:"@@ -24,2 +24,3 @@\n c\n+z\n c"}]' > "$w/f2.json"
   FAKE_CODEGRAPH_SQL="$ROOT/tests/fixtures/graph.sql"
   sqlite3 "$gbase.graph/.codegraph/codegraph.db" 'DELETE FROM edges WHERE target = "gamma"'
   graph_section "$gbase.graph/.codegraph/codegraph.db" "$w/f2.json" > "$w/none.md" || return 1
-  grep -qF 'Nothing outside this PR uses the code it changes.' "$w/none.md" || { cat "$w/none.md"; return 1; }
+  grep -qF 'The graph finds no use of the changed code outside this PR.' "$w/none.md" || { cat "$w/none.md"; return 1; }
   teardown
 )
 
