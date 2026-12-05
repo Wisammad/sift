@@ -167,6 +167,12 @@ prompt_build() {
     } >> "$out"
   fi
 
+  # The graph section sits beside the diff (both callers pass $work/diff.txt), so every
+  # reviewer and the verifier get it without a new argument.
+  if [ -s "$(dirname "$diff_file")/graph.md" ]; then
+    { cat "$(dirname "$diff_file")/graph.md"; printf '\n'; } >> "$out"
+  fi
+
   # --- the diff ---
   {
     printf '## The diff to review\n\n'
