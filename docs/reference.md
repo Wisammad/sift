@@ -69,6 +69,7 @@ The kind is `bug`, `rule` (breaks a required repo standard) or `question` (needs
 | `fanoutWorkers` | PRs swept at once on a `/pulls` run (default 3) |
 | `maxFindings` | most findings kept per review (default 25) |
 | `maxDiffBytes` | diff size sent to the reviewers (default 400000) |
+| `graph.enabled`, `graph.maxBytes` | off by default. On: every reviewer and the verifier are told, from a [CodeGraph](https://github.com/colbymchenry/codegraph) index of the PR head, which files the PR does not change use the code it does change; a graph that cannot be built fails the pass. `maxBytes` caps that section (default 20000). `sift doctor` checks `codegraph` 1.6.x and `sqlite3` |
 | `timeoutSecs` | used to age out abandoned locks (default 900); reviews themselves have no deadline |
 | `tmpRetentionDays` | days before abandoned scratch folders are removed (default 2) |
 

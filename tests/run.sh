@@ -37,7 +37,7 @@ setup() {
   SIFT_HOME="$(mktemp -d)"; export SIFT_HOME
   export SIFT_APP="$ROOT"
   # shellcheck source=/dev/null
-  for f in brand paths core config; do . "$ROOT/lib/$f.sh"; done
+  for f in brand paths core config graph; do . "$ROOT/lib/$f.sh"; done
   # AFTER sourcing, deliberately: core.sh widens PATH with /opt/homebrew, /usr/bin
   # and /bin IN FRONT, which shadowed every stub whose real counterpart exists on
   # this machine — gh, claude. The fixtures were on PATH but never
@@ -1426,6 +1426,115 @@ test_verifier_failure_changes_nothing() (
   teardown
 )
 
+# --- code graph ---
+# A base clone, a PR checkout one commit ahead of it, and the PR's files.json: a.ts has a
+# change in alpha, a deletion in beta and a context-only hunk in gamma; one file has a
+# quote in its name.
+_graph_fixture() {
+  w="$SIFT_HOME/w"; mkdir -p "$w"
+  gbase="$(sift_repo_dir acme/repo)"; gpr="$SIFT_HOME/pr-copy"
+  mkdir -p "$gbase"
+  git -C "$gbase" init -q . && echo x > "$gbase/f" && git -C "$gbase" add f \
+    && git -C "$gbase" -c user.name=t -c user.email=t@t commit -qm base || return 1
+  git clone -q "$gbase" "$gpr" && echo y > "$gpr/f" \
+    && git -C "$gpr" -c user.name=t -c user.email=t@t commit -qam pr || return 1
+  jq -n '[{filename:"lib/a.ts", patch:"@@ -4,3 +4,3 @@\n c\n-old\n+new\n c\n@@ -14,3 +14,2 @@\n c\n-gone\n c\n@@ -24,2 +24,2 @@\n c\n c"},
+          {filename:"lib/b.ts", patch:"@@ -0,0 +1 @@\n+x"},
+          {filename:"src/it'"'"'s.ts", patch:"@@ -0,0 +1,5 @@\n+a\n+b\n+c\n+d\n+e"}]' > "$w/files.json"
+}
+
+test_changed_lines_are_plus_and_deletion_points() (
+  setup; _graph_fixture
+  eq '[{"p":"lib/a.ts","s":5,"e":5},{"p":"lib/a.ts","s":15,"e":15},{"p":"lib/b.ts","s":1,"e":1},{"p":"src/it'"'"'s.ts","s":1,"e":5}]' \
+    "$(jq -c -f "$ROOT/share/jq/changed-lines.jq" "$w/files.json")" || return 1
+  teardown
+)
+
+test_graph_section_lists_outside_uses_only() (
+  setup; _graph_fixture
+  graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph.md" || { echo "$GRAPH_ERR"; return 1; }
+  local s; s="$(cat "$w/graph.md")"
+  grep -qF '### `alpha` (function, lib/a.ts:1) — 4 uses in 2 files' <<<"$s" || { echo "$s"; return 1; }
+  grep -qxF -- '- app/x.ts:5, 9' <<<"$s" || return 1
+  grep -qxF -- '- app/y.ts:1, 3' <<<"$s" || return 1
+  # a use from a file the PR changes, and a function touched only by context lines, stay out
+  grep -qF 'lib/b.ts:' <<<"$s" && { echo "a use inside the PR was listed"; return 1; }
+  grep -qF '`gamma`' <<<"$s" && { echo "a context-only hunk counted as a change"; return 1; }
+  # most files first, then most uses, then name
+  eq 'alpha beta quoted ' "$(grep '^### ' <<<"$s" | sed 's/^### `\([^`]*\)`.*/\1/' | tr '\n' ' ')" || return 1
+  # the byte budget cuts at a symbol and says how many were left out
+  cfg_set '.graph.maxBytes = 380'
+  graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph2.md" || return 1
+  [ "$(wc -c < "$w/graph2.md")" -le 380 ] || { echo "over budget"; return 1; }
+  grep -qF '`alpha`' "$w/graph2.md" && grep -qF 'more symbols left out (graph.maxBytes)' "$w/graph2.md" || { cat "$w/graph2.md"; return 1; }
+  # nothing outside uses the change: a heading and one sentence
+  jq -n '[{filename:"lib/a.ts", patch:"@@ -24,2 +24,3 @@\n c\n+z\n c"}]' > "$w/f2.json"
+  FAKE_CODEGRAPH_SQL="$ROOT/tests/fixtures/graph.sql"
+  sqlite3 "$gbase.graph/.codegraph/codegraph.db" 'DELETE FROM edges WHERE target = "gamma"'
+  graph_section "$gbase.graph/.codegraph/codegraph.db" "$w/f2.json" > "$w/none.md" || return 1
+  grep -qF 'Nothing outside this PR uses the code it changes.' "$w/none.md" || { cat "$w/none.md"; return 1; }
+  teardown
+)
+
+test_graph_path_with_a_quote_reaches_sqlite_as_data() (
+  setup; _graph_fixture
+  graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph.md" || { echo "$GRAPH_ERR"; return 1; }
+  grep -qF '### `quoted` (function, src/it'"'"'s.ts:1)' "$w/graph.md" || { cat "$w/graph.md"; return 1; }
+  # a name built to close the literal and run a statement, and one with a newline and a dot-command
+  jq -n '[{filename:"x'"'"'); DROP TABLE nodes; --", patch:"@@ -0,0 +1 @@\n+x"},
+          {filename:"a\n.shell touch /tmp/sift-pwned\nb", patch:"@@ -0,0 +1 @@\n+x"}]' > "$w/evil.json"
+  graph_section "$gbase.graph/.codegraph/codegraph.db" "$w/evil.json" > "$w/evil.md" || return 1
+  [ -e /tmp/sift-pwned ] && { rm -f /tmp/sift-pwned; echo "a path ran a command"; return 1; }
+  [ "$(sqlite3 "$gbase.graph/.codegraph/codegraph.db" 'SELECT count(*) FROM nodes')" -gt 0 ] || return 1
+  teardown
+)
+
+test_graph_calls_carry_the_telemetry_off_switches() (
+  setup; _graph_fixture
+  graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph.md" || { echo "$GRAPH_ERR"; return 1; }
+  graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph.md" || { echo "$GRAPH_ERR"; return 1; }
+  eq 2 "$(wc -l < "$SIFT_HOME/codegraph.calls" | tr -d ' ')" || return 1
+  grep -q '^init ' "$SIFT_HOME/codegraph.calls" && grep -q '^sync ' "$SIFT_HOME/codegraph.calls" || { cat "$SIFT_HOME/codegraph.calls"; return 1; }
+  eq 0 "$(grep -vc 'DO_NOT_TRACK=1 CODEGRAPH_TELEMETRY=0 CODEGRAPH_NO_UPDATE_CHECK=1$' "$SIFT_HOME/codegraph.calls")" || return 1
+  teardown
+)
+
+test_graph_failure_stops_the_pass() (
+  setup; _graph_fixture
+  FAKE_CODEGRAPH_FAIL=1 graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph.md" && { echo "a failed index passed"; return 1; }
+  case "$GRAPH_ERR" in "codegraph init failed: fake codegraph: boom"*) ;; *) echo "reason: $GRAPH_ERR"; return 1 ;; esac
+  [ -e "$w/graph.md" ] && { echo "a section was written anyway"; return 1; }
+  # the engine fails the pass before any reviewer runs, and posts no review
+  grep -qF 'engine_pass_write "the code graph failed: $GRAPH_ERR" 0 "$head"' "$ROOT/lib/engine.sh" \
+    || { echo "engine does not fail the pass on a graph failure"; return 1; }
+  # the lock is released on the failure path
+  [ -z "$(find "$STATE_LOCKS_DIR" -name 'graph-*' 2>/dev/null)" ] || { echo "lock left behind"; return 1; }
+  teardown
+)
+
+test_graph_off_by_default_and_not_in_the_prompt() (
+  setup; _graph_fixture
+  eq false "$(cfg_get '.graph.enabled' missing)" || return 1
+  # an older config gains the keys without losing its own values
+  jq -c '. + {maxFindings: 3} | del(.graph)' "$CONFIG" > "$CONFIG.old" && mv "$CONFIG.old" "$CONFIG"
+  cfg_backfill_defaults
+  eq "false 20000 3" "$(jq -r '"\(.graph.enabled) \(.graph.maxBytes) \(.maxFindings)"' "$CONFIG")" || return 1
+  # the engine only builds it when enabled; off means codegraph is never called
+  grep -qF "cfg_get '.graph.enabled' false)\" = true ] && ! graph_build" "$ROOT/lib/engine.sh" || { echo "graph is not gated"; return 1; }
+  [ -e "$SIFT_HOME/codegraph.calls" ] && return 1
+  . "$ROOT/lib/prompt.sh"
+  : > "$w/ticket.txt"; echo '{"number":1,"title":"t","body":"","base":"main","author":""}' > "$w/pr.json"; echo d > "$w/diff.txt"
+  prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/off.txt"
+  grep -qF 'Where the changed code is used' "$w/off.txt" && { echo "section present while off"; return 1; }
+  printf '## Where the changed code is used\n\nbody\n' > "$w/graph.md"
+  prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/on.txt"
+  local a b
+  a="$(grep -n 'Where the changed code is used' "$w/on.txt" | head -1 | cut -d: -f1)"
+  b="$(grep -n '## The diff to review' "$w/on.txt" | head -1 | cut -d: -f1)"
+  [ -n "$a" ] && [ "$a" -lt "$b" ] || { echo "section missing or after the diff"; return 1; }
+  teardown
+)
+
 test_claude_is_called_hardened() (
   setup; _verify_fixture
   . "$ROOT/lib/providers/claude.sh"
@@ -2572,6 +2681,12 @@ t "sweep: a P2-only pass ends the sweep"  test_p2_only_pass_does_not_loop_or_cou
 t "verifier: no candidates, no call"      test_verifier_is_not_called_without_candidates
 t "verifier: no code, no verdict"        test_verifier_needs_the_code
 t "verifier: failure posts nothing"       test_verifier_failure_changes_nothing
+t "graph: changed lines are + and deletion points" test_changed_lines_are_plus_and_deletion_points
+t "graph: lists outside uses, ordered, budgeted" test_graph_section_lists_outside_uses_only
+t "graph: a quoted path is data to sqlite" test_graph_path_with_a_quote_reaches_sqlite_as_data
+t "graph: every codegraph call has telemetry off" test_graph_calls_carry_the_telemetry_off_switches
+t "graph: a failure stops the pass" test_graph_failure_stops_the_pass
+t "graph: off by default, absent from the prompt" test_graph_off_by_default_and_not_in_the_prompt
 t "claude: hardened invocation"           test_claude_is_called_hardened
 t "reviewers: checkout scrubs agent config" test_checkout_scrubs_agent_config
 t "prompt: reviewer prompt unchanged"     test_reviewer_prompt_is_unchanged_by_the_role_args

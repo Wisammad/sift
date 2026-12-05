@@ -72,6 +72,18 @@ cmd_doctor() {
     providers_probe_all | jq -e 'any(.[]; .name == "claude" and .available and .authed)' >/dev/null \
       || { echo "FAILED   claude is not ready, and the verifier runs on it"; bad=1; }
   fi
+  if [ "$(cfg_get '.graph.enabled' false)" = true ]; then
+    # The graph queries codegraph's db layout, which is only known for 1.6.x.
+    local cgv; cgv="$(codegraph --version 2>/dev/null)"
+    case "$cgv" in
+      1.6.*) echo "ok       codegraph $cgv" ;;
+      '')    echo "FAILED   codegraph is not installed (graph.enabled is on)"; bad=1 ;;
+      *)     echo "FAILED   codegraph $cgv: the graph needs 1.6.x"; bad=1 ;;
+    esac
+    if command -v sqlite3 >/dev/null 2>&1; then echo "ok       sqlite3"; else echo "FAILED   sqlite3 is missing (graph.enabled is on)"; bad=1; fi
+  else
+    echo "graph:   off (graph.enabled)"
+  fi
   return "$bad"
 }
 
