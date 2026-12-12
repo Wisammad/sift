@@ -4,12 +4,20 @@
 
 SIFT_PROVIDERS="claude codex cursor opencode"
 
+# A reviewer set to `providers.<name>.enabled: false` leaves the list, so nothing plans,
+# probes or falls back to it; doctor still names it as off. Its adapter stays loaded:
+# the verifier runs on claude whether or not claude reviews.
 providers_load() {
-  local p
+  local p on=""
   for p in $SIFT_PROVIDERS; do
     # shellcheck source=/dev/null
     [ -f "$PROVIDER_DIR/$p.sh" ] && . "$PROVIDER_DIR/$p.sh"
+    if [ "$(cfg_get ".providers.$p.enabled" true)" = false ]; then
+      SIFT_PROVIDERS_OFF="${SIFT_PROVIDERS_OFF:+$SIFT_PROVIDERS_OFF }$p"; continue
+    fi
+    on="${on:+$on }$p"
   done
+  SIFT_PROVIDERS="$on"
 }
 
 # What a CLI says when the account's plan or credit has run out. Also read while a
@@ -48,6 +56,7 @@ providers_probe_all() {
 }
 
 providers_report() {
+  providers_load   # here, not only inside the pipe below, so the off list reaches this shell
   providers_probe_all | jq -r '.[] |
     "  " +
     (.name | . + (" " * (9 - length))) +
@@ -55,4 +64,5 @@ providers_report() {
     "  " + ((.authMode // "") | .[0:14] | . + (" " * (16 - length))) +
     (if .costKnown then "cost: yes" else "cost: n/a" end) +
     (if (.note // "") != "" then "   " + .note else "" end)'
+  local p; for p in ${SIFT_PROVIDERS_OFF:-}; do printf '  %-9soff      (providers.%s.enabled)\n' "$p" "$p"; done
 }
