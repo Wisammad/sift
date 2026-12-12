@@ -646,6 +646,16 @@ test_a_reviewer_set_off_never_reviews() (
   if out="$("$ROOT/bin/sift" opencode https://github.com/o/r/pull/1 2>&1)"; then
     echo "sift opencode ran while it is off"; return 1; fi
   grep -q 'is off' <<<"$out" || { echo "no reason given: $out"; return 1; }
+  # claude off as a reviewer: the verifier still has it
+  cfg_set '.providers.claude.enabled = false'
+  ( unset -f provider_claude_run; providers_load; command -v provider_claude_run >/dev/null ) || { echo "the verifier lost claude"; return 1; }
+)
+
+test_doctor_lists_reviewers_with_none_off() (
+  setup
+  trap teardown EXIT
+  . "$ROOT/lib/providers.sh"
+  ( set -u; unset SIFT_PROVIDERS_OFF; providers_report >/dev/null ) || { echo "doctor failed with no reviewer off"; return 1; }
 )
 
 test_reviewer_routing_from_contributor_signatures() (
@@ -2546,6 +2556,7 @@ t "diff: addressable + split"            test_addressable_and_split
 t "diff: annotate line numbers"          test_annotate_numbers_lines
 t "providers: adapters load in caller shell" test_adapters_are_loaded_in_the_callers_shell
 t "providers: a reviewer set off never reviews" test_a_reviewer_set_off_never_reviews
+t "providers: doctor with no reviewer off" test_doctor_lists_reviewers_with_none_off
 t "reviewers: routes away from contributor" test_reviewer_routing_from_contributor_signatures
 t "reviewers: start concurrently"          test_reviewers_start_in_parallel
 t "reviewers: failure reason in the log line" test_reviewer_failure_reason_reaches_the_timings_line

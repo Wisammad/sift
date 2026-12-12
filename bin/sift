@@ -69,7 +69,7 @@ cmd_doctor() {
     echo "reviewers:"
     . "$LIB_DIR/providers.sh"
     providers_report
-    providers_probe_all | jq -e 'any(.[]; .name == "claude" and .available and .authed)' >/dev/null \
+    provider_claude_probe | jq -e '.available and .authed' >/dev/null \
       || { echo "FAILED   claude is not ready, and the verifier runs on it"; bad=1; }
   fi
   return "$bad"
