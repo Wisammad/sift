@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # replay-verifier.sh — run the verifier over findings whose fate is known.
 #
-#   eval/replay-verifier.sh <set.json> <out-dir> [tools|notools]
+#   eval/replay-verifier.sh <set.json> <out-dir> [tools|notools] [graph]
 #
 # set.json: [{slug, pr, headSha, path, line, side, severity, title, body, label}]
 # with label "fixed" (the author acted on it) or "declined". Each item is checked
 # alone at its commit, through the same prompt and check the engine uses. Reads
 # GitHub (clone, fetch); writes nothing there. Results: <out-dir>/results.jsonl.
+# `graph` adds the code-graph section (lib/graph.sh) built at each item's commit.
 
 set -uo pipefail
 SIFT_APP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,7 +17,7 @@ for f in brand paths core config; do . "$SIFT_APP/lib/$f.sh"; done
 
 set_file="${1:?usage: replay-verifier.sh <set.json> <out-dir> [tools|notools]}"
 out_dir="${2:?usage: replay-verifier.sh <set.json> <out-dir> [tools|notools]}"
-mode="${3:-tools}"
+mode="${3:-tools}"; graph="${4:-}"
 case "$mode" in tools) tools="Read,Grep,Glob" ;; notools) tools="" ;; *) echo "mode is tools or notools" >&2; exit 2 ;; esac
 
 cfg_ensure; sift_ensure_dirs; providers_load
@@ -45,6 +46,14 @@ while IFS= read -r item <&3; do
     && git -C "$work/repo" checkout --quiet --detach "$sha" 2>/dev/null || { record "$item" unfetchable "checkout failed"; continue; }
   mb="$(git -C "$base" merge-base origin/HEAD "$sha" 2>/dev/null)" || { record "$item" unfetchable "no merge base"; continue; }
   git -C "$base" diff "$mb" "$sha" > "$work/diff.txt"
+  if [ "$graph" = graph ]; then
+    # The PR's files at this commit, shaped like GitHub's /pulls/N/files (filename + patch).
+    git -C "$base" diff --name-only "$mb" "$sha" | while IFS= read -r f; do
+      git -C "$base" diff "$mb" "$sha" -- "$f" | sed '1,/^+++ /d' | jq -Rs --arg f "$f" '{filename: $f, patch: .}'
+    done | jq -s . > "$work/files.json"
+    graph_build "$slug" "$pr" "$work/repo" "$work/files.json" "$work/graph.md" </dev/null \
+      || { record "$item" error "graph: $GRAPH_ERR"; continue; }
+  fi
   jq -nc --argjson pr "$pr" --arg t "$(jq -r .title <<<"$item")" '{number:$pr,title:$t,body:"",base:"main",author:""}' > "$work/pr.json"
   : > "$work/ticket.txt"
   jq -c '{findings: [. + {id:"f1", side: (.side // "RIGHT")}]}' <<<"$item" > "$work/norm.json"

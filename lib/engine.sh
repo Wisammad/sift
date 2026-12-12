@@ -11,6 +11,7 @@
 . "$LIB_DIR/prompt.sh"
 . "$LIB_DIR/diff.sh"
 . "$LIB_DIR/verify.sh"
+. "$LIB_DIR/graph.sh"
 
 ONLY_PR=""; ONLY_REPO=""; DRY_RUN=false
 REVIEWS_THIS_RUN=0
@@ -522,6 +523,16 @@ engine_review_pr() {
     rm -rf "$repo_dir"; ACTIVE_CHECKOUT=""
     [ "$DRY_RUN" != true ] && gh_status "$slug" "$head" error "could not check out the PR"
     engine_pass_write "could not check out the PR" 0 "$head"
+    rm -rf "$work"; return 1
+  fi
+
+  # The graph is part of what every reviewer and the verifier are given: without it the
+  # pass would be a different review, so a failure stops the pass instead of degrading it.
+  if [ "$(cfg_get '.graph.enabled' false)" = true ] && ! graph_build "$slug" "$pr" "$repo_dir" "$work/files.json" "$work/graph.md"; then
+    log "  #$pr: the code graph failed: $GRAPH_ERR — stopping"
+    rm -rf "$repo_dir"; ACTIVE_CHECKOUT=""
+    [ "$DRY_RUN" != true ] && gh_status "$slug" "$head" error "the code graph failed: $GRAPH_ERR"
+    engine_pass_write "the code graph failed: $GRAPH_ERR" 0 "$head"
     rm -rf "$work"; return 1
   fi
 

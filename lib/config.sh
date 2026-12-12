@@ -20,7 +20,8 @@ sift_default_config() {
   "maxDiffBytes": 400000,
   "maxPassesPerPr": 5,
   "fanoutWorkers": 3,
-  "tmpRetentionDays": 2
+  "tmpRetentionDays": 2,
+  "graph": { "enabled": false, "maxBytes": 20000 }
 }
 JSON
 }

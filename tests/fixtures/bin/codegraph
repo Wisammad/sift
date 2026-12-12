@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#
+# Fake `codegraph` for offline tests: `init|sync <dir>` builds <dir>/.codegraph/codegraph.db
+# from tests/fixtures/graph.sql (or $FAKE_CODEGRAPH_SQL).
+#
+#   FAKE_CODEGRAPH_FAIL     set: init and sync exit 1
+#   FAKE_CODEGRAPH_VERSION  what --version prints (default 1.6.7)
+#
+# Each call is logged to $SIFT_HOME/codegraph.calls with the three telemetry variables.
+
+if [ "${1:-}" = --version ]; then echo "${FAKE_CODEGRAPH_VERSION:-1.6.7}"; exit 0; fi
+printf '%s | DO_NOT_TRACK=%s CODEGRAPH_TELEMETRY=%s CODEGRAPH_NO_UPDATE_CHECK=%s\n' "$*" \
+  "${DO_NOT_TRACK:-}" "${CODEGRAPH_TELEMETRY:-}" "${CODEGRAPH_NO_UPDATE_CHECK:-}" >> "$SIFT_HOME/codegraph.calls"
+[ -n "${FAKE_CODEGRAPH_FAIL:-}" ] && { echo "fake codegraph: boom" >&2; exit 1; }
+[ -f "$2/.codegraph/codegraph.db" ] && exit 0   # sync of an existing index: nothing changed
+mkdir -p "$2/.codegraph"
+sqlite3 "$2/.codegraph/codegraph.db" < "${FAKE_CODEGRAPH_SQL:-$(dirname "$0")/../graph.sql}"
