@@ -628,6 +628,26 @@ test_adapters_are_loaded_in_the_callers_shell() {
   teardown
 }
 
+test_a_reviewer_set_off_never_reviews() (
+  setup
+  trap teardown EXIT
+  cfg_set '.providers.opencode.enabled = false'
+  . "$ROOT/lib/reviewers.sh"; providers_load
+  provider_claude_probe() { echo '{"name":"claude","available":true,"authed":true}'; }
+  provider_codex_probe()  { echo '{"name":"codex","available":true,"authed":true}'; }
+  provider_cursor_probe() { echo '{"name":"cursor","available":true,"authed":true}'; }
+  local evidence="$SIFT_HOME/evidence" plan="$SIFT_HOME/plan.json" out
+  echo 'ordinary human commit' > "$evidence"
+  reviewers_plan "$evidence" "$plan"
+  eq "claude codex cursor" "$(jq -r '.reviewers[].provider' "$plan" | paste -sd' ' -)" || return 1
+  eq "" "$(reviewers_spare_list "$plan" "" "" | grep -x opencode)" || return 1
+  out="$(providers_report)"
+  grep -q 'opencode *off' <<<"$out" || { echo "doctor does not name opencode as off"; return 1; }
+  if out="$("$ROOT/bin/sift" opencode https://github.com/o/r/pull/1 2>&1)"; then
+    echo "sift opencode ran while it is off"; return 1; fi
+  grep -q 'is off' <<<"$out" || { echo "no reason given: $out"; return 1; }
+)
+
 test_reviewer_routing_from_contributor_signatures() (
   setup
   . "$ROOT/lib/reviewers.sh"
@@ -2525,6 +2545,7 @@ t "findings: stray trailing brace"       test_findings_extract_stray_trailing_br
 t "diff: addressable + split"            test_addressable_and_split
 t "diff: annotate line numbers"          test_annotate_numbers_lines
 t "providers: adapters load in caller shell" test_adapters_are_loaded_in_the_callers_shell
+t "providers: a reviewer set off never reviews" test_a_reviewer_set_off_never_reviews
 t "reviewers: routes away from contributor" test_reviewer_routing_from_contributor_signatures
 t "reviewers: start concurrently"          test_reviewers_start_in_parallel
 t "reviewers: failure reason in the log line" test_reviewer_failure_reason_reaches_the_timings_line
