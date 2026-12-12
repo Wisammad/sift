@@ -13,11 +13,16 @@ graph_cg() {
 # a sync can take minutes, so not sift_state_lock, which gives up after ~10s.
 # On failure: non-zero, reason in GRAPH_ERR.
 graph_build() {
-  local slug="$1" lock rc
+  local slug="$1" lock rc tries=0
   GRAPH_ERR=""
   lock="$STATE_LOCKS_DIR/graph-$(sift_hash "$slug")"
-  mkdir -p "$STATE_LOCKS_DIR" 2>/dev/null
-  while ! lock_acquire "$lock"; do sleep 1; done
+  mkdir -p "$STATE_LOCKS_DIR" 2>/dev/null || { GRAPH_ERR="cannot create $STATE_LOCKS_DIR"; return 1; }
+  # Bounded: a lock left without an owner only goes stale after lock_acquire's 3 h.
+  while ! lock_acquire "$lock"; do
+    tries=$((tries + 1))
+    [ "$tries" -ge 1800 ] && { GRAPH_ERR="the graph lock is still held after 30 min: $lock"; return 1; }
+    sleep 1
+  done
   graph_build_locked "$@"; rc=$?
   lock_release "$lock"
   return "$rc"
@@ -78,12 +83,12 @@ graph_section() {
 WITH RECURSIVE l(p, n, e) AS (
   SELECT p, s, e FROM chg
   UNION ALL SELECT p, n + 1, e FROM l WHERE n < e),
+-- Every symbol around a changed line, not only the innermost: an edit inside a nested
+-- helper changes the function that holds it, so the callers of that function count too.
 touched AS (
-  SELECT DISTINCT (SELECT n.id FROM nodes n
-                   WHERE n.file_path = l.p AND n.kind NOT IN ('file', 'import')
-                     AND n.start_line <= l.n AND n.end_line >= l.n
-                   ORDER BY n.end_line - n.start_line, n.start_line DESC, n.id LIMIT 1) AS id
-  FROM l)
+  SELECT DISTINCT n.id AS id FROM l
+  JOIN nodes n ON n.file_path = l.p AND n.kind NOT IN ('file', 'import')
+              AND n.start_line <= l.n AND n.end_line >= l.n)
 SELECT t.id AS id, t.name AS name, t.kind AS kind, t.file_path AS fp, t.start_line AS sl,
        s.file_path AS src, COALESCE(e.line, s.start_line) AS ln
 FROM touched x

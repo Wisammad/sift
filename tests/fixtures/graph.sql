@@ -13,10 +13,14 @@ INSERT INTO nodes VALUES
  ('f:y','file','y.ts','y.ts','app/y.ts','ts',1,30),
  ('fy','function','fy','fy','app/y.ts','ts',2,9),
  ('fz','function','fz','fz','app/z.ts','ts',1,9),
- ('fw','function','fw','fw','app/w.ts','ts',1,9);
+ ('fw','function','fw','fw','app/w.ts','ts',1,9),
+ ('outer','function','outer','outer','lib/n.ts','ts',1,30),
+ ('inner','function','inner','inner','lib/n.ts','ts',10,14),
+ ('fv','function','fv','fv','app/v.ts','ts',1,9);
 INSERT INTO edges(source,target,kind,line) VALUES
  ('fx','alpha','calls',5), ('fx','alpha','calls',9), ('fx','gamma','calls',12),
  ('f:y','alpha','imports',NULL), ('fy','alpha','calls',3),
  ('fz','beta','calls',7),
  ('bcall','alpha','calls',4),
- ('fw','quoted','calls',4);
+ ('fw','quoted','calls',4),
+ ('fv','outer','calls',3);

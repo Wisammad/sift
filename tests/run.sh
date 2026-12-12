@@ -1478,6 +1478,26 @@ test_graph_section_lists_outside_uses_only() (
   teardown
 )
 
+test_graph_lists_the_callers_of_the_function_around_a_nested_change() (
+  setup; _graph_fixture
+  graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph.md" || { echo "$GRAPH_ERR"; return 1; }
+  # line 12 sits in `inner`, a helper nested in `outer`; only `outer` is used outside
+  jq -n '[{filename:"lib/n.ts", patch:"@@ -11,3 +11,3 @@\n c\n-old\n+new\n c"}]' > "$w/n.json"
+  graph_section "$gbase.graph/.codegraph/codegraph.db" "$w/n.json" > "$w/n.md" || return 1
+  grep -qF '### `outer` (function, lib/n.ts:1)' "$w/n.md" && grep -qxF -- '- app/v.ts:3' "$w/n.md" || { cat "$w/n.md"; return 1; }
+  teardown
+)
+
+test_graph_lock_wait_is_bounded() (
+  setup; _graph_fixture
+  # a lock left behind without an owner looks fresh for 3 h: the wait gives up, loudly
+  mkdir -p "$STATE_LOCKS_DIR/graph-$(sift_hash acme/repo)"
+  sleep() { :; }
+  graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph.md" && { echo "built past a held lock"; return 1; }
+  case "$GRAPH_ERR" in "the graph lock is still held after 30 min"*) ;; *) echo "reason: $GRAPH_ERR"; return 1 ;; esac
+  teardown
+)
+
 test_graph_path_with_a_quote_reaches_sqlite_as_data() (
   setup; _graph_fixture
   graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph.md" || { echo "$GRAPH_ERR"; return 1; }
@@ -2685,6 +2705,8 @@ t "verifier: no code, no verdict"        test_verifier_needs_the_code
 t "verifier: failure posts nothing"       test_verifier_failure_changes_nothing
 t "graph: changed lines are + and deletion points" test_changed_lines_are_plus_and_deletion_points
 t "graph: lists outside uses, ordered, budgeted" test_graph_section_lists_outside_uses_only
+t "graph: a nested change lists the outer callers" test_graph_lists_the_callers_of_the_function_around_a_nested_change
+t "graph: the lock wait is bounded" test_graph_lock_wait_is_bounded
 t "graph: a quoted path is data to sqlite" test_graph_path_with_a_quote_reaches_sqlite_as_data
 t "graph: every codegraph call has telemetry off" test_graph_calls_carry_the_telemetry_off_switches
 t "graph: a failure stops the pass" test_graph_failure_stops_the_pass
