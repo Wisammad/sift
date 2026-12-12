@@ -70,7 +70,7 @@ sift_wait_limited() {
   fi
   if [ "$rc" != 0 ] && [ -e "$flag" ]; then
     rm -f "$flag"
-    SIFT_P_ERRKIND=timeout; SIFT_P_ERRMSG="no answer after $(( SIFT_REVIEWER_LIMIT_SECS / 60 )) min, stopped"
+    SIFT_P_ERRKIND='timeout'; SIFT_P_ERRMSG="no answer after $(( SIFT_REVIEWER_LIMIT_SECS / 60 )) min, stopped"
     return 124
   fi
   rm -f "$flag" "$flag.why"
