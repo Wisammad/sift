@@ -421,7 +421,7 @@ test_close_refusals() (
   eq 0 "$(grep -c 'POST\|threadId' "$GH_FAKE_LOG")" || { echo "a refusal wrote to GitHub"; return 1; }
   # the verb is wired into the CLI (refuses before any gh call) and listed in help
   "$ROOT/bin/sift" close "$CLOSE_URL" 11 fixed nothex >/dev/null 2>&1; eq 2 "$?" || return 1
-  "$ROOT/bin/sift" help | grep -q 'sift close' || { echo "close missing from help"; return 1; }
+  grep -q 'sift close' <<<"$("$ROOT/bin/sift" help)" || { echo "close missing from help"; return 1; }
 )
 
 test_close_is_idempotent() (
@@ -533,9 +533,9 @@ test_merge_heading_follows_independence() (
   echo '{"ok":true,"model":"m"}' > "$w/meta-codex.json"
   echo '{"summary":"s","findings":[]}' > "$w/norm-codex.json"
   reviewers_merge "$w/plan.json" "$w" "$w/out.json" "$w/final.json" >/dev/null 2>&1
-  jq -r '.summary' "$w/out.json" 2>/dev/null | grep -q 'independent review' \
+  grep -q 'independent review' <<<"$(jq -r '.summary' "$w/out.json" 2>/dev/null)" \
     && { echo "a self-review was titled independent"; return 1; }
-  jq -r '.summary' "$w/out.json" 2>/dev/null | grep -q '#### CODEX — review' \
+  grep -q '#### CODEX — review' <<<"$(jq -r '.summary' "$w/out.json" 2>/dev/null)" \
     || { echo "heading missing:"; cat "$w/out.json"; return 1; }
   teardown
 )
@@ -680,7 +680,7 @@ test_reviewer_failure_reason_reaches_the_timings_line() (
   # Trimmed to ~80 chars and kept on one line, whatever the CLI printed.
   printf '{"provider":"opencode","ok":false,"error":"%s\\nsecond line","durationMs":3000}\n' "$long" > "$work/meta-opencode.json"
   [ "$(reviewers_timings "$work" | wc -l | tr -d ' ')" = 1 ] || return 1
-  reviewers_timings "$work" | grep -Eq 'failed \(OpenCode Go usage limit reached; x+…\)$' || return 1
+  grep -Eq 'failed \(OpenCode Go usage limit reached; x+…\)$' <<<"$(reviewers_timings "$work")" || return 1
   [ "$(reviewers_timings "$work" | wc -c | tr -d ' ')" -lt 140 ] || return 1
   # Out of usage is a skip, not a failure of the review.
   printf '{"provider":"opencode","ok":false,"kind":"quota","error":"out of usage: Free usage limit reached","durationMs":6000}\n' > "$work/meta-opencode.json"
@@ -720,7 +720,7 @@ JSON
   findings_run() { SIFT_P_ERRKIND=quota; SIFT_P_ERRMSG="out of usage"; return 1; }
   reviewer_run_one cursor "" "$work/prompt" "$work" "$work" && return 1
   # Real seconds: the codex stub above waits for cursor to start, so it can cross one.
-  reviewers_timings "$work" | grep -Eqx 'codex [0-9]+s ok, cursor [0-9]+s skipped \(out of usage\)' \
+  grep -Eqx 'codex [0-9]+s ok, cursor [0-9]+s skipped \(out of usage\)' <<<"$(reviewers_timings "$work")" \
     || { echo "unexpected timings line: $(reviewers_timings "$work")"; return 1; }
   teardown
 )
@@ -1039,7 +1039,7 @@ test_only_reviewer_is_the_whole_plan() (
   SIFT_ONLY_REVIEWER=codex reviewers_plan "$evidence" "$plan"
   eq "codex" "$(jq -r '[.reviewers[].provider] | join(" ")' "$plan")" || return 1
   eq "false" "$(jq -r '.independent' "$plan")" || return 1
-  jq -r '.note' "$plan" | grep -q 'not an independent review' || return 1
+  grep -q 'not an independent review' <<<"$(jq -r '.note' "$plan")" || return 1
   teardown
 )
 
@@ -1091,7 +1091,7 @@ test_claude_effort_is_passed_only_when_set() (
   grep -qx -- '--effort' "$args" && { echo "--effort passed with nothing configured"; return 1; }
   cfg_set '.providers.claude.reasoningEffort = "medium"'
   provider_claude_review "$w/prompt" "$w" "$w/schema" "$w/out.json" "$w" >/dev/null 2>&1
-  grep -A1 -x -- '--effort' "$args" | grep -qx medium || { echo "configured effort did not reach claude"; return 1; }
+  grep -qx medium <<<"$(grep -A1 -x -- '--effort' "$args")" || { echo "configured effort did not reach claude"; return 1; }
   teardown
 )
 
@@ -1366,9 +1366,9 @@ test_prior_text_marks_a_fixed_finding() {
   local out; out="$(echo '[{"id":"abcdef123456","severity":"P1","path":"a","line":1,"title":"F","fixed":true,"declined":false},
     {"id":"abcdef123457","severity":"P1","path":"a","line":2,"title":"D","fixed":true,"declined":true,"declinedHow":"x"},
     {"id":"abcdef123458","severity":"P1","path":"a","line":3,"title":"O","declined":false}]' | jq -r "$jqf")"
-  printf '%s\n' "$out" | grep 'abcdef123456' | grep -q 'FIXED earlier' || { echo "$out"; return 1; }
-  printf '%s\n' "$out" | grep 'abcdef123457' | grep -q 'FIXED earlier' && { echo "declined also marked fixed"; return 1; }
-  printf '%s\n' "$out" | grep 'abcdef123458' | grep -q 'FIXED' && return 1
+  grep -q 'FIXED earlier' <<<"$(printf '%s\n' "$out" | grep 'abcdef123456')" || { echo "$out"; return 1; }
+  grep -q 'FIXED earlier' <<<"$(printf '%s\n' "$out" | grep 'abcdef123457')" && { echo "declined also marked fixed"; return 1; }
+  grep -q 'FIXED' <<<"$(printf '%s\n' "$out" | grep 'abcdef123458')" && return 1
   teardown
 }
 
@@ -1434,9 +1434,9 @@ test_claude_is_called_hardened() (
   provider_claude_review "$w/prompt" "$w" "$w/schema" "$w/out.json" "$w" >/dev/null 2>&1
   grep -qx -- '--restricted' "$w/argv" || { echo "no --restricted"; return 1; }
   grep -qx -- '--strict-mcp-config' "$w/argv" || { echo "no --strict-mcp-config"; return 1; }
-  grep -A1 -x -- '--tools' "$w/argv" | grep -qx 'Read,Grep,Glob' || { echo "wrong --tools"; return 1; }
-  grep -A1 -x -- '--permission-mode' "$w/argv" | grep -qx dontAsk || { echo "no dontAsk"; return 1; }
-  grep -A1 -x -- '--settings' "$w/argv" | grep -qF '"blockReadsOutsideWorkingDirectories":true' \
+  grep -qx 'Read,Grep,Glob' <<<"$(grep -A1 -x -- '--tools' "$w/argv")" || { echo "wrong --tools"; return 1; }
+  grep -qx dontAsk <<<"$(grep -A1 -x -- '--permission-mode' "$w/argv")" || { echo "no dontAsk"; return 1; }
+  grep -qF '"blockReadsOutsideWorkingDirectories":true' <<<"$(grep -A1 -x -- '--settings' "$w/argv")" \
     || { echo "reads not confined to the checkout"; return 1; }
   teardown
 )
@@ -1601,7 +1601,7 @@ JSON
   local body
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
     'codex+cursor' 'codex/codex + cursor/cursor' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
-  printf '%s' "$body" | grep '^> \*\*Reviewers:' | grep -qi 'opus' \
+  grep -qi 'opus' <<<"$(printf '%s' "$body" | grep '^> \*\*Reviewers:')" \
     && { echo "claimed the Opus fallback route when it was not used"; return 1; }
   grep -qxF '> **Reviewers:** OpenAI Codex `codex` · Cursor `cursor`' <<<"$body" || return 1
 
@@ -1611,7 +1611,7 @@ JSON
     "$SIFT_HOME/plan.json" > "$SIFT_HOME/plan2.json"
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
     'claude+codex' 'claude/opus + codex/codex' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan2.json")"
-  printf '%s' "$body" | grep '^> \*\*Reviewers:' | grep -qi 'opus' \
+  grep -qi 'opus' <<<"$(printf '%s' "$body" | grep '^> \*\*Reviewers:')" \
     || { echo "dropped the Opus fallback mention when it WAS used"; return 1; }
   teardown
 }
@@ -1827,7 +1827,7 @@ JSON
   post_fold_into_body "$SIFT_HOME/p.json" "$SIFT_HOME/o.json" '[1]' || return 1
   eq "1" "$(jq '.comments | length' "$SIFT_HOME/o.json")" || return 1
   eq "a.ts" "$(jq -r '.comments[0].path' "$SIFT_HOME/o.json")" || return 1
-  jq -r '.body' "$SIFT_HOME/o.json" | grep -q 'demote me' || return 1
+  grep -q 'demote me' <<<"$(jq -r '.body' "$SIFT_HOME/o.json")" || return 1
   teardown
 }
 
@@ -2125,13 +2125,13 @@ test_inline_body_has_badge_and_kind_tag() {
   body="$(render_inline_body "$f" codex m 7 abc)"
   first="$(printf '%s\n' "$body" | sed -n 2p)"
   eq "$badge **Breaks the rule** · repo rule" "$first" || return 1
-  head -1 <<<"$body" | grep -q '"severity":"P1","kind":"rule"' || { echo "kind missing from the marker"; return 1; }
+  grep -q '"severity":"P1","kind":"rule"' <<<"$(head -1 <<<"$body")" || { echo "kind missing from the marker"; return 1; }
   grep -q '^```suggestion$' <<<"$body" || return 1
   # a bug carries no tag, a question says so
   body="$(render_inline_body "$(printf '%s' "$f" | jq -c '.kind = "bug" | .severity = "P0"')" codex m 7 abc)"
   eq '**Breaks the rule**' "$(printf '%s\n' "$body" | sed -n 2p | sed 's/^<img[^>]*> //')" || return 1
   body="$(render_inline_body "$(printf '%s' "$f" | jq -c '.kind = "question"')" codex m 7 abc)"
-  printf '%s\n' "$body" | sed -n 2p | grep -q '\*\*Breaks the rule\*\* · question$' || return 1
+  grep -q '\*\*Breaks the rule\*\* · question$' <<<"$(printf '%s\n' "$body" | sed -n 2p)" || return 1
   teardown
 }
 
@@ -2308,8 +2308,8 @@ test_no_fixed_replies_without_a_new_commit() {
   # A re-review of the SAME commit cannot have fixed anything, so a reviewer listing
   # an id in fixed_prior there is wrong, and "no longer flagged" would mark a live bug
   # as fixed, on every pass of a sweep. The guard is the head having actually changed.
-  grep -B14 -F 'post_fixed_replies "$slug" "$pr" "$prior_json" "$work/fixedids.json" "$head"' \
-    "$ROOT/lib/engine.sh" | grep -qF '[ "$last_sha" != "$head" ]' \
+  grep -qF '[ "$last_sha" != "$head" ]' <<<"$(grep -B14 -F 'post_fixed_replies "$slug" "$pr" "$prior_json" "$work/fixedids.json" "$head"' \
+    "$ROOT/lib/engine.sh")" \
     || { echo "fixed-replies are not gated on the commit changing"; return 1; }
   # And last_sha has to actually reach engine_publish, or the guard reads an
   # empty variable and is always true.
