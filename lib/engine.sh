@@ -12,6 +12,7 @@
 . "$LIB_DIR/diff.sh"
 . "$LIB_DIR/verify.sh"
 . "$LIB_DIR/graph.sh"
+. "$LIB_DIR/brief.sh"
 
 ONLY_PR=""; ONLY_REPO=""; DRY_RUN=false
 REVIEWS_THIS_RUN=0
@@ -118,6 +119,8 @@ engine_sweep() {
   seen="$RUNTMP/sweep-seen-$pr-$$.json"; echo '[]' > "$seen"
   # Every finding new to THIS sweep, with its severity, for the one-line total.
   SWEEP_FOUND="$RUNTMP/sweep-found-$pr-$$.json"; echo '[]' > "$SWEEP_FOUND"
+  # The project brief: pass 1 builds it, the later passes read it, and it ends with the sweep.
+  local brief="$RUNTMP/sweep-brief-$pr-$$.json"; rm -f "$brief"
 
   # Each pass is a separate review with its own fresh copy (engine_checkout_dir).
   local sweep_started per_pass=""
@@ -129,7 +132,7 @@ engine_sweep() {
     pass=$((pass + 1))
     rm -f "$result" 2>/dev/null
     log "--- pass $pass/$max ---"
-    engine_sweep_pass "$repo" "$pr" "$result" || true
+    engine_sweep_pass "$repo" "$pr" "$result" "$brief" || true
 
     # An absent or unreadable result means the pass never reached a decision it
     # could report: it was gated, it crashed, or someone interrupted it. There
@@ -168,7 +171,7 @@ engine_sweep() {
       else
         log "pass $pass raised nothing this sweep had not already seen — done after $pass pass(es), $total finding(s) posted"
       fi
-      rm -f "$result" "$seen" 2>/dev/null
+      rm -f "$result" "$seen" "$brief" 2>/dev/null
       per_pass="${per_pass:+$per_pass, }pass $pass: 0"
       engine_sweep_summary "$repo" "$pr" "$pass" "$max" "$total" "$sweep_started" \
         "$per_pass" "clean — pass $pass raised nothing new" "$total_minor"
@@ -179,7 +182,7 @@ engine_sweep() {
     log "pass $pass posted $fresh new finding(s) — going again"
   done
 
-  rm -f "$result" "$seen" 2>/dev/null
+  rm -f "$result" "$seen" "$brief" 2>/dev/null
   if [ "$outcome" != "posted" ]; then
     engine_sweep_summary "$repo" "$pr" "$pass" "$max" "$total" "$sweep_started" \
       "$per_pass" "stopped — ${outcome:-the pass reported no outcome}" "$total_minor"
@@ -215,13 +218,13 @@ engine_sweep_summary() {   # <repo> <pr> <passes> <max> <total> <started> <per-p
   log "   verdict    $verdict"
 }
 
-# engine_sweep_pass <repo> <pr> <result-file>
+# engine_sweep_pass <repo> <pr> <result-file> <brief-file>
 #
 # One pass, in a FRESH process. Looping in-process would carry pass 1's
 # REVIEWS_THIS_RUN and EXIT trap into pass 2, and the cleanup trap would fire
 # once at the very end instead of after each pass.
 engine_sweep_pass() {
-  SIFT_PASS_RESULT="$3" "$SIFT_APP/bin/$SIFT_SLUG" run --repo "$1" --pr "$2"
+  SIFT_PASS_RESULT="$3" SIFT_SWEEP_BRIEF="$4" "$SIFT_APP/bin/$SIFT_SLUG" run --repo "$1" --pr "$2"
 }
 
 # engine_pass_write <outcome> [findings] [head] [ids-json] [found-json] [minor-ids-json] — how this run ended,
@@ -536,6 +539,16 @@ engine_review_pr() {
     rm -rf "$work"; return 1
   fi
 
+  # What the project says about itself goes to every reviewer and the verifier: a pass
+  # without it would be a different review, so a failure stops the pass. A dry run calls no model.
+  if [ "$DRY_RUN" != true ] && ! brief_ensure "$slug" "$pr" "$base" "$repo_dir" "$work" "${SIFT_SWEEP_BRIEF:-$work/brief.json}"; then
+    log "  #$pr: the project brief failed: $BRIEF_ERR — stopping"
+    rm -rf "$repo_dir"; ACTIVE_CHECKOUT=""
+    gh_status "$slug" "$head" error "the project brief failed: $BRIEF_ERR"
+    engine_pass_write "the project brief failed: $BRIEF_ERR" 0 "$head"
+    rm -rf "$work"; return 1
+  fi
+
   # 3. context: PR meta, ticket, findings already posted
   gh_pr_meta "$slug" "$pr" "$work/pr.json" || printf '{"number":%s,"title":"%s","body":"","base":"%s","author":""}' "$pr" "$title" "$base" > "$work/pr.json"
   gh_pr_agent_evidence "$slug" "$pr" "$work/pr.json" "$work/agent-evidence.txt"
@@ -574,7 +587,7 @@ engine_review_pr() {
 
   # 4. assemble the prompt from THIS repo's own review rules
   prompt_build "$repo_dir" "$slug" "$work/pr.json" "$work/diff.txt" \
-               "$work/ticket.txt" "$work/prior.txt" "$work/prompt.txt"
+               "$work/ticket.txt" "$work/prior.txt" "$work/prompt.txt" "" "" "$work/brief.json"
 
   if [ "$DRY_RUN" = true ]; then
     engine_dry_run "$work" "$slug" "$pr" "$head" "$base" "$provider" "$repo_dir"
@@ -722,7 +735,8 @@ engine_dry_run() {
   echo "prompt:            $(wc -c < "$work/prompt.txt" | tr -d ' ') bytes  ($work/prompt.txt)"
   echo "diff:              $(wc -c < "$work/diff.txt" | tr -d ' ') bytes, $(jq 'length' "$work/files.json") files"
   echo "addressable lines: $(jq 'length' "$work/addr.json")"
-  echo "review rules from: $(prompt_discover "$rules_dir" "$slug" 2>/dev/null | sed "s|$rules_dir/||" || echo '(built-in fallback)')"
+  echo "review rules from: $(prompt_discover "$rules_dir" "$slug" 2>/dev/null | sed "s|$rules_dir/||" || echo '(none named)')"
+  echo "project brief:     $(brief_sources "$(sift_repo_dir "$slug")" "origin/$base" 2>/dev/null | wc -l | tr -d ' ') written sources on origin/$base (a real run has the model read them)"
   echo "ticket context:    $([ -s "$work/ticket.txt" ] && echo "$(wc -c < "$work/ticket.txt" | tr -d ' ') bytes" || echo none)"
   echo "verifier:          $(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL") (would check every candidate finding after the reviewers)"
   echo "verdict would be:  comment → (computed after findings)"

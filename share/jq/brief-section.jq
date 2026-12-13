@@ -1,0 +1,41 @@
+# The project brief as a prompt section. Input: the brief. --argjson files: the changed paths.
+# A scope is one or more globs joined by commas; `**` crosses directories, a glob with no `/` matches at any depth.
+def globs: split(",(?![^{}]*\\})"; null) | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""));
+def toregex:
+  (if contains("/") then . else "**/" + . end)
+  | gsub("\\."; "\\.") | gsub("\\+"; "\\+")
+  | gsub("\\*\\*/"; "\u0001") | gsub("\\*\\*"; "\u0002") | gsub("\\*"; "[^/]*") | gsub("\\?"; "[^/]")
+  | gsub("\u0001"; "(.*/)?") | gsub("\u0002"; ".*")
+  | gsub("\\{"; "(") | gsub("\\}"; ")") | gsub(","; "|")
+  | "^" + . + "$";
+def covers($s): ($s | globs | map(toregex)) as $r | any($files[]; . as $f | any($r[]; . as $x | $f | test($x)));
+def cite: " (`" + . + "`)";
+def scoped: (.scope // "") != "";
+(.rules // []) as $rules
+| ($rules | map(select(scoped | not))) as $general
+| ($rules | map(select(scoped and covers(.scope)))) as $here
+| [
+    "## What this project says about itself",
+    "",
+    "Learned from the project's own written rules on its base branch, which this pull request cannot change. Open a cited file to read the rule in full.",
+    "",
+    .about,
+    "",
+    (if (.core | length) > 0 then
+      "### The core: what does not change", "",
+      (.core[] | "- " + .text + (.source | cite)), ""
+    else empty end),
+    (if ($general | length) > 0 then
+      "### Rules for every file", "",
+      ($general[] | "- [" + .topic + "] " + .text + (.source | cite)), ""
+    else empty end),
+    (if ($here | length) > 0 then
+      "### Rules for the files this pull request changes", "",
+      ($here[] | "- [" + .topic + "] " + .text + (.source | cite) + " (applies to `" + .scope + "`)"), ""
+    else empty end),
+    (if (.observed | length) > 0 then
+      "### Seen in the code, not written down", "",
+      "These are habits of the code, not rules the project wrote. A finding against one can only be P2.", "",
+      (.observed[] | "- " + .text + (.evidence | cite)), ""
+    else empty end)
+  ] | join("\n")

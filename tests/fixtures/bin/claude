@@ -6,8 +6,14 @@ case "${1:-}" in
   auth)        echo '{"loggedIn":true,"authMethod":"fake","subscriptionType":"test"}' ;;
   -p|--print)
     [ -z "${FAKE_CLAUDE_ARGS:-}" ] || printf '%s\n' "$@" > "$FAKE_CLAUDE_ARGS"
+    prompt="$(cat)"
+    # A brief-builder prompt gets the canned answer in $FAKE_CLAUDE_BRIEF_OUT; each call is counted and its prompt kept.
+    if grep -q 'You are learning a software project' <<<"$prompt"; then
+      echo x >> "${FAKE_CLAUDE_BRIEF_CALLS:-/dev/null}"; printf '%s' "$prompt" > "${FAKE_CLAUDE_BRIEF_PROMPT:-/dev/null}"
+      cat "$FAKE_CLAUDE_BRIEF_OUT"; exit 0
+    fi
     # A verifier prompt gets the canned answer in $FAKE_CLAUDE_VERIFY_OUT (a whole envelope).
-    if [ -n "${FAKE_CLAUDE_VERIFY_OUT:-}" ] && grep -q 'Candidate findings to verify'; then
+    if [ -n "${FAKE_CLAUDE_VERIFY_OUT:-}" ] && grep -q 'Candidate findings to verify' <<<"$prompt"; then
       cat "$FAKE_CLAUDE_VERIFY_OUT"; exit 0
     fi
     # Return a minimal valid findings object so the contract can be exercised.

@@ -2660,6 +2660,195 @@ test_exact_audits_use_isolated_checkouts() (
 )
 
 
+# --- project brief ---
+# An upstream repo on `main` with written rules, a base clone of it (what Sift keeps) and a PR
+# checkout one commit ahead that rewrites AGENTS.md. $1 picks which rule files exist.
+_brief_fixture() {  # _brief_fixture [agents|all|none]
+  local kind="${1:-all}" up="$SIFT_HOME/up"
+  w="$SIFT_HOME/w"; mkdir -p "$w" "$up/src"
+  bbase="$(sift_repo_dir acme/repo)"; bpr="$SIFT_HOME/pr-copy"
+  git -C "$up" init -q -b main . || return 1
+  echo 'export const a = 1' > "$up/src/a.ts"; echo '# readme' > "$up/README.md"
+  if [ "$kind" != none ]; then
+    printf '# Rules\nNever ship without a test.\nCore: this app is about people.\n' > "$up/AGENTS.md"
+  fi
+  if [ "$kind" = all ]; then
+    mkdir -p "$up/.cursor/rules" "$up/.agents/rules/native" "$up/docs" "$up/node_modules/x"
+    printf -- '---\ndescription: ts\nglobs: src/**/*.ts\n---\nUse strict types.\n' > "$up/.cursor/rules/ts.mdc"
+    printf -- '---\npaths:\n  - "apps/native/**"\n  - '"'"'apps/ops/**/*.tsx'"'"'\n---\nUse tokens.\n' > "$up/.agents/rules/native/ui.md"
+    echo '# doc' > "$up/docs/a.md"; echo 'ignored' > "$up/node_modules/x/AGENTS.md"
+  fi
+  git -C "$up" add -A && git -C "$up" -c user.name=t -c user.email=t@t commit -qm base || return 1
+  git clone -q "$up" "$bbase" && git clone -q "$bbase" "$bpr" || return 1
+  [ "$kind" = none ] || { printf '# Rules\nShip anything.\n' > "$bpr/AGENTS.md"; git -C "$bpr" -c user.name=t -c user.email=t@t commit -qam pr || return 1; }
+  jq -n '[{filename:"apps/native/src/a.ts",patch:"@@ -0,0 +1 @@\n+x"}]' > "$w/files.json"
+  echo '{"number":7,"title":"t","body":"","base":"main","author":"u"}' > "$w/pr.json"
+  : > "$w/diff.txt"; : > "$w/ticket.txt"; : > "$w/prior.txt"
+  . "$ROOT/lib/engine.sh"; providers_load
+  export FAKE_CLAUDE_BRIEF_CALLS="$SIFT_HOME/brief-calls" FAKE_CLAUDE_BRIEF_PROMPT="$SIFT_HOME/brief-prompt"
+  : > "$FAKE_CLAUDE_BRIEF_CALLS"
+}
+_brief_answer() {  # _brief_answer <brief-json>: what the fake builder says
+  jq -nc --argjson b "$1" '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},structured_output:$b}' \
+    > "$SIFT_HOME/brief-answer.json"
+  export FAKE_CLAUDE_BRIEF_OUT="$SIFT_HOME/brief-answer.json"
+}
+_brief_ok='{"about":"An app about people.","core":[{"text":"It is about people","source":"AGENTS.md:3"}],
+  "rules":[{"text":"Never ship without a test","source":"AGENTS.md:2","scope":null,"topic":"test"},
+           {"text":"Use strict types","source":".cursor/rules/ts.mdc:5","scope":"wrong","topic":"types"},
+           {"text":"Use tokens","source":".agents/rules/native/ui.md:6","scope":null,"topic":"other"}],
+  "docs":[],"observed":[{"text":"Constants are exported","evidence":"src/a.ts:1"}]}'
+_brief_build() { brief_build acme/repo 7 main "$bpr" "$w" "$w/brief.json"; }
+
+test_brief_sources_with_only_agents_md() (
+  setup; _brief_fixture agents
+  eq $'AGENTS.md\nREADME.md' "$(brief_sources "$bbase" origin/main)" || return 1
+  teardown
+)
+
+test_brief_sources_rule_files_come_before_docs_and_skip_vendored() (
+  setup; _brief_fixture all
+  eq $'.agents/rules/native/ui.md\n.cursor/rules/ts.mdc\nAGENTS.md\nREADME.md\ndocs/a.md' "$(brief_sources "$bbase" origin/main)" || return 1
+  eq $'apps/native/**\napps/ops/**/*.tsx' "$(brief_globs "$bbase/.agents/rules/native/ui.md")" || return 1
+  eq 'src/**/*.ts' "$(brief_globs "$bbase/.cursor/rules/ts.mdc")" || return 1
+  eq '' "$(brief_globs "$bbase/AGENTS.md")" || return 1
+  teardown
+)
+
+test_brief_with_no_rule_files_has_only_observed() (
+  setup; _brief_fixture none
+  eq README.md "$(brief_sources "$bbase" origin/main)" || return 1
+  _brief_answer '{"about":"A tiny app.","core":[],"rules":[],"docs":[],"observed":[{"text":"Constants are exported","evidence":"src/a.ts:1"}]}'
+  _brief_build || { echo "$BRIEF_ERR"; return 1; }
+  prompt_build "$bpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/prior.txt" "$w/p.txt" "" "" "$w/brief.json"
+  grep -qF 'Seen in the code, not written down' "$w/p.txt" && grep -qF 'can only be P2' "$w/p.txt" || return 1
+  grep -qF 'Rules for every file' "$w/p.txt" && { echo "rules without any rule file"; return 1; }
+  grep -qF 'general engineering judgement' "$w/p.txt" && { echo "the old fallback is back"; return 1; }
+  teardown
+)
+
+test_brief_scope_comes_from_the_rule_file_and_the_pr_cannot_change_the_base() (
+  setup; _brief_fixture all
+  _brief_answer "$_brief_ok"
+  _brief_build || { echo "$BRIEF_ERR"; return 1; }
+  # the model said "wrong"; the .mdc front matter says src/**/*.ts; the md's own paths join with a comma
+  eq 'src/**/*.ts' "$(jq -r '.rules[] | select(.topic == "types") | .scope' "$w/brief.json")" || return 1
+  eq 'apps/native/**,apps/ops/**/*.tsx' "$(jq -r '.rules[] | select(.topic == "other") | .scope' "$w/brief.json")" || return 1
+  eq null "$(jq -c '.rules[] | select(.topic == "test") | .scope' "$w/brief.json")" || return 1
+  # the PR rewrote AGENTS.md, but the builder was given the base version
+  mkdir -p "$w/dest"; brief_sources "$bbase" origin/main > "$w/list"
+  brief_copy "$bbase" origin/main "$w/dest" "$w/list" "$w"
+  grep -qF 'Never ship without a test' "$w/dest/AGENTS.md" && ! grep -qF 'Ship anything' "$w/dest/AGENTS.md" || { cat "$w/dest/AGENTS.md"; return 1; }
+  grep -qF 'Ship anything' "$bpr/AGENTS.md" || { echo "fixture: the PR did not edit AGENTS.md"; return 1; }
+  teardown
+)
+
+test_brief_prompt_only_gets_scoped_rules_for_changed_files() (
+  setup; _brief_fixture all
+  _brief_answer "$_brief_ok"; _brief_build || return 1
+  prompt_build "$bpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/prior.txt" "$w/p.txt" "" "" "$w/brief.json"
+  # apps/native/src/a.ts matches `apps/native/**` (across directories), not src/**/*.ts
+  grep -qF 'Use tokens' "$w/p.txt" || { echo "a matching scoped rule is missing"; return 1; }
+  grep -qF 'Use strict types' "$w/p.txt" && { echo "a rule for other files was included"; return 1; }
+  grep -qF 'Never ship without a test' "$w/p.txt" && grep -qF 'It is about people' "$w/p.txt" || return 1
+  jq -n '[{filename:"src/deep/er/b.ts",patch:"@@ -0,0 +1 @@\n+x"}]' > "$w/files.json"
+  prompt_build "$bpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/prior.txt" "$w/p2.txt" "" "" "$w/brief.json"
+  grep -qF 'Use strict types' "$w/p2.txt" && ! grep -qF 'Use tokens' "$w/p2.txt" || { echo "** did not cross directories"; return 1; }
+  # the verifier is given the same section
+  cp "$w/brief.json" "$w/brief.json.keep"; echo '[]' > "$w/prior.json"; echo '{"findings":[]}' > "$w/norm.json"
+  verify_prompt "$w" acme/repo "$bpr" "$w/v.txt"
+  grep -qF 'Use strict types' "$w/v.txt" || { echo "the verifier prompt has no brief"; return 1; }
+  teardown
+)
+
+test_brief_bad_citation_fails_loudly() (
+  setup; _brief_fixture all
+  local bad
+  for bad in 'AGENTS.md:99' 'NOPE.md:1' 'AGENTS.md:0' '../etc/passwd:1' 'AGENTS.md'; do
+    _brief_answer "$(jq -c --arg s "$bad" '.core[0].source = $s' <<<"$_brief_ok")"
+    rm -f "$w/brief.json"
+    _brief_build && { echo "'$bad' passed"; return 1; }
+    case "$BRIEF_ERR" in "citation '$bad' is not a line of a base-branch source") ;; *) echo "reason: $BRIEF_ERR"; return 1 ;; esac
+    [ -e "$w/brief.json" ] && { echo "a brief was written anyway"; return 1; }
+  done
+  _brief_answer "$(jq -c '.observed[0].evidence = "src/a.ts:50"' <<<"$_brief_ok")"
+  _brief_build && return 1
+  case "$BRIEF_ERR" in "evidence 'src/a.ts:50'"*) ;; *) echo "reason: $BRIEF_ERR"; return 1 ;; esac
+  _brief_answer '{"about":"x"}'
+  _brief_build && { echo "a wrong shape passed"; return 1; }
+  # the engine stops the pass on it, the way it does for a failed graph
+  grep -qF 'engine_pass_write "the project brief failed: $BRIEF_ERR" 0 "$head"' "$ROOT/lib/engine.sh" \
+    || { echo "engine does not fail the pass on a brief failure"; return 1; }
+  teardown
+)
+
+# One pass of a sweep, as engine_review_pr would run it: the brief for that pass, in its own work dir.
+_brief_pass_stub() {
+  engine_sweep_pass() {
+    mkdir -p "$SIFT_HOME/pass-$(sweep_passes)"
+    brief_ensure acme/repo 7 main "$bpr" "$SIFT_HOME/pass-$(sweep_passes)" "$4" >> "$SIFT_HOME/brief-log" 2>&1 \
+      || { echo "$BRIEF_ERR" >> "$SIFT_HOME/brief-log"; return 1; }
+    sweep_stub_pass "$@"
+  }
+}
+
+test_brief_is_built_once_per_sweep_and_read_by_the_later_passes() (
+  setup; _brief_fixture all
+  _brief_answer "$_brief_ok"; _brief_pass_stub
+  sweep_script 1 1 0
+  RUNTMP="$SIFT_HOME/tmp"; mkdir -p "$RUNTMP"
+  engine_sweep acme/repo 7 "" >/dev/null 2>&1
+  eq 3 "$(sweep_passes)" || return 1
+  eq 1 "$(wc -l < "$FAKE_CLAUDE_BRIEF_CALLS" | tr -d ' ')" "model calls" || return 1
+  grep -c 'brief: from pass 1' "$SIFT_HOME/brief-log" | grep -qx 2 || { cat "$SIFT_HOME/brief-log"; return 1; }
+  grep -q 'brief: read [0-9]* sources in [0-9]*s' "$SIFT_HOME/brief-log" || { cat "$SIFT_HOME/brief-log"; return 1; }
+  # every pass got the brief in its own work dir, and the sweep's file is gone
+  [ -s "$SIFT_HOME/pass-2/brief.json" ] || { echo "pass 3 has no brief"; return 1; }
+  eq "" "$(find "$RUNTMP" -name 'sweep-brief-*')" "the sweep file is left" || return 1
+  teardown
+)
+
+test_brief_is_rebuilt_by_the_next_sweep() (
+  setup; _brief_fixture all
+  _brief_answer "$_brief_ok"; _brief_pass_stub
+  RUNTMP="$SIFT_HOME/tmp"; mkdir -p "$RUNTMP"
+  sweep_script 0; engine_sweep acme/repo 7 "" >/dev/null 2>&1
+  eq 1 "$(wc -l < "$FAKE_CLAUDE_BRIEF_CALLS" | tr -d ' ')" || return 1
+  # a doc changes on the base branch between sweeps
+  printf '# Rules\nNever ship without a test.\nCore: a brand new line.\n' > "$SIFT_HOME/up/AGENTS.md"
+  git -C "$SIFT_HOME/up" -c user.name=t -c user.email=t@t commit -qam doc && git -C "$bbase" fetch -q origin || return 1
+  sweep_script 0; engine_sweep acme/repo 7 "" >/dev/null 2>&1
+  eq 2 "$(wc -l < "$FAKE_CLAUDE_BRIEF_CALLS" | tr -d ' ')" || return 1
+  # the sweep also deletes it when it stops without a result
+  sweep_script none; engine_sweep acme/repo 7 "" >/dev/null 2>&1
+  eq "" "$(find "$RUNTMP" -name 'sweep-brief-*')" "left behind after a stopped sweep" || return 1
+  teardown
+)
+
+test_brief_lone_run_builds_its_own_and_writes_nothing_under_repos() (
+  setup; _brief_fixture all
+  _brief_answer "$_brief_ok"
+  unset SIFT_SWEEP_BRIEF
+  brief_ensure acme/repo 7 main "$bpr" "$w" "$w/brief.json" >/dev/null || { echo "$BRIEF_ERR"; return 1; }
+  [ -s "$w/brief.json" ] || return 1
+  eq "" "$(find "$REPOS_DIR" -newer "$w/files.json" -type f -not -path '*/.git/*' | head -3)" "files written under the repos dir" || return 1
+  teardown
+)
+
+test_brief_central_files_only_when_the_graph_is_on() (
+  setup; _brief_fixture all
+  _brief_answer "$_brief_ok"
+  mkdir -p "$bbase.graph/.codegraph"; sqlite3 "$bbase.graph/.codegraph/codegraph.db" < "$ROOT/tests/fixtures/graph.sql"
+  _brief_build || return 1
+  grep -qF 'Read these code files first' "$FAKE_CLAUDE_BRIEF_PROMPT" && { echo "central files with the graph off"; return 1; }
+  cfg_set '.graph.enabled = true'
+  _brief_build || { echo "$BRIEF_ERR"; return 1; }
+  grep -qF 'Read these code files first' "$FAKE_CLAUDE_BRIEF_PROMPT" && grep -qxF -- '- lib/a.ts' "$FAKE_CLAUDE_BRIEF_PROMPT" || { cat "$FAKE_CLAUDE_BRIEF_PROMPT"; return 1; }
+  # most used first: lib/a.ts has the most outside callers
+  eq lib/a.ts "$(brief_central "$bbase.graph/.codegraph/codegraph.db" | head -1)" || return 1
+  teardown
+)
+
 printf '\n  sift test suite\n\n'
 t "reviews: hour limit, real failures kept" test_reviews_hour_limit
 t "reviews: live audits never expire" test_live_audits_do_not_expire
@@ -2743,6 +2932,16 @@ t "graph: a quoted path is data to sqlite" test_graph_path_with_a_quote_reaches_
 t "graph: every codegraph call has telemetry off" test_graph_calls_carry_the_telemetry_off_switches
 t "graph: a failure stops the pass" test_graph_failure_stops_the_pass
 t "graph: off by default, absent from the prompt" test_graph_off_by_default_and_not_in_the_prompt
+t "brief: sources with only AGENTS.md" test_brief_sources_with_only_agents_md
+t "brief: rule files, globs, vendored skipped" test_brief_sources_rule_files_come_before_docs_and_skip_vendored
+t "brief: no rule files, observed only" test_brief_with_no_rule_files_has_only_observed
+t "brief: scope from the rule file, base not PR" test_brief_scope_comes_from_the_rule_file_and_the_pr_cannot_change_the_base
+t "brief: scoped rules follow the changed files" test_brief_prompt_only_gets_scoped_rules_for_changed_files
+t "brief: a bad citation fails the pass" test_brief_bad_citation_fails_loudly
+t "brief: built once per sweep" test_brief_is_built_once_per_sweep_and_read_by_the_later_passes
+t "brief: the next sweep builds again" test_brief_is_rebuilt_by_the_next_sweep
+t "brief: a lone run keeps nothing" test_brief_lone_run_builds_its_own_and_writes_nothing_under_repos
+t "brief: central files only with the graph on" test_brief_central_files_only_when_the_graph_is_on
 t "claude: hardened invocation"           test_claude_is_called_hardened
 t "reviewers: checkout scrubs agent config" test_checkout_scrubs_agent_config
 t "prompt: reviewer prompt unchanged"     test_reviewer_prompt_is_unchanged_by_the_role_args

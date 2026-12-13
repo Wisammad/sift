@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "sift project brief",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["about", "core", "rules", "docs", "observed"],
+  "properties": {
+    "about": { "type": "string", "description": "3-5 sentences: what the project is." },
+    "core": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["text", "source"],
+        "properties": { "text": { "type": "string" }, "source": { "type": "string", "description": "path:line" } }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["text", "source", "scope", "topic"],
+        "properties": {
+          "text": { "type": "string" },
+          "source": { "type": "string", "description": "path:line" },
+          "scope": { "type": ["string", "null"], "description": "A glob of the files the rule covers, or null when it covers all." },
+          "topic": { "type": "string", "enum": ["comment", "test", "types", "errors", "docs", "other"] }
+        }
+      }
+    },
+    "docs": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["path", "covers"],
+        "properties": { "path": { "type": "string" }, "covers": { "type": "array", "items": { "type": "string" } } }
+      }
+    },
+    "observed": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["text", "evidence"],
+        "properties": { "text": { "type": "string" }, "evidence": { "type": "string", "description": "path:line" } }
+      }
+    }
+  }
+}

@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# brief.sh — what a repo says about itself, learned once per sweep from its BASE branch.
+# A PR cannot change the rules it is judged by, and nothing is kept between sweeps.
+
+# Sources are copied from the base branch under these caps. 40000 bytes is about 10k tokens a
+# file; 400000 is about 100k tokens of sources the builder may open (it reads only what it needs).
+BRIEF_MAX_FILE_BYTES=40000
+BRIEF_MAX_TOTAL_BYTES=400000
+BRIEF_CENTRAL_FILES=20
+
+# brief_sources <base clone> <ref> — the repo's own written guidance, most binding first, one
+# path per line. No AI. Review skills are every SKILL.md with "review" in its path: a superset of
+# what prompt_discover ranks, which then picks among the copies.
+brief_sources() {
+  git -C "$1" ls-tree -r --name-only "$2" | awk '
+    /(^|\/)(node_modules|vendor)\// { next }
+    /(^|\/)(AGENTS|CLAUDE)\.md$/ || /^\.cursor\/rules\/.*\.mdc?$/ || /^\.agents\/rules\/.*\.md$/ \
+      || /^\.github\/(copilot-instructions|PULL_REQUEST_REVIEW|CODE_REVIEW)\.md$/ || /^\.sift\/config\.json$/ \
+      || (/^\.agents\/skills\/.*SKILL\.md$/ && tolower($0) ~ /review/) { print "1\t" $0; next }
+    /^(CONTRIBUTING|README)\.md$/ { print "2\t" $0; next }
+    /^docs\/.*\.md$/ { print "3\t" $0 }
+  ' | sort -t "$(printf '\t')" -k1,1n -k2 | cut -f2
+}
+
+# brief_globs <file> — the globs a rule file scopes itself to (`paths:` or `globs:` in its front
+# matter, a list or one inline value), one per line.
+brief_globs() {
+  awk -v q="'" '
+    function clean(v) { gsub("^[ \t\"" q "]+|[ \t\"" q "]+$", "", v); return v }
+    /^---[ \t]*$/ { fm++; if (fm == 2) exit; next }
+    fm != 1 { exit }
+    inlist && /^[ \t]*-[ \t]/ { v = $0; sub(/^[ \t]*-[ \t]+/, "", v); print clean(v); next }
+    { inlist = 0 }
+    /^(paths|globs):/ {
+      v = $0; sub(/^(paths|globs):[ \t]*/, "", v)
+      if (v == "") { inlist = 1; next }
+      gsub(/^\[|\]$/, "", v); n = split(v, a, /,/)
+      for (i = 1; i <= n; i++) if (clean(a[i]) != "") print clean(a[i])
+    }' "$1"
+}
+
+# brief_central <codegraph.db> — the files most used from outside themselves.
+brief_central() {
+  local uri
+  uri="file:$(jq -rn --arg p "$1" '$p | @uri | gsub("%2F"; "/")')?immutable=1"
+  sqlite3 -batch "$uri" "SELECT t.file_path FROM edges e JOIN nodes t ON t.id = e.target JOIN nodes s ON s.id = e.source
+    WHERE e.kind IN ('calls', 'references', 'imports', 'instantiates', 'extends', 'implements')
+      AND s.file_path != t.file_path GROUP BY t.file_path ORDER BY count(*) DESC, t.file_path LIMIT $BRIEF_CENTRAL_FILES"
+}
+
+# brief_cite_ok <root> <path:line> — the file exists under <root> and the line is inside it.
+brief_cite_ok() {
+  local root="$1" path="${2%:*}" line="${2##*:}"
+  case "$path" in /*|*..*) return 1 ;; esac
+  case "$line" in ''|*[!0-9]*) return 1 ;; esac
+  [ -f "$root/$path" ] || return 1
+  [ "$line" -ge 1 ] && [ "$line" -le "$(awk 'END { print NR }' "$root/$path")" ]
+}
+
+# brief_check <brief.json> <sources dir> <code dir> — shape, then every citation. A `source` is
+# checked against the base-branch copy, an `evidence` against the PR checkout. Reason in BRIEF_ERR.
+brief_check() {
+  local f="$1" src="$2" code="$3" c
+  jq -e '(.about | type == "string" and length > 0)
+    and (.core | type == "array" and all(.[]; (.text | type == "string") and (.source | type == "string")))
+    and (.rules | type == "array" and all(.[]; (.text | type == "string") and (.source | type == "string")
+        and ((.scope | type) | IN("string", "null")) and (.topic | IN("comment", "test", "types", "errors", "docs", "other"))))
+    and (.docs | type == "array" and all(.[]; (.path | type == "string") and (.covers | type == "array")))
+    and (.observed | type == "array" and all(.[]; (.text | type == "string") and (.evidence | type == "string")))' \
+    "$f" >/dev/null 2>&1 || { BRIEF_ERR="the answer does not have the shape of the brief schema"; return 1; }
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    brief_cite_ok "$src" "$c" || { BRIEF_ERR="citation '$c' is not a line of a base-branch source"; return 1; }
+  done <<<"$(jq -r '(.core[].source), (.rules[].source)' "$f")"
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    brief_cite_ok "$code" "$c" || { BRIEF_ERR="evidence '$c' is not a line of the PR's code"; return 1; }
+  done <<<"$(jq -r '.observed[].evidence' "$f")"
+}
+
+# brief_copy <base clone> <ref> <dest> <list> <work> — the listed files as they are on the base branch,
+# under the caps. Copied paths go to <work>/brief-copied.txt, the rest to brief-left.txt.
+brief_copy() {
+  local base="$1" ref="$2" dest="$3" list="$4" work="$5" p size total=0 cfg
+  : > "$work/brief-copied.txt"; : > "$work/brief-left.txt"
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if [ "$total" -ge "$BRIEF_MAX_TOTAL_BYTES" ]; then printf '%s\n' "$p" >> "$work/brief-left.txt"; continue; fi
+    mkdir -p "$dest/$(dirname "$p")"
+    git -C "$base" show "$ref:$p" | head_bytes_utf8 "$BRIEF_MAX_FILE_BYTES" > "$dest/$p"
+    size="$(wc -c < "$dest/$p" | tr -d ' ')"; total=$((total + size))
+    printf '%s\n' "$p" >> "$work/brief-copied.txt"
+  done < "$list"
+  # A promptPath the repo names for itself is a source too.
+  cfg="$dest/.$SIFT_SLUG/config.json"
+  if [ -f "$cfg" ]; then
+    p="$(jq -r '.promptPath // empty' "$cfg" 2>/dev/null)"
+    if [ -n "$p" ] && [ ! -f "$dest/$p" ] && git -C "$base" cat-file -e "$ref:$p" 2>/dev/null; then
+      mkdir -p "$dest/$(dirname "$p")"
+      git -C "$base" show "$ref:$p" | head_bytes_utf8 "$BRIEF_MAX_FILE_BYTES" > "$dest/$p"
+      printf '%s\n' "$p" >> "$work/brief-copied.txt"
+    fi
+  fi
+}
+
+# brief_prompt <work> <src dir> <slug> <central> — the builder's prompt: its role, then what it may read.
+brief_prompt() {
+  local work="$1" src="$2" slug="$3" central="$4" std
+  {
+    cat "$SHARE_DIR/prompt/brief-role.md"
+    printf '\n\n## What is under `.brief-src/`\n\n'
+    sed 's/^/- /' "$work/brief-copied.txt"
+    std="$(prompt_discover "$src" "$slug" 2>/dev/null || true)"
+    [ -n "$std" ] && printf '\nThe repository'"'"'s own review standards are `%s`. Read it first.\n' "${std#"$src"/}"
+    if [ -s "$work/brief-left.txt" ]; then
+      printf '\nCopied no further (size cap); names only. The PR checkout has the same paths, as the PR leaves them:\n\n'
+      head -200 "$work/brief-left.txt" | sed 's/^/- /'
+    fi
+    if [ -n "$central" ]; then
+      printf '\n## Read these code files first\n\nMost used from other files, so they show what the project is:\n\n'
+      printf '%s\n' "$central" | sed 's/^/- /'
+    fi
+    printf '\n## The answer\n\nOne JSON object with `about`, `core`, `rules`, `docs` and `observed`.\n'
+  } > "$work/brief-prompt.txt"
+}
+
+# brief_build <slug> <pr> <base> <repo_dir> <work> <out> — one read-only model call, then checks.
+# 0: <out> written. 1: nothing written, reason in BRIEF_ERR. BRIEF_N is the sources read.
+brief_build() {
+  local slug="$1" base="$3" repo_dir="$4" work="$5" out="$6"
+  local clone ref ws list central="" db model eff rc=0 overrides p g
+  BRIEF_ERR=""; BRIEF_N=0
+  clone="$(sift_repo_dir "$slug")"; ref="origin/$base"
+  git -C "$clone" rev-parse --verify -q "$ref^{commit}" >/dev/null 2>&1 \
+    || { BRIEF_ERR="no $ref in the base clone"; return 1; }
+  ws="$work/brief-repo"; rm -rf "$ws" "$work/raw-brief"; mkdir -p "$work/raw-brief"
+  reviewer_checkout "$repo_dir" "$ws" && [ -d "$ws/.git" ] || { BRIEF_ERR="no checkout of the PR to read the code from"; return 1; }
+  list="$work/brief-list.txt"
+  brief_sources "$clone" "$ref" > "$list" || { BRIEF_ERR="could not list the base branch"; return 1; }
+  mkdir -p "$ws/.brief-src"
+  brief_copy "$clone" "$ref" "$ws/.brief-src" "$list" "$work"
+  BRIEF_N="$(wc -l < "$work/brief-copied.txt" | tr -d ' ')"
+  if [ "$(cfg_get '.graph.enabled' false)" = true ]; then
+    db="$clone.graph/.codegraph/codegraph.db"
+    [ -f "$db" ] || { BRIEF_ERR="the graph is on and has no index at $db"; return 1; }
+    central="$(brief_central "$db")" || { BRIEF_ERR="the graph query for central files failed"; return 1; }
+  fi
+  brief_prompt "$work" "$ws/.brief-src" "$slug" "$central"
+
+  model="$(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL")"
+  eff="$(cfg_get '.providers.claude.reasoningEffort' '')"
+  findings_scrub_env
+  provider_claude_run "$work/brief-prompt.txt" "$ws" "$SHARE_DIR/schema/brief.schema.json" "$work/brief-out.json" \
+    "$work/raw-brief" "$model" "$eff" "Read,Grep,Glob" || rc=$?
+  findings_restore_env
+  [ "$rc" = 0 ] || { BRIEF_ERR="the model call failed: ${SIFT_P_ERRMSG:-failed}"; return 1; }
+  brief_check "$work/brief-out.json" "$ws/.brief-src" "$ws" || return 1
+
+  # A rule file's own globs win over the model's reading of its scope.
+  overrides="$work/brief-scopes.txt"; : > "$overrides"
+  while IFS= read -r p; do
+    case "$p" in .cursor/rules/*|.agents/rules/*) ;; *) continue ;; esac
+    g="$(brief_globs "$ws/.brief-src/$p" | paste -sd, -)"
+    [ -n "$g" ] && printf '%s\t%s\n' "$p" "$g" >> "$overrides"
+  done < "$work/brief-copied.txt"
+  jq --argjson o "$(jq -Rn '[inputs | split("\t") | {(.[0]): .[1]}] | add // {}' < "$overrides")" '
+    .rules |= map(.source[0:(.source | rindex(":"))] as $p | if $o[$p] then .scope = $o[$p] else . end)' \
+    "$work/brief-out.json" > "$out.tmp" && mv "$out.tmp" "$out" || { BRIEF_ERR="could not write the brief"; return 1; }
+  rm -rf "$ws"
+}
+
+# brief_ensure <slug> <pr> <base> <repo_dir> <work> <file> — the brief for this pass at <work>/brief.json.
+# <file> is the sweep's: the first pass builds it, the later ones read it. 1: BRIEF_ERR says why.
+brief_ensure() {
+  local work="$5" file="$6" t0
+  if [ -s "$file" ]; then
+    log "  #$2: brief: from pass 1"
+  else
+    t0="$(now_epoch)"
+    brief_build "$@" || return 1
+    log "  #$2: brief: read $BRIEF_N sources in $(( $(now_epoch) - t0 ))s"
+  fi
+  [ "$file" = "$work/brief.json" ] || cp "$file" "$work/brief.json"
+}
