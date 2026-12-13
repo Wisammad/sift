@@ -116,7 +116,7 @@ prompt_build() {
 
   # --- what the repo says about itself: the project brief, from its base branch ---
   if [ -s "$brief" ]; then
-    jq -r --argjson files "$(jq -c 'map(.filename)' "$(dirname "$diff_file")/files.json")" \
+    jq -r --slurpfile files "$(dirname "$diff_file")/files.json" \
       -f "$SHARE_DIR/jq/brief-section.jq" "$brief" >> "$out"
     printf '\n\n' >> "$out"
   fi

@@ -29,6 +29,8 @@ brief_globs() {
     { sub(/\r$/, "") }
     /^---[ \t]*$/ { fm++; if (fm == 2) exit; next }
     fm != 1 { exit }
+    { sub(/[ \t]+#.*$/, "") }
+    inlist && /^[ \t]*$/ { next }
     inlist && /^[ \t]*-[ \t]/ { v = $0; sub(/^[ \t]*-[ \t]+/, "", v); print clean(v); next }
     { inlist = 0 }
     /^(paths|globs):/ {
@@ -42,7 +44,7 @@ brief_globs() {
 # brief_cite_ok <root> <path:line> — the file exists under <root> and the line is inside it.
 brief_cite_ok() {
   local root="$1" path="${2%:*}" line="${2##*:}"
-  case "$path" in /*|*..*) return 1 ;; esac
+  case "$path" in /*|*..*|./*|*/./*|*//*) return 1 ;; esac
   case "$line" in ''|*[!0-9]*) return 1 ;; esac
   [ -f "$root/$path" ] || return 1
   [ "$line" -ge 1 ] && [ "$line" -le "$(awk 'END { print NR }' "$root/$path")" ]
@@ -123,9 +125,10 @@ brief_build() {
   local slug="$1" base="$3" repo_dir="$4" work="$5" out="$6"
   local clone ref ws list central="" model eff rc=0 overrides p g
   BRIEF_ERR=""; BRIEF_N=0
-  clone="$(sift_repo_dir "$slug")"; ref="origin/$base"
-  git -C "$clone" rev-parse --verify -q "$ref^{commit}" >/dev/null 2>&1 \
-    || { BRIEF_ERR="no $ref in the base clone"; return 1; }
+  clone="$(sift_repo_dir "$slug")"
+  # One commit for every read: another sweep's fetch may move origin/<base> mid-copy.
+  ref="$(git -C "$clone" rev-parse --verify -q "origin/$base^{commit}")" \
+    || { BRIEF_ERR="no origin/$base in the base clone"; return 1; }
   ws="$work/brief-repo"; rm -rf "$ws" "$work/raw-brief"; mkdir -p "$work/raw-brief"
   reviewer_checkout "$repo_dir" "$ws" && [ -d "$ws/.git" ] || { BRIEF_ERR="no checkout of the PR to read the code from"; return 1; }
   list="$work/brief-list.txt"
@@ -160,7 +163,7 @@ brief_build() {
     .rules |= map(.source[0:(.source | rindex(":"))] as $p | if $o[$p] then .scope = $o[$p] else . end)' \
     "$work/brief-out.json" > "$out.tmp" || { BRIEF_ERR="could not write the brief"; return 1; }
   # Every scope must compile, or the prompt would go out without the brief.
-  jq -r --argjson files '["x"]' -f "$SHARE_DIR/jq/brief-section.jq" "$out.tmp" >/dev/null 2>&1 \
+  jq -r --argjson files '[[{"filename":"x"}]]' -f "$SHARE_DIR/jq/brief-section.jq" "$out.tmp" >/dev/null 2>&1 \
     || { rm -f "$out.tmp"; BRIEF_ERR="a rule's scope is not a valid glob"; return 1; }
   mv "$out.tmp" "$out" || { BRIEF_ERR="could not write the brief"; return 1; }
   rm -rf "$ws"
