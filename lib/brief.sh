@@ -62,11 +62,11 @@ brief_cite_ok() {
 brief_check() {
   local f="$1" src="$2" code="$3" c
   jq -e '(.about | type == "string" and length > 0)
-    and (.core | type == "array" and all(.[]; (.text | type == "string") and (.source | type == "string")))
-    and (.rules | type == "array" and all(.[]; (.text | type == "string") and (.source | type == "string")
+    and (.core | type == "array" and all(.[]; (.text | type == "string") and (.source | type == "string" and length > 0)))
+    and (.rules | type == "array" and all(.[]; (.text | type == "string") and (.source | type == "string" and length > 0)
         and ((.scope | type) | IN("string", "null")) and (.topic | IN("comment", "test", "types", "errors", "docs", "other"))))
     and (.docs | type == "array" and all(.[]; (.path | type == "string") and (.covers | type == "array")))
-    and (.observed | type == "array" and all(.[]; (.text | type == "string") and (.evidence | type == "string")))' \
+    and (.observed | type == "array" and all(.[]; (.text | type == "string") and (.evidence | type == "string" and length > 0)))' \
     "$f" >/dev/null 2>&1 || { BRIEF_ERR="the answer does not have the shape of the brief schema"; return 1; }
   while IFS= read -r c; do
     [ -n "$c" ] || continue
@@ -137,7 +137,8 @@ brief_build() {
   reviewer_checkout "$repo_dir" "$ws" && [ -d "$ws/.git" ] || { BRIEF_ERR="no checkout of the PR to read the code from"; return 1; }
   list="$work/brief-list.txt"
   brief_sources "$clone" "$ref" > "$list" || { BRIEF_ERR="could not list the base branch"; return 1; }
-  mkdir -p "$ws/.brief-src"
+  # Only what was copied from the base branch: a PR may commit its own .brief-src/.
+  rm -rf "$ws/.brief-src"; mkdir -p "$ws/.brief-src"
   brief_copy "$clone" "$ref" "$ws/.brief-src" "$list" "$work"
   BRIEF_N="$(wc -l < "$work/brief-copied.txt" | tr -d ' ')"
   if [ "$(cfg_get '.graph.enabled' false)" = true ]; then
