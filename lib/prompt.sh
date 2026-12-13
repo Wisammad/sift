@@ -71,11 +71,11 @@ prompt_referenced_sections() {
     | tr -d '`' | sort -u | head -4
 }
 
-# prompt_build <repo_dir> <slug> <pr_json> <diff_file> <ticket_file> <prior_file> <out> [role_file] [contract_file]
+# prompt_build <repo_dir> <slug> <pr_json> <diff_file> <ticket_file> <prior_file> <out> [role_file] [contract_file] [brief_file]
 prompt_build() {
   local dir="$1" slug="$2" pr_json="$3" diff_file="$4" ticket_file="$5" prior_file="$6" out="$7"
   local role="${8:-$SHARE_DIR/prompt/00-role.md}" contract="${9:-$SHARE_DIR/prompt/50-contract.md}"
-  local rules_file guide sec
+  local brief="${10:-}" rules_file guide sec
 
   : > "$out"
   cat "$role" >> "$out"
@@ -112,13 +112,13 @@ prompt_build() {
       done
       break
     done
-  else
-    {
-      printf '## Review standards\n\n'
-      printf 'This repository does not ship an explicit review guide, so apply general\n'
-      printf 'engineering judgement: correctness first, then consistency with the surrounding\n'
-      printf 'code, then tests. Match the conventions visible in the files being changed.\n\n'
-    } >> "$out"
+  fi
+
+  # --- what the repo says about itself: the project brief, from its base branch ---
+  if [ -s "$brief" ]; then
+    jq -r --slurpfile files "$(dirname "$diff_file")/files.json" \
+      -f "$SHARE_DIR/jq/brief-section.jq" "$brief" >> "$out"
+    printf '\n\n' >> "$out"
   fi
 
   # --- the PR ---
