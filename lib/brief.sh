@@ -44,7 +44,7 @@ brief_globs() {
 # brief_cite_ok <root> <path:line> — the file exists under <root> and the line is inside it.
 brief_cite_ok() {
   local root="$1" path="${2%:*}" line="${2##*:}"
-  case "$path" in /*|*..*|./*|*/./*|*//*) return 1 ;; esac
+  case "$path" in /*|..|../*|*/..|*/../*|./*|*/./*|*//*) return 1 ;; esac
   case "$line" in ''|*[!0-9]*) return 1 ;; esac
   [ -f "$root/$path" ] || return 1
   [ "$line" -ge 1 ] && [ "$line" -le "$(awk 'END { print NR }' "$root/$path")" ]
@@ -74,30 +74,43 @@ brief_check() {
   done <<<"$(jq -r '.observed[].evidence' "$f")"
 }
 
+# brief_resolve <base clone> <ref> <path> — the in-repo file whose text <path> holds: a link is
+# followed (at most 5 hops). A link out of the repo, or to no file, prints nothing and fails.
+brief_resolve() {
+  local p="$3" hops=0 t
+  while [ "$(git -C "$1" ls-tree "$2" -- "$p" | cut -c1-6)" = 120000 ]; do
+    [ "$hops" -lt 5 ] || return 1; hops=$((hops + 1))
+    t="$(git -C "$1" cat-file blob "$2:$p")"
+    case "$t" in /*) return 1 ;; esac
+    p="$(printf '%s/%s\n' "$(dirname "$p")" "$t" | awk -F/ '{
+      n = 0
+      for (i = 1; i <= NF; i++) {
+        if ($i == "" || $i == ".") continue
+        if ($i == "..") { if (n == 0) exit 1; n--; continue }
+        s[++n] = $i
+      }
+      o = s[1]; for (i = 2; i <= n; i++) o = o "/" s[i]; print o }')" || return 1
+  done
+  [ "$(git -C "$1" cat-file -t "$2:$p" 2>/dev/null)" = blob ] && printf '%s' "$p"
+}
+
 # brief_copy <base clone> <ref> <dest> <list> <work> — the listed files as they are on the base branch,
 # under the caps. Copied paths go to <work>/brief-copied.txt, the rest to brief-left.txt.
 brief_copy() {
-  local base="$1" ref="$2" dest="$3" list="$4" work="$5" p size total=0 cfg
+  local base="$1" ref="$2" dest="$3" list="$4" work="$5" p src size total=0 pp
   : > "$work/brief-copied.txt"; : > "$work/brief-left.txt"; : > "$work/brief-cut.txt"
+  # A promptPath the repo names for itself is a source too, under the same caps.
+  pp="$(git -C "$base" show "$ref:.$SIFT_SLUG/config.json" 2>/dev/null | jq -r '.promptPath // empty' 2>/dev/null)"
   while IFS= read -r p; do
     [ -n "$p" ] || continue
     if [ "$total" -ge "$BRIEF_MAX_TOTAL_BYTES" ]; then printf '%s\n' "$p" >> "$work/brief-left.txt"; continue; fi
+    src="$(brief_resolve "$base" "$ref" "$p")" || { printf '%s\n' "$p" >> "$work/brief-left.txt"; continue; }
     mkdir -p "$dest/$(dirname "$p")"
-    git -C "$base" show "$ref:$p" | head_bytes_utf8 "$BRIEF_MAX_FILE_BYTES" > "$dest/$p"
+    git -C "$base" show "$ref:$src" | head_bytes_utf8 "$BRIEF_MAX_FILE_BYTES" > "$dest/$p"
     size="$(wc -c < "$dest/$p" | tr -d ' ')"; total=$((total + size))
     printf '%s\n' "$p" >> "$work/brief-copied.txt"
-    [ "$(git -C "$base" cat-file -s "$ref:$p")" -gt "$size" ] && printf '%s\n' "$p" >> "$work/brief-cut.txt"
-  done < "$list"
-  # A promptPath the repo names for itself is a source too.
-  cfg="$dest/.$SIFT_SLUG/config.json"
-  if [ -f "$cfg" ]; then
-    p="$(jq -r '.promptPath // empty' "$cfg" 2>/dev/null)"
-    if [ -n "$p" ] && [ ! -f "$dest/$p" ] && git -C "$base" cat-file -e "$ref:$p" 2>/dev/null; then
-      mkdir -p "$dest/$(dirname "$p")"
-      git -C "$base" show "$ref:$p" | head_bytes_utf8 "$BRIEF_MAX_FILE_BYTES" > "$dest/$p"
-      printf '%s\n' "$p" >> "$work/brief-copied.txt"
-    fi
-  fi
+    [ "$(git -C "$base" cat-file -s "$ref:$src")" -gt "$size" ] && printf '%s\n' "$p" >> "$work/brief-cut.txt"
+  done <<<"$(cat "$list"; [ -n "$pp" ] && ! grep -qxF -- "$pp" "$list" && printf '%s\n' "$pp")"
 }
 
 # brief_prompt <work> <src dir> <slug> <central> — the builder's prompt: its role, then what it may read.
@@ -142,9 +155,16 @@ brief_build() {
   # The builder can also open the checkout's own AGENTS.md: there too it must find the base text.
   # git, not cp: it replaces a symlink the PR committed instead of writing through it. From the
   # base clone, which has $ref, with an index of our own so its index stays as it is.
-  GIT_INDEX_FILE="$work/brief-index" git --git-dir="$clone/.git" --work-tree="$ws" --literal-pathspecs \
-    checkout -q "$ref" --pathspec-from-file="$work/brief-copied.txt" \
-    || { BRIEF_ERR="could not put the base sources in the checkout"; return 1; }
+  # With no paths, checkout would switch the shared clone's branch instead.
+  if [ -s "$work/brief-copied.txt" ]; then
+    GIT_INDEX_FILE="$work/brief-index" git --git-dir="$clone/.git" --work-tree="$ws" --literal-pathspecs \
+      checkout -q "$ref" --pathspec-from-file="$work/brief-copied.txt" \
+      || { BRIEF_ERR="could not put the base sources in the checkout"; return 1; }
+    # The same bytes as .brief-src (cut, links resolved), so a citation checks against what was read.
+    while IFS= read -r p; do
+      rm -f "$ws/$p" && cp "$ws/.brief-src/$p" "$ws/$p" || { BRIEF_ERR="could not put $p in the checkout"; return 1; }
+    done < "$work/brief-copied.txt"
+  fi
   BRIEF_N="$(wc -l < "$work/brief-copied.txt" | tr -d ' ')"
   if [ "$(cfg_get '.graph.enabled' false)" = true ]; then
     [ -f "$work/graph-central.txt" ] || { BRIEF_ERR="the graph is on and gave no central files"; return 1; }
@@ -168,8 +188,9 @@ brief_build() {
     g="$(brief_globs "$ws/.brief-src/$p" | paste -sd, -)"
     [ -n "$g" ] && printf '%s\t%s\n' "$p" "$g" >> "$overrides"
   done < "$work/brief-copied.txt"
-  jq --argjson o "$(jq -Rn '[inputs | split("\t") | {(.[0]): .[1]}] | add // {}' < "$overrides")" '
-    .rules |= map(.source[0:(.source | rindex(":"))] as $p | if $o[$p] then .scope = $o[$p] else . end)' \
+  jq --rawfile o "$overrides" '
+    ($o | split("\n") | map(select(. != "") | split("\t") | {(.[0]): .[1]}) | add // {}) as $o
+    | .rules |= map(.source[0:(.source | rindex(":"))] as $p | if $o[$p] then .scope = $o[$p] else . end)' \
     "$work/brief-out.json" > "$out.tmp" || { BRIEF_ERR="could not write the brief"; return 1; }
   # Every scope must compile, or the prompt would go out without the brief.
   jq -r --argjson files '[[{"filename":"x"}]]' -f "$SHARE_DIR/jq/brief-section.jq" "$out.tmp" >/dev/null 2>&1 \

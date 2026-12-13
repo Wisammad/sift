@@ -2912,6 +2912,37 @@ test_brief_reads_unicode_paths_marks_cut_sources_and_points_at_base_copies() (
   teardown
 )
 
+test_brief_no_sources_links_and_custom_guide() (
+  setup; _brief_fixture none
+  local up="$SIFT_HOME/up" head
+  # no guidance at all: the build still runs and the shared clone stays on its branch
+  git -C "$up" rm -q README.md && git -C "$up" -c user.name=t -c user.email=t@t commit -qm bare || return 1
+  git -C "$bbase" fetch -q origin || return 1
+  head="$(git -C "$bbase" symbolic-ref -q HEAD)"
+  eq '' "$(brief_sources "$bbase" origin/main)" || return 1
+  _brief_answer '{"about":"A tiny app.","core":[],"rules":[],"docs":[],"observed":[]}'
+  _brief_build || { echo "$BRIEF_ERR"; return 1; }
+  eq "$head" "$(git -C "$bbase" symbolic-ref -q HEAD)" || { echo "the shared clone left its branch"; return 1; }
+  # a guidance file that is a link holds its target's text; a link out of the repo is left out
+  printf '# Eng\nRule one.\n' > "$up/ENGINEERING.md"; ln -s ENGINEERING.md "$up/AGENTS.md"; ln -s /etc/hosts "$up/CLAUDE.md"
+  mkdir -p "$up/.sift" "$up/guide"; echo '{"promptPath":"guide/review.txt"}' > "$up/.sift/config.json"
+  head -c 50000 /dev/zero | tr '\0' 'r' > "$up/guide/review.txt"
+  git -C "$up" add -A && git -C "$up" -c user.name=t -c user.email=t@t commit -qm links || return 1
+  git -C "$bbase" fetch -q origin || return 1
+  mkdir -p "$w/dest"; brief_sources "$bbase" origin/main > "$w/list"
+  brief_copy "$bbase" origin/main "$w/dest" "$w/list" "$w"
+  eq $'# Eng\nRule one.' "$(cat "$w/dest/AGENTS.md")" || { echo "a linked AGENTS.md lost its text"; return 1; }
+  grep -qxF CLAUDE.md "$w/brief-left.txt" || { echo "a link out of the repo was copied"; return 1; }
+  # the repo's own promptPath is copied under the caps and marked when cut
+  grep -qxF guide/review.txt "$w/brief-copied.txt" && grep -qxF guide/review.txt "$w/brief-cut.txt" \
+    || { echo "the promptPath was not copied and marked as cut"; return 1; }
+  # two dots inside a name are fine, a .. segment is not
+  mkdir -p "$w/r/docs"; echo x > "$w/r/docs/v1..2.md"
+  brief_cite_ok "$w/r" 'docs/v1..2.md:1' || { echo "a name with two dots was rejected"; return 1; }
+  brief_cite_ok "$w/r" 'docs/../docs/v1..2.md:1' && { echo "a .. segment passed"; return 1; }
+  teardown
+)
+
 printf '\n  sift test suite\n\n'
 t "reviews: hour limit, real failures kept" test_reviews_hour_limit
 t "reviews: live audits never expire" test_live_audits_do_not_expire
@@ -3006,6 +3037,7 @@ t "brief: the next sweep builds again" test_brief_is_rebuilt_by_the_next_sweep
 t "brief: a lone run keeps nothing" test_brief_lone_run_builds_its_own_and_writes_nothing_under_repos
 t "brief: central files only with the graph on" test_brief_central_files_only_when_the_graph_is_on
 t "brief: unicode paths, cut sources, base copies" test_brief_reads_unicode_paths_marks_cut_sources_and_points_at_base_copies
+t "brief: no sources, links, the repo's own guide" test_brief_no_sources_links_and_custom_guide
 t "claude: hardened invocation"           test_claude_is_called_hardened
 t "reviewers: checkout scrubs agent config" test_checkout_scrubs_agent_config
 t "prompt: reviewer prompt unchanged"     test_reviewer_prompt_is_unchanged_by_the_role_args
