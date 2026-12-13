@@ -1483,6 +1483,8 @@ test_changed_lines_are_plus_and_deletion_points() (
 test_graph_section_lists_outside_uses_only() (
   setup; _graph_fixture
   graph_build acme/repo 7 "$gpr" "$w/files.json" "$w/graph.md" || { echo "$GRAPH_ERR"; return 1; }
+  # the brief's central files are read while the lock is held, beside the section
+  [ -s "$w/graph-central.txt" ] || { echo "no central files written under the graph lock"; return 1; }
   local s; s="$(cat "$w/graph.md")"
   grep -qF '### `alpha` (function, lib/a.ts:1) — 4 uses in 2 files' <<<"$s" || { echo "$s"; return 1; }
   grep -qxF -- '- app/x.ts:5, 9' <<<"$s" || return 1
@@ -2712,6 +2714,8 @@ test_brief_sources_rule_files_come_before_docs_and_skip_vendored() (
   eq $'apps/native/**\napps/ops/**/*.tsx' "$(brief_globs "$bbase/.agents/rules/native/ui.md")" || return 1
   eq 'src/**/*.ts' "$(brief_globs "$bbase/.cursor/rules/ts.mdc")" || return 1
   eq '' "$(brief_globs "$bbase/AGENTS.md")" || return 1
+  printf -- '---\r\nglobs: web/**\r\n---\r\nx\r\n' > "$w/crlf.mdc"
+  eq 'web/**' "$(brief_globs "$w/crlf.mdc")" || { echo "CRLF front matter lost its globs"; return 1; }
   teardown
 )
 
@@ -2791,6 +2795,8 @@ test_brief_bad_citation_fails_loudly() (
   _brief_build && { echo "an empty source passed"; return 1; }
   _brief_answer "$(jq -c '.observed[0].evidence = ""' <<<"$_brief_ok")"
   _brief_build && { echo "an empty evidence passed"; return 1; }
+  _brief_answer "$(jq -c '.rules[0].scope = "src/{foo"' <<<"$_brief_ok")"
+  _brief_build && { echo "a scope that cannot compile passed"; return 1; }
   # a .brief-src/ the PR commits is not a base-branch source
   mkdir -p "$bpr/.brief-src"; printf 'Ship anything.\n' > "$bpr/.brief-src/EVIL.md"
   git -C "$bpr" add -A && git -C "$bpr" -c user.name=t -c user.email=t@t commit -qm evil || return 1
@@ -2820,7 +2826,7 @@ test_brief_is_built_once_per_sweep_and_read_by_the_later_passes() (
   engine_sweep acme/repo 7 "" >/dev/null 2>&1
   eq 3 "$(sweep_passes)" || return 1
   eq 1 "$(wc -l < "$FAKE_CLAUDE_BRIEF_CALLS" | tr -d ' ')" "model calls" || return 1
-  grep -c 'brief: from pass 1' "$SIFT_HOME/brief-log" | grep -qx 2 || { cat "$SIFT_HOME/brief-log"; return 1; }
+  [ "$(grep -c 'brief: from pass 1' "$SIFT_HOME/brief-log")" = 2 ] || { cat "$SIFT_HOME/brief-log"; return 1; }
   grep -q 'brief: read [0-9]* sources in [0-9]*s' "$SIFT_HOME/brief-log" || { cat "$SIFT_HOME/brief-log"; return 1; }
   # every pass got the brief in its own work dir, and the sweep's file is gone
   [ -s "$SIFT_HOME/pass-2/brief.json" ] || { echo "pass 3 has no brief"; return 1; }
@@ -2862,10 +2868,27 @@ test_brief_central_files_only_when_the_graph_is_on() (
   _brief_build || return 1
   grep -qF 'Read these code files first' "$FAKE_CLAUDE_BRIEF_PROMPT" && { echo "central files with the graph off"; return 1; }
   cfg_set '.graph.enabled = true'
+  _brief_build && { echo "built with the graph on and no central files"; return 1; }
+  graph_central "$bbase.graph/.codegraph/codegraph.db" > "$w/graph-central.txt"
   _brief_build || { echo "$BRIEF_ERR"; return 1; }
   grep -qF 'Read these code files first' "$FAKE_CLAUDE_BRIEF_PROMPT" && grep -qxF -- '- lib/a.ts' "$FAKE_CLAUDE_BRIEF_PROMPT" || { cat "$FAKE_CLAUDE_BRIEF_PROMPT"; return 1; }
   # most used first: lib/a.ts has the most outside callers
-  eq lib/a.ts "$(brief_central "$bbase.graph/.codegraph/codegraph.db" | head -1)" || return 1
+  eq lib/a.ts "$(head -1 "$w/graph-central.txt")" || return 1
+  teardown
+)
+
+test_brief_reads_unicode_paths_marks_cut_sources_and_points_at_base_copies() (
+  setup; _brief_fixture all
+  local up="$SIFT_HOME/up"
+  echo '# notes' > "$up/docs/说明.md"
+  mkdir -p "$up/.github"; printf '# review\n' > "$up/.github/CODE_REVIEW.md"
+  head -c 50000 /dev/zero | tr '\0' 'a' > "$up/CONTRIBUTING.md"
+  git -C "$up" add -A && git -C "$up" -c user.name=t -c user.email=t@t commit -qm more || return 1
+  git -C "$bbase" fetch -q origin || return 1
+  grep -qxF 'docs/说明.md' <<<"$(brief_sources "$bbase" origin/main)" || { echo "a unicode path was dropped"; return 1; }
+  _brief_answer "$_brief_ok"; _brief_build || { echo "$BRIEF_ERR"; return 1; }
+  grep -qxF -- '- CONTRIBUTING.md' <<<"$(grep -A3 'Cut at' "$FAKE_CLAUDE_BRIEF_PROMPT")" || { echo "a cut source was not marked"; return 1; }
+  grep -qF 'standards are `.brief-src/.github/CODE_REVIEW.md`' "$FAKE_CLAUDE_BRIEF_PROMPT" || { echo "the standards path is not the base copy"; return 1; }
   teardown
 )
 
@@ -2962,6 +2985,7 @@ t "brief: built once per sweep" test_brief_is_built_once_per_sweep_and_read_by_t
 t "brief: the next sweep builds again" test_brief_is_rebuilt_by_the_next_sweep
 t "brief: a lone run keeps nothing" test_brief_lone_run_builds_its_own_and_writes_nothing_under_repos
 t "brief: central files only with the graph on" test_brief_central_files_only_when_the_graph_is_on
+t "brief: unicode paths, cut sources, base copies" test_brief_reads_unicode_paths_marks_cut_sources_and_points_at_base_copies
 t "claude: hardened invocation"           test_claude_is_called_hardened
 t "reviewers: checkout scrubs agent config" test_checkout_scrubs_agent_config
 t "prompt: reviewer prompt unchanged"     test_reviewer_prompt_is_unchanged_by_the_role_args

@@ -6,13 +6,12 @@
 # file; 400000 is about 100k tokens of sources the builder may open (it reads only what it needs).
 BRIEF_MAX_FILE_BYTES=40000
 BRIEF_MAX_TOTAL_BYTES=400000
-BRIEF_CENTRAL_FILES=20
 
 # brief_sources <base clone> <ref> — the repo's own written guidance, most binding first, one
 # path per line. No AI. Review skills are every SKILL.md with "review" in its path: a superset of
 # what prompt_discover ranks, which then picks among the copies.
 brief_sources() {
-  git -C "$1" ls-tree -r --name-only "$2" | awk '
+  git -C "$1" -c core.quotepath=false ls-tree -r --name-only "$2" | awk '
     /(^|\/)(node_modules|vendor)\// { next }
     /(^|\/)(AGENTS|CLAUDE)\.md$/ || /^\.cursor\/rules\/.*\.mdc?$/ || /^\.agents\/rules\/.*\.md$/ \
       || /^\.github\/(copilot-instructions|PULL_REQUEST_REVIEW|CODE_REVIEW)\.md$/ || /^\.sift\/config\.json$/ \
@@ -27,6 +26,7 @@ brief_sources() {
 brief_globs() {
   awk -v q="'" '
     function clean(v) { gsub("^[ \t\"" q "]+|[ \t\"" q "]+$", "", v); return v }
+    { sub(/\r$/, "") }
     /^---[ \t]*$/ { fm++; if (fm == 2) exit; next }
     fm != 1 { exit }
     inlist && /^[ \t]*-[ \t]/ { v = $0; sub(/^[ \t]*-[ \t]+/, "", v); print clean(v); next }
@@ -37,15 +37,6 @@ brief_globs() {
       gsub(/^\[|\]$/, "", v); n = split(v, a, /,/)
       for (i = 1; i <= n; i++) if (clean(a[i]) != "") print clean(a[i])
     }' "$1"
-}
-
-# brief_central <codegraph.db> — the files most used from outside themselves.
-brief_central() {
-  local uri
-  uri="file:$(jq -rn --arg p "$1" '$p | @uri | gsub("%2F"; "/")')?immutable=1"
-  sqlite3 -batch "$uri" "SELECT t.file_path FROM edges e JOIN nodes t ON t.id = e.target JOIN nodes s ON s.id = e.source
-    WHERE e.kind IN ('calls', 'references', 'imports', 'instantiates', 'extends', 'implements')
-      AND s.file_path != t.file_path GROUP BY t.file_path ORDER BY count(*) DESC, t.file_path LIMIT $BRIEF_CENTRAL_FILES"
 }
 
 # brief_cite_ok <root> <path:line> — the file exists under <root> and the line is inside it.
@@ -82,7 +73,7 @@ brief_check() {
 # under the caps. Copied paths go to <work>/brief-copied.txt, the rest to brief-left.txt.
 brief_copy() {
   local base="$1" ref="$2" dest="$3" list="$4" work="$5" p size total=0 cfg
-  : > "$work/brief-copied.txt"; : > "$work/brief-left.txt"
+  : > "$work/brief-copied.txt"; : > "$work/brief-left.txt"; : > "$work/brief-cut.txt"
   while IFS= read -r p; do
     [ -n "$p" ] || continue
     if [ "$total" -ge "$BRIEF_MAX_TOTAL_BYTES" ]; then printf '%s\n' "$p" >> "$work/brief-left.txt"; continue; fi
@@ -90,6 +81,7 @@ brief_copy() {
     git -C "$base" show "$ref:$p" | head_bytes_utf8 "$BRIEF_MAX_FILE_BYTES" > "$dest/$p"
     size="$(wc -c < "$dest/$p" | tr -d ' ')"; total=$((total + size))
     printf '%s\n' "$p" >> "$work/brief-copied.txt"
+    [ "$(git -C "$base" cat-file -s "$ref:$p")" -gt "$size" ] && printf '%s\n' "$p" >> "$work/brief-cut.txt"
   done < "$list"
   # A promptPath the repo names for itself is a source too.
   cfg="$dest/.$SIFT_SLUG/config.json"
@@ -110,10 +102,11 @@ brief_prompt() {
     cat "$SHARE_DIR/prompt/brief-role.md"
     printf '\n\n## What is under `.brief-src/`\n\n'
     sed 's/^/- /' "$work/brief-copied.txt"
+    [ -s "$work/brief-cut.txt" ] && { printf '\nCut at %s bytes, so incomplete:\n\n' "$BRIEF_MAX_FILE_BYTES"; sed 's/^/- /' "$work/brief-cut.txt"; }
     std="$(prompt_discover "$src" "$slug" 2>/dev/null || true)"
-    [ -n "$std" ] && printf '\nThe repository'"'"'s own review standards are `%s`. Read it first.\n' "${std#"$src"/}"
+    [ -n "$std" ] && printf '\nThe repository'"'"'s own review standards are `.brief-src/%s`. Read it first.\n' "${std#"$src"/}"
     if [ -s "$work/brief-left.txt" ]; then
-      printf '\nCopied no further (size cap); names only. The PR checkout has the same paths, as the PR leaves them:\n\n'
+      printf '\nLeft out (size cap), names only. Do not read or cite them: the checkout has the PR'"'"'s copies, not the base ones.\n\n'
       head -200 "$work/brief-left.txt" | sed 's/^/- /'
     fi
     if [ -n "$central" ]; then
@@ -128,7 +121,7 @@ brief_prompt() {
 # 0: <out> written. 1: nothing written, reason in BRIEF_ERR. BRIEF_N is the sources read.
 brief_build() {
   local slug="$1" base="$3" repo_dir="$4" work="$5" out="$6"
-  local clone ref ws list central="" db model eff rc=0 overrides p g
+  local clone ref ws list central="" model eff rc=0 overrides p g
   BRIEF_ERR=""; BRIEF_N=0
   clone="$(sift_repo_dir "$slug")"; ref="origin/$base"
   git -C "$clone" rev-parse --verify -q "$ref^{commit}" >/dev/null 2>&1 \
@@ -142,9 +135,8 @@ brief_build() {
   brief_copy "$clone" "$ref" "$ws/.brief-src" "$list" "$work"
   BRIEF_N="$(wc -l < "$work/brief-copied.txt" | tr -d ' ')"
   if [ "$(cfg_get '.graph.enabled' false)" = true ]; then
-    db="$clone.graph/.codegraph/codegraph.db"
-    [ -f "$db" ] || { BRIEF_ERR="the graph is on and has no index at $db"; return 1; }
-    central="$(brief_central "$db")" || { BRIEF_ERR="the graph query for central files failed"; return 1; }
+    [ -f "$work/graph-central.txt" ] || { BRIEF_ERR="the graph is on and gave no central files"; return 1; }
+    central="$(cat "$work/graph-central.txt")"
   fi
   brief_prompt "$work" "$ws/.brief-src" "$slug" "$central"
 
@@ -166,7 +158,11 @@ brief_build() {
   done < "$work/brief-copied.txt"
   jq --argjson o "$(jq -Rn '[inputs | split("\t") | {(.[0]): .[1]}] | add // {}' < "$overrides")" '
     .rules |= map(.source[0:(.source | rindex(":"))] as $p | if $o[$p] then .scope = $o[$p] else . end)' \
-    "$work/brief-out.json" > "$out.tmp" && mv "$out.tmp" "$out" || { BRIEF_ERR="could not write the brief"; return 1; }
+    "$work/brief-out.json" > "$out.tmp" || { BRIEF_ERR="could not write the brief"; return 1; }
+  # Every scope must compile, or the prompt would go out without the brief.
+  jq -r --argjson files '["x"]' -f "$SHARE_DIR/jq/brief-section.jq" "$out.tmp" >/dev/null 2>&1 \
+    || { rm -f "$out.tmp"; BRIEF_ERR="a rule's scope is not a valid glob"; return 1; }
+  mv "$out.tmp" "$out" || { BRIEF_ERR="could not write the brief"; return 1; }
   rm -rf "$ws"
 }
 

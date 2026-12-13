@@ -64,7 +64,19 @@ graph_build_locked() {
   graph_section "$db" "$files" > "$out.tmp" 2>"$cerr" \
     || { GRAPH_ERR="the graph query failed: $(graph_err "$cerr")"; rm -f "$out.tmp"; return 1; }
   mv "$out.tmp" "$out"
+  # Under the lock: another PR's sync may rewrite the db once it is released. The brief reads this.
+  graph_central "$db" > "$(dirname "$out")/graph-central.txt" 2>"$cerr" \
+    || { GRAPH_ERR="the central-files query failed: $(graph_err "$cerr")"; return 1; }
   rm -f "$cerr"
+}
+
+# graph_central <codegraph.db> — the files most used from outside themselves.
+graph_central() {
+  local uri
+  uri="file:$(jq -rn --arg p "$1" '$p | @uri | gsub("%2F"; "/")')?immutable=1"
+  sqlite3 -batch "$uri" "SELECT t.file_path FROM edges e JOIN nodes t ON t.id = e.target JOIN nodes s ON s.id = e.source
+    WHERE e.kind IN ('calls', 'references', 'imports', 'instantiates', 'extends', 'implements')
+      AND s.file_path != t.file_path GROUP BY t.file_path ORDER BY count(*) DESC, t.file_path LIMIT 20"
 }
 
 graph_err() { head -c 200 "$1" 2>/dev/null | tr '\n' ' '; }
