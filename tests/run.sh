@@ -2740,7 +2740,10 @@ test_brief_with_no_rule_files_has_only_observed() (
 test_brief_scope_comes_from_the_rule_file_and_the_pr_cannot_change_the_base() (
   setup; _brief_fixture all
   _brief_answer "$_brief_ok"
+  export FAKE_CLAUDE_BRIEF_AGENTS="$SIFT_HOME/brief-agents"
   _brief_build || { echo "$BRIEF_ERR"; return 1; }
+  # the builder's own checkout holds the base AGENTS.md, not the PR's rewrite
+  grep -qF 'Never ship without a test' "$FAKE_CLAUDE_BRIEF_AGENTS" || { echo "the builder saw the PR's AGENTS.md"; return 1; }
   # the model said "wrong"; the .mdc front matter says src/**/*.ts; the md's own paths join with a comma
   eq 'src/**/*.ts' "$(jq -r '.rules[] | select(.topic == "types") | .scope' "$w/brief.json")" || return 1
   eq 'apps/native/**,apps/ops/**/*.tsx' "$(jq -r '.rules[] | select(.topic == "other") | .scope' "$w/brief.json")" || return 1

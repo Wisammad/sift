@@ -139,6 +139,12 @@ brief_build() {
   # Only what was copied from the base branch: a PR may commit its own .brief-src/.
   rm -rf "$ws/.brief-src"; mkdir -p "$ws/.brief-src"
   brief_copy "$clone" "$ref" "$ws/.brief-src" "$list" "$work"
+  # The builder can also open the checkout's own AGENTS.md: there too it must find the base text.
+  # git, not cp: it replaces a symlink the PR committed instead of writing through it. From the
+  # base clone, which has $ref, with an index of our own so its index stays as it is.
+  GIT_INDEX_FILE="$work/brief-index" git --git-dir="$clone/.git" --work-tree="$ws" --literal-pathspecs \
+    checkout -q "$ref" --pathspec-from-file="$work/brief-copied.txt" \
+    || { BRIEF_ERR="could not put the base sources in the checkout"; return 1; }
   BRIEF_N="$(wc -l < "$work/brief-copied.txt" | tr -d ' ')"
   if [ "$(cfg_get '.graph.enabled' false)" = true ]; then
     [ -f "$work/graph-central.txt" ] || { BRIEF_ERR="the graph is on and gave no central files"; return 1; }
