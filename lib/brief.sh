@@ -26,7 +26,7 @@ brief_sources() {
 brief_globs() {
   awk -v q="'" '
     function clean(v) { gsub("^[ \t\"" q "]+|[ \t\"" q "]+$", "", v); return v }
-    { sub(/\r$/, "") }
+    { sub(/[ \t\r]+$/, "") }
     /^---[ \t]*$/ { fm++; if (fm == 2) exit; next }
     fm != 1 { exit }
     { sub(/[ \t]+#.*$/, "") }
@@ -61,6 +61,9 @@ brief_check() {
     and (.docs | type == "array" and all(.[]; (.path | type == "string") and (.covers | type == "array")))
     and (.observed | type == "array" and all(.[]; (.text | type == "string") and (.evidence | type == "string" and length > 0)))' \
     "$f" >/dev/null 2>&1 || { BRIEF_ERR="the answer does not have the shape of the brief schema"; return 1; }
+  # The loops below read one citation per line, so a field holding two would pass as two.
+  jq -e '[.core[].source, .rules[].source, .observed[].evidence] | all(contains("\n") | not)' "$f" >/dev/null \
+    || { BRIEF_ERR="a citation holds more than one line"; return 1; }
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     brief_cite_ok "$src" "$c" || { BRIEF_ERR="citation '$c' is not a line of a base-branch source"; return 1; }

@@ -2720,6 +2720,8 @@ test_brief_sources_rule_files_come_before_docs_and_skip_vendored() (
   eq $'a/**\nb/**' "$(brief_globs "$w/gap.md")" || { echo "a blank line or comment cut the list"; return 1; }
   printf -- '---\nglobs: ["src/**/*.ts"] # ts only\n---\n' > "$w/c.mdc"
   eq 'src/**/*.ts' "$(brief_globs "$w/c.mdc")" || { echo "a YAML comment stayed in the glob"; return 1; }
+  printf -- '---\nglobs: ["src/**/*.ts"]  \n---\n' > "$w/sp.mdc"
+  eq 'src/**/*.ts' "$(brief_globs "$w/sp.mdc")" || { echo "trailing spaces kept the bracket"; return 1; }
   teardown
 )
 
@@ -2803,6 +2805,9 @@ test_brief_bad_citation_fails_loudly() (
   _brief_build && { echo "an empty source passed"; return 1; }
   _brief_answer "$(jq -c '.observed[0].evidence = ""' <<<"$_brief_ok")"
   _brief_build && { echo "an empty evidence passed"; return 1; }
+  _brief_answer "$(jq -c '.rules[1].source = ".cursor/rules/ts.mdc:5\nAGENTS.md:2"' <<<"$_brief_ok")"
+  _brief_build && { echo "two citations in one source passed"; return 1; }
+  eq 'a citation holds more than one line' "$BRIEF_ERR" || return 1
   _brief_answer "$(jq -c '.rules[0].scope = "src/{foo"' <<<"$_brief_ok")"
   _brief_build && { echo "a scope that cannot compile passed"; return 1; }
   _brief_answer "$(jq -c '.rules[0].scope = "?,src/{foo"' <<<"$_brief_ok")"
