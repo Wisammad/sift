@@ -631,7 +631,7 @@ engine_publish() {
   local plan="$work/review-plan-final.json" model cost
   provider="$(jq -r '[.reviewers[].provider] | join("+")' "$plan" 2>/dev/null)"
   model="$(jq -r '[.reviewers[] | (.provider + "/" + (.model // .provider))] | join(" + ")' "$plan" 2>/dev/null)"
-  cost="$(jq '[.reviewers[].costUsd // 0] | add // 0 | . * 100 | floor / 100' "$plan" 2>/dev/null)"
+  cost="$(jq '[.reviewers[].costUsd // 0] | add // 0 | . * 100 | round / 100' "$plan" 2>/dev/null)"
 
   diff_split_findings "$work/norm.json" "$work/addr.json" "$work/split.json"
   # Never APPROVE, never REQUEST_CHANGES: the review is only ever a comment.

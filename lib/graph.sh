@@ -64,7 +64,7 @@ graph_build_locked() {
   graph_section "$db" "$files" > "$out.tmp" 2>"$cerr" \
     || { GRAPH_ERR="the graph query failed: $(graph_err "$cerr")"; rm -f "$out.tmp"; return 1; }
   mv "$out.tmp" "$out"
-  log "  #$pr: graph: $([ "$verb" = init ] && echo indexed || echo synced) in ${secs}s · $(grep -c '^### ' "$out") changed symbol(s) used elsewhere, $(wc -c < "$out" | tr -d ' ') bytes to the reviewers"
+  log "  #$pr: graph: $([ "$verb" = init ] && echo indexed || echo synced) in ${secs}s · $(grep -c '^### ' "$out") changed symbol(s) with outside uses sent to the reviewers, $(wc -c < "$out" | tr -d ' ') bytes"
   # Under the lock: another PR's sync may rewrite the db once it is released. The brief reads this.
   graph_central "$db" > "$(dirname "$out")/graph-central.txt" 2>"$cerr" \
     || { GRAPH_ERR="the central-files query failed: $(graph_err "$cerr")"; return 1; }
