@@ -2301,13 +2301,14 @@ test_inline_body_has_badge_and_kind_tag() {
 test_each_extra_kind_renders_its_badge_and_tag() {
   setup
   . "$ROOT/lib/render.sh"
-  local k tag body f line
+  local k kind svg tag body f line
   f='{"id":"aa","severity":"P2","title":"T","body":"Why."}'
-  for k in "yap|too much yap" "cant-fail|test can't fail" "flaky|flaky test" "stale-doc|stale doc" "idea|against the core idea"; do
-    body="$(render_inline_body "$(printf '%s' "$f" | jq -c --arg k "${k%%|*}" '.kind = $k')" codex m 7 abc)"
+  for k in "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea"; do
+    IFS='|' read -r kind svg tag <<<"$k"
+    body="$(render_inline_body "$(printf '%s' "$f" | jq -c --arg k "$kind" '.kind = $k')" codex m 7 abc)"
     line="$(printf '%s\n' "$body" | sed -n 2p)"
-    grep -qF "share/ui/badges/${k%%|*}.svg" <<<"$line" && grep -qF "**T** · ${k#*|}" <<<"$line" \
-      || { echo "${k%%|*}: $line"; return 1; }
+    grep -qF "share/ui/badges/$svg.svg" <<<"$line" && grep -qF "**T** · $tag" <<<"$line" \
+      || { echo "$kind: $line"; return 1; }
   done
   body="$(render_inline_body "$(printf '%s' "$f" | jq -c '.kind = "bug"')" codex m 7 abc)"
   [ "$(printf '%s\n' "$body" | sed -n 2p | grep -oF '<img' | wc -l)" -eq 1 ] || { echo "a bug got a kind badge"; return 1; }
@@ -2317,7 +2318,7 @@ test_each_extra_kind_renders_its_badge_and_tag() {
   jq -n '{inline:[{severity:"P1",kind:"flaky",path:"a",line:1,title:"Sleeps"}],demoted:[],
     minor:[{severity:"P2",kind:"yap",path:"b",line:2,title:"Wordy",body:"b"}]}' > "$SIFT_HOME/split.json"
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT '' '' acme/repo)"
-  grep -qF 'badges/flaky.svg' <<<"$(grep -F '[Sleeps]' <<<"$body")" && grep -qF 'badges/yap.svg' <<<"$(grep -F 'Wordy' <<<"$body")" \
+  grep -qF 'badges/test.svg' <<<"$(grep -F '[Sleeps]' <<<"$body")" && grep -qF 'badges/yap.svg' <<<"$(grep -F 'Wordy' <<<"$body")" \
     || { echo "the review body lists a kind without its badge"; return 1; }
   teardown
 }

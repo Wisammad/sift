@@ -195,7 +195,7 @@ brief_build() {
   # Every scope must compile, or the prompt would go out without the brief. Doc globs only
   # count when the stale-doc check reads them.
   jq -r --argjson staledoc "$(cfg_lens_on stale-doc && echo true || echo false)" --argjson files '[[{"filename":"x"}]]' -f "$SHARE_DIR/jq/brief-section.jq" "$out.tmp" >/dev/null 2>&1 \
-    || { rm -f "$out.tmp"; BRIEF_ERR="a rule's scope is not a valid glob"; return 1; }
+    || { rm -f "$out.tmp"; BRIEF_ERR="a rule scope or doc glob is not a valid glob"; return 1; }
   mv "$out.tmp" "$out" || { BRIEF_ERR="could not write the brief"; return 1; }
   rm -rf "$ws"
 }
