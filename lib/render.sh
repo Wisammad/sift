@@ -37,7 +37,7 @@ render_counts() {
 # render_inline_body <finding-json> <provider> <model> <pr> <head>
 render_inline_body() {
   local f="$1" provider="$2" model="$3" pr="$4" head="$5"
-  local sev kind tag="" title body sug marker agents
+  local sev kind tag="" kbadge="" title body sug marker agents
   sev="$(printf '%s'   "$f" | jq -r '.severity')"
   kind="$(printf '%s'  "$f" | jq -r '.kind')"
   title="$(printf '%s' "$f" | jq -r '.title')"
@@ -50,8 +50,13 @@ render_inline_body() {
     --argjson pr "$pr" --arg head "$head" --argjson reviewers "${agents:-[]}" \
     '{v:1,id:$id,pr:$pr,headSha:$head,severity:$sev,kind:$kind,model:$m,reviewers:$reviewers}')")"
 
-  case "$kind" in rule) tag=" · repo rule" ;; question) tag=" · question" ;; esac
-  printf '%s\n%s **%s**%s\n\n%s\n' "$marker" "$(sift_priority_img "$sev")" "$title" "$tag" "$body"
+  case "$kind" in
+    rule) tag="repo rule" ;; question) tag="question" ;; yap) tag="too much yap" ;;
+    cant-fail) tag="test can't fail" ;; flaky) tag="flaky test" ;; stale-doc) tag="stale doc" ;;
+    idea) tag="against the core idea" ;;
+  esac
+  [ -n "$tag" ] && { kbadge=" $(sift_kind_img "$kind")"; tag=" · $tag"; }
+  printf '%s\n%s%s **%s**%s\n\n%s\n' "$marker" "$(sift_priority_img "$sev")" "$kbadge" "$title" "$tag" "$body"
   # A suggestion block only renders as applyable if it replaces exactly the
   # commented range, so only emit one when the model gave a clean replacement.
   if [ -n "$sug" ] && [ "$sug" != "null" ]; then
@@ -69,7 +74,8 @@ render_inline_body() {
 render_review_body() {
   local norm="$1" split="$2" pr="$3" head="$4" base="$5" provider="$6" model="$7" login="$8" files="$9"
   local event="${10:-COMMENT}" plan="${11:-}" dropped="${12:-}" slug="${13:-}"
-  local ids body_only counts adds dels blockers total
+  local ids body_only counts adds dels blockers total idea=""
+  cfg_lens_on idea && idea="$(jq -r '.idea_note.verdict // empty' "$norm" 2>/dev/null)"
 
   ids="$(jq -c '[.findings[].id]' "$norm" 2>/dev/null)"
   # Findings this body lists but no line comment holds (P2 notes, unanchored ones): the
@@ -85,7 +91,9 @@ render_review_body() {
     --arg bot "$SIFT_SHORT" --arg p "$provider" --arg m "$model" --argjson pr "$pr" \
     --arg head "$head" --arg by "$login" --argjson at "$(now_epoch)" \
     --argjson counts "${counts:-{\}}" --argjson ids "${ids:-[]}" --argjson bodyOnly "${body_only:-[]}" \
-    '{v:1,type:"review",bot:$bot,provider:$p,model:$m,pr:$pr,headSha:$head,by:$by,at:$at,counts:$counts,findingIds:$ids,bodyOnly:$bodyOnly}')"
+    --arg idea "$idea" \
+    '{v:1,type:"review",bot:$bot,provider:$p,model:$m,pr:$pr,headSha:$head,by:$by,at:$at,counts:$counts,findingIds:$ids,bodyOnly:$bodyOnly}
+     + (if $idea == "" then {} else {idea:$idea} end)')"
   printf '\n%s\n\n' "$(sift_badge "$SIFT_TAGLINE")"
 
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
@@ -129,20 +137,26 @@ render_review_body() {
     "$(jq 'length' "$files" 2>/dev/null)" "$adds" "$dels" "$base"
   # The counts only when there is something to count: "Clean: nothing found." already says none.
   [ "${total:-0}" -gt 0 ] 2>/dev/null && printf '%s\n\n' "$(render_counts "$norm" badges)"
+  if [ -n "$idea" ]; then
+    local ilabel
+    case "$idea" in aligned) ilabel="in line with it" ;; drifting) ilabel="drifting from it" ;; against) ilabel="goes against it" ;; esac
+    printf '%s **Core idea:** %s\n\n' "$(sift_kind_img "idea-$idea")" "$ilabel"
+    printf '<details><summary>Why</summary>\n\n%s\n\n</details>\n\n' "$(jq -r '.idea_note.body // ""' "$norm")"
+  fi
 
   # The list a reader scans first: the line comments, P0 then P1, each linking to its line in
   # the PR's diff (GitHub names a file's diff anchor by the sha256 of its path). Findings with
   # no line have their own section below, so none is listed twice.
-  local sev path line side ptitle anchor
+  local sev path line side kbadge ptitle anchor kimgs; kimgs="$(sift_kind_imgs)"
   if [ -n "$slug" ] && jq -e '(.inline // []) | length > 0' "$split" >/dev/null 2>&1; then
     printf '**Findings**\n\n'
-    jq -r '(.inline // []) | sort_by([.severity, .path, .line])[]
-      | [.severity, .path, .line, (.side // "RIGHT"),
+    jq -r --argjson kimgs "$kimgs" '(.inline // []) | sort_by([.severity, .path, .line])[]
+      | [.severity, .path, .line, (.side // "RIGHT"), ($kimgs[.kind // "bug"] // ""),
          (.title | gsub("[\n\r]+"; " ") | gsub("\\[|\\]"; ""))] | map(tostring) | join("\u001f")' "$split" |
-    while IFS=$'\037' read -r sev path line side ptitle; do
+    while IFS=$'\037' read -r sev path line side kbadge ptitle; do
       anchor="#diff-$(sift_sha256 "$path")$([ "$side" = LEFT ] && echo L || echo R)$line"
-      printf -- '- %s [%s](https://github.com/%s/pull/%s/files%s) · `%s:%s`\n' \
-        "$(sift_priority_img "$sev")" "$ptitle" "$slug" "$pr" "$anchor" "$path" "$line"
+      printf -- '- %s%s [%s](https://github.com/%s/pull/%s/files%s) · `%s:%s`\n' \
+        "$(sift_priority_img "$sev")" "${kbadge:+ $kbadge}" "$ptitle" "$slug" "$pr" "$anchor" "$path" "$line"
     done
     printf '\n'
   fi
@@ -151,7 +165,7 @@ render_review_body() {
   local nmin; nmin="$(jq '.minor | length' "$split" 2>/dev/null || echo 0)"
   if [ "${nmin:-0}" -gt 0 ]; then
     printf '<details><summary>%s minor note(s) (P2), not posted as line comments</summary>\n\n' "$nmin"
-    jq -r '.minor[] | "- `\(.path // "repo")\(if .line then ":\(.line)" else "" end)` — **\(.title)**\n\n  \(.body | gsub("\n"; "\n  "))\n"' \
+    jq -r --argjson kimgs "$kimgs" '.minor[] | "- \($kimgs[.kind // "bug"] // "" | if . == "" then "" else . + " " end)`\(.path // "repo")\(if .line then ":\(.line)" else "" end)` — **\(.title)**\n\n  \(.body | gsub("\n"; "\n  "))\n"' \
       "$split" 2>/dev/null
     printf '\n</details>\n\n'
   fi

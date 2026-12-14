@@ -20,13 +20,15 @@ if type != "object" then bad("root is not an object") else . end
   then bad("suggested_verdict is not a string") else . end
 | if (.intent_note != null) and ((.intent_note | type) != "object")
   then bad("intent_note is neither object nor null") else . end
+| if (.idea_note != null) and ((.idea_note | type) != "object")
+  then bad("idea_note is neither object nor null") else . end
 # Collected into an array on purpose: `.findings[] | ... as $_` yields NOTHING
 # when findings is empty, so `jq -e` would exit non-zero and reject a perfectly
 # valid clean review. An array comprehension always produces exactly one value.
 | ( [ .findings[]
     | if (.severity | IN("P0","P1","P2")) | not
         then bad("finding.severity=\(.severity)") else . end
-    | if (.kind | IN("bug","rule","question")) | not
+    | if (.kind | IN("bug","rule","question","yap","cant-fail","flaky","stale-doc","idea")) | not
         then bad("finding.kind=\(.kind)") else . end
     | if (.body | type) != "string" or ((.body | length) == 0)
         then bad("finding.body is empty") else . end

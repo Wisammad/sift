@@ -49,6 +49,21 @@ sift_priority_img() {
     "$SIFT_REPO_SLUG" "$p" "$1"
 }
 
+# sift_kind_img <rule|question|yap|cant-fail|flaky|stale-doc|idea|idea-aligned|idea-drifting|idea-against>
+# — a finding kind's badge (a bug has none), and the core-idea bulb.
+sift_kind_img() {
+  printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/badges/%s.svg" alt="%s" width="20" height="20" align="top">' \
+    "$SIFT_REPO_SLUG" "$1" "$1"
+}
+
+# sift_kind_imgs — the badge of every kind that has one, as {kind: img}, for jq to look up.
+sift_kind_imgs() {
+  local k
+  for k in rule question yap cant-fail flaky stale-doc idea; do
+    jq -nc --arg k "$k" --arg i "$(sift_kind_img "$k")" '{($k): $i}'
+  done | jq -sc add
+}
+
 # sift_verdict_img <fulfils|incomplete|diverges|unknown> — the intent verdict's badge, in the
 # same pixel style.
 sift_verdict_img() {

@@ -15,7 +15,7 @@ fence around it.
       "start_line": 40,
       "side": "RIGHT",
       "severity": "P0" | "P1" | "P2",
-      "kind": "bug" | "rule" | "question",
+      "kind": "bug" | "rule" | "question" | "yap" | "cant-fail" | "flaky" | "stale-doc" | "idea",
       "title": "what goes wrong, at most 8 words",
       "body": "the trigger, then the fix; at most about 70 words. markdown.",
       "suggestion": "optional replacement code for exactly those lines"
@@ -56,6 +56,11 @@ in the diff below:
 | `bug` | something fails at runtime or gives a wrong result |
 | `rule` | breaks a required repo standard listed above |
 | `question` | genuinely needs the author's answer |
+| `yap` | a redundant comment on an added line (extra check, if listed above) |
+| `cant-fail` | a test that would still pass with a wrong implementation (extra check, if listed above) |
+| `flaky` | a test whose result can vary between runs (extra check, if listed above) |
+| `stale-doc` | a doc the diff makes wrong and the PR did not update (extra check, if listed above) |
+| `idea` | the diff contradicts a core line of the project (extra check, if listed above) |
 
 **Writing a finding.** `title` is what goes wrong, in at most 8 words. `body` is at most
 about 70 words: the concrete trigger (the input or sequence of events) in 1-3 sentences,

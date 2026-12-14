@@ -36,8 +36,8 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["bug", "rule", "question"],
-            "description": "bug = something fails; rule = breaks a required repo standard; question = needs the author's answer."
+            "enum": ["bug", "rule", "question", "yap", "cant-fail", "flaky", "stale-doc", "idea"],
+            "description": "bug = something fails; rule = breaks a required repo standard; question = needs the author's answer; yap, cant-fail, flaky, stale-doc, idea = the extra checks, see their instructions."
           },
           "title": { "type": "string", "description": "What goes wrong, in at most 8 words." },
           "body": { "type": "string", "description": "At most about 70 words: the concrete trigger in 1-3 sentences, then one sentence on the fix. Markdown." },
@@ -59,6 +59,16 @@
         "issue": { "type": "string", "description": "Issue key, e.g. CORE-2727." },
         "verdict": { "type": "string", "enum": ["fulfils", "partial", "diverges", "unknown", "no_ticket"] },
         "body": { "type": "string", "description": "Markdown: what the issue asked, what the PR does, and any gaps." }
+      }
+    },
+    "idea_note": {
+      "type": ["object", "null"],
+      "description": "Does the PR fit the project's core lines? Null when the brief has none.",
+      "additionalProperties": false,
+      "required": ["verdict", "body"],
+      "properties": {
+        "verdict": { "type": "string", "enum": ["aligned", "drifting", "against"] },
+        "body": { "type": "string", "description": "Markdown: which core line, and how the PR fits or strays from it." }
       }
     }
   }

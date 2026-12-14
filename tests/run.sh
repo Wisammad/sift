@@ -2287,7 +2287,7 @@ test_inline_body_has_badge_and_kind_tag() {
   f='{"id":"aa","severity":"P1","kind":"rule","title":"Breaks the rule","body":"Why.","suggestion":"fixed()"}'
   body="$(render_inline_body "$f" codex m 7 abc)"
   first="$(printf '%s\n' "$body" | sed -n 2p)"
-  eq "$badge **Breaks the rule** · repo rule" "$first" || return 1
+  eq "$badge $(sift_kind_img rule) **Breaks the rule** · repo rule" "$first" || return 1
   grep -q '"severity":"P1","kind":"rule"' <<<"$(head -1 <<<"$body")" || { echo "kind missing from the marker"; return 1; }
   grep -q '^```suggestion$' <<<"$body" || return 1
   # a bug carries no tag, a question says so
@@ -2295,6 +2295,117 @@ test_inline_body_has_badge_and_kind_tag() {
   eq '**Breaks the rule**' "$(printf '%s\n' "$body" | sed -n 2p | sed 's/^<img[^>]*> //')" || return 1
   body="$(render_inline_body "$(printf '%s' "$f" | jq -c '.kind = "question"')" codex m 7 abc)"
   grep -q '\*\*Breaks the rule\*\* · question$' <<<"$(printf '%s\n' "$body" | sed -n 2p)" || return 1
+  teardown
+}
+
+test_each_extra_kind_renders_its_badge_and_tag() {
+  setup
+  . "$ROOT/lib/render.sh"
+  local k tag body f line
+  f='{"id":"aa","severity":"P2","title":"T","body":"Why."}'
+  for k in "yap|too much yap" "cant-fail|test can't fail" "flaky|flaky test" "stale-doc|stale doc" "idea|against the core idea"; do
+    body="$(render_inline_body "$(printf '%s' "$f" | jq -c --arg k "${k%%|*}" '.kind = $k')" codex m 7 abc)"
+    line="$(printf '%s\n' "$body" | sed -n 2p)"
+    grep -qF "share/ui/badges/${k%%|*}.svg" <<<"$line" && grep -qF "**T** · ${k#*|}" <<<"$line" \
+      || { echo "${k%%|*}: $line"; return 1; }
+  done
+  body="$(render_inline_body "$(printf '%s' "$f" | jq -c '.kind = "bug"')" codex m 7 abc)"
+  [ "$(printf '%s\n' "$body" | sed -n 2p | grep -c '<img')" = 1 ] || { echo "a bug got a kind badge"; return 1; }
+  # the review body lists a non-bug finding with its badge, in the P1 list and in the P2 list
+  jq -n '{summary:"s",findings:[]}' > "$SIFT_HOME/norm.json"
+  echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
+  jq -n '{inline:[{severity:"P1",kind:"flaky",path:"a",line:1,title:"Sleeps"}],demoted:[],
+    minor:[{severity:"P2",kind:"yap",path:"b",line:2,title:"Wordy",body:"b"}]}' > "$SIFT_HOME/split.json"
+  body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT '' '' acme/repo)"
+  grep -qF 'badges/flaky.svg' <<<"$(grep -F '[Sleeps]' <<<"$body")" && grep -qF 'badges/yap.svg' <<<"$(grep -F 'Wordy' <<<"$body")" \
+    || { echo "the review body lists a kind without its badge"; return 1; }
+  teardown
+}
+
+test_idea_note_renders_a_bulb_and_the_merge_keeps_the_worst() {
+  setup
+  . "$ROOT/lib/render.sh"; . "$ROOT/lib/reviewers.sh"
+  local v body work="$SIFT_HOME/work"; mkdir -p "$work"
+  echo '{"inline":[],"demoted":[],"minor":[]}' > "$SIFT_HOME/split.json"
+  echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
+  for v in "aligned|in line with it" "drifting|drifting from it" "against|goes against it"; do
+    jq -n --arg v "${v%%|*}" '{summary:"s",findings:[],idea_note:{verdict:$v,body:"the why"}}' > "$SIFT_HOME/norm.json"
+    body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT)"
+    grep -qF "badges/idea-${v%%|*}.svg" <<<"$body" && grep -qF "**Core idea:** ${v#*|}" <<<"$body" \
+      && grep -qF '<summary>Why</summary>' <<<"$body" && grep -qF "\"idea\":\"${v%%|*}\"" <<<"$body" \
+      || { echo "${v%%|*} did not render"; return 1; }
+  done
+  cfg_set '.lenses.idea.enabled = false'
+  grep -qF 'Core idea' <<<"$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT)" \
+    && { echo "rendered with the idea lens off"; return 1; }
+  echo '{"reviewers":[{"provider":"codex","label":"c"},{"provider":"cursor","label":"u"}]}' > "$work/plan.json"
+  echo '{"summary":"a","findings":[],"idea_note":{"verdict":"aligned","body":"fine"}}' > "$work/norm-codex.json"
+  echo '{"summary":"b","findings":[],"idea_note":{"verdict":"against","body":"breaks it"}}' > "$work/norm-cursor.json"
+  echo '{"provider":"codex","ok":true,"model":"m"}' > "$work/meta-codex.json"
+  echo '{"provider":"cursor","ok":true,"model":"m"}' > "$work/meta-cursor.json"
+  reviewers_merge "$work/plan.json" "$work" "$work/merged.json" "$work/final.json" || return 1
+  eq against "$(jq -r '.idea_note.verdict' "$work/merged.json")" || return 1
+  jq -e '.idea_note.body | contains("CODEX:") and contains("CURSOR:")' "$work/merged.json" >/dev/null || return 1
+  teardown
+}
+
+test_a_lens_switched_off_is_absent_from_the_prompt() (
+  setup; _graph_fixture
+  . "$ROOT/lib/prompt.sh"
+  : > "$w/ticket.txt"; echo '{"number":1,"title":"t","body":"","base":"main","author":""}' > "$w/pr.json"; echo d > "$w/diff.txt"
+  prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/on.txt"
+  grep -qF 'Check: flaky test' "$w/on.txt" && grep -qF '`idea_note`' "$w/on.txt" || { echo "a lens is missing by default"; return 1; }
+  cfg_set '.lenses["flaky"].enabled = false | .lenses.idea.enabled = false'
+  prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/off.txt"
+  grep -qF 'Check: flaky test' "$w/off.txt" && { echo "flaky is still asked for"; return 1; }
+  grep -qF '`idea_note`' "$w/off.txt" && { echo "idea_note is still asked for"; return 1; }
+  grep -qF 'Check: too much yap' "$w/off.txt" || { echo "an enabled lens vanished"; return 1; }
+  teardown
+)
+
+test_stale_doc_list_has_covering_docs_the_pr_did_not_edit() {
+  setup
+  local brief files out
+  brief='{"about":"x","core":[],"rules":[],"observed":[],"docs":[
+    {"path":"docs/a.md","covers":["lib/**"]},{"path":"docs/b.md","covers":["lib/**"]},{"path":"docs/c.md","covers":["other/**"]}]}'
+  files='[{"filename":"lib/x.ts"},{"filename":"docs/b.md"}]'
+  out="$(printf '%s' "$brief" | jq -r --slurpfile files <(echo "$files") --argjson staledoc true -f "$SHARE_DIR/jq/brief-section.jq")"
+  grep -qF 'Docs that describe the changed code and are not in this PR' <<<"$out" && grep -qF '`docs/a.md`' <<<"$out" \
+    || { echo "the covering doc is not listed"; return 1; }
+  grep -qE 'docs/(b|c)\.md' <<<"$out" && { echo "a doc the PR edits, or one that covers nothing here, is listed"; return 1; }
+  out="$(printf '%s' "$brief" | jq -r --slurpfile files <(echo "$files") --argjson staledoc false -f "$SHARE_DIR/jq/brief-section.jq")"
+  grep -qF 'Docs that describe' <<<"$out" && { echo "listed with the lens off"; return 1; }
+  teardown
+}
+
+test_validate_accepts_the_extra_kinds_and_rejects_an_unknown_one() {
+  setup
+  local k
+  for k in bug rule question yap cant-fail flaky stale-doc idea; do
+    jq -n --arg k "$k" '{summary:"s",findings:[{severity:"P2",kind:$k,title:"t",body:"b"}]}' \
+      | jq -e -f "$SHARE_DIR/jq/validate.jq" >/dev/null 2>&1 || { echo "$k rejected"; return 1; }
+  done
+  jq -n '{summary:"s",findings:[{severity:"P2",kind:"nit",title:"t",body:"b"}]}' \
+    | jq -e -f "$SHARE_DIR/jq/validate.jq" >/dev/null 2>&1 && { echo "an unknown kind passed"; return 1; }
+  teardown
+}
+
+test_outcomes_summary_breaks_down_by_kind() {
+  setup
+  local o="$SIFT_HOME/out" raw="$SIFT_HOME/out/raw/acme_repo" mk
+  mkdir -p "$raw"
+  mk() { printf '<!-- sift:finding {"v":1,"id":"x","severity":"P1"%s} -->\n**T%s**' "$1" "$2"; }
+  echo '[{"number":5,"additions":1,"deletions":1,"mergedAt":"2020-01-03T00:00:00Z"}]' > "$raw/prs-2020-01-01-2020-01-07.json"
+  jq -n --arg a "$(mk ',"kind":"flaky"' 1)" --arg b "$(mk '' 2)" --arg c "$(mk ',"kind":"flaky"' 3)" '[
+    {id:1,body:$a,in_reply_to_id:null,path:"a",line:1,created_at:"2020-01-02T00:00:00Z"},
+    {id:2,body:$b,in_reply_to_id:null,path:"a",line:2,created_at:"2020-01-02T00:00:00Z"},
+    {id:3,body:$c,in_reply_to_id:null,path:"a",line:3,created_at:"2020-01-02T00:00:00Z"},
+    {id:11,body:"Fixed in abc1234",in_reply_to_id:1,created_at:"2020-01-03T00:00:00Z",user:{login:"h",type:"User"}},
+    {id:12,body:"False positive: no",in_reply_to_id:2,created_at:"2020-01-03T00:00:00Z",user:{login:"h",type:"User"}}]' > "$raw/5.comments.json"
+  jq -n '[1,2,3] | map({isResolved:false,isOutdated:false,comments:{nodes:[{databaseId:.}]}})' > "$raw/5.threads.json"
+  bash "$ROOT/eval/outcomes.sh" acme/repo 2020-01-01 2020-01-07 "$o" >/dev/null 2>&1 || { echo "outcomes.sh failed"; return 1; }
+  grep -qE '^flaky +n=2 +FIXED=1 OPEN=1' "$o/summary.txt" && grep -qE '^bug +n=1 +FALSE_POSITIVE=1' "$o/summary.txt" \
+    || { sed -n '/^BY KIND/,/^$/p' "$o/summary.txt"; return 1; }
   teardown
 }
 
@@ -3013,6 +3124,12 @@ t "markers: old severities still read back" test_old_severity_markers_still_read
 t "diff: P2 goes to minor, never inline"  test_split_routes_p2_to_minor
 t "render: badge and kind tag inline"     test_inline_body_has_badge_and_kind_tag
 t "render: findings list with diff anchors" test_review_body_lists_findings_with_diff_anchors
+t "lenses: each extra kind has its badge and tag" test_each_extra_kind_renders_its_badge_and_tag
+t "lenses: idea note bulb, worst verdict wins" test_idea_note_renders_a_bulb_and_the_merge_keeps_the_worst
+t "lenses: a switched-off lens is not in the prompt" test_a_lens_switched_off_is_absent_from_the_prompt
+t "lenses: stale-doc list skips docs the PR edits" test_stale_doc_list_has_covering_docs_the_pr_did_not_edit
+t "lenses: validate takes the new kinds only" test_validate_accepts_the_extra_kinds_and_rejects_an_unknown_one
+t "lenses: outcomes break down by kind" test_outcomes_summary_breaks_down_by_kind
 t "render: no emoji in posted text"       test_posted_text_has_no_emoji
 t "sweep: a P2-only pass ends the sweep"  test_p2_only_pass_does_not_loop_or_count_as_posted
 t "verifier: no candidates, no call"      test_verifier_is_not_called_without_candidates

@@ -13,6 +13,9 @@
 PROMPT_MAX_RULES_BYTES=24000
 PROMPT_MAX_GUIDE_BYTES=20000
 
+# The extra checks, one file each in share/prompt/lens/; `lenses.<kind>.enabled: false` turns one off.
+PROMPT_LENSES="yap cant-fail flaky stale-doc idea"
+
 # Echo the path of the repo's review prompt, or nothing.
 prompt_discover() {
   local dir="$1" slug="$2" p
@@ -117,8 +120,18 @@ prompt_build() {
   # --- what the repo says about itself: the project brief, from its base branch ---
   if [ -s "$brief" ]; then
     jq -r --slurpfile files "$(dirname "$diff_file")/files.json" \
+      --argjson staledoc "$(cfg_lens_on stale-doc && echo true || echo false)" \
       -f "$SHARE_DIR/jq/brief-section.jq" "$brief" >> "$out"
     printf '\n\n' >> "$out"
+  fi
+
+  # --- the extra checks ---
+  local lens lenses=""
+  for lens in $PROMPT_LENSES; do
+    cfg_lens_on "$lens" && lenses="$lenses"$'\n'"$(cat "$SHARE_DIR/prompt/lens/$lens.md")"$'\n'
+  done
+  if [ -n "$lenses" ]; then
+    printf '## Extra checks\n\nAlso look for the following, each with its own `kind`. Where this repository'"'"'s own written rule says otherwise, the rule wins over a check'"'"'s default.\n%s\n' "$lenses" >> "$out"
   fi
 
   # --- the PR ---

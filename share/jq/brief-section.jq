@@ -11,6 +11,9 @@ def toregex:
 def covers($s): ($s | globs | map(toregex)) as $r
   | ([$r[] | . as $x | "" | test($x)] | length) as $compiled   # every glob compiles, not only up to a match
   | any($files[0][].filename; . as $f | any($r[]; . as $x | $f | test($x)));
+# The docs that describe a changed file and are not themselves changed: the ones that may now be stale.
+def staledocs: (.docs // []) | map(select(covers(.covers | join(","))
+  and (.path as $p | any($files[0][].filename; . == $p) | not)));
 def cite: " (`" + . + "`)";
 def scoped: (.scope // "") != "";
 (.rules // []) as $rules
@@ -34,6 +37,10 @@ def scoped: (.scope // "") != "";
     (if ($here | length) > 0 then
       "### Rules for the files this pull request changes", "",
       ($here[] | "- [" + .topic + "] " + .text + (.source | cite) + " (applies to `" + .scope + "`)"), ""
+    else empty end),
+    (if $staledoc and (staledocs | length) > 0 then
+      "### Docs that describe the changed code and are not in this PR", "",
+      (staledocs[] | "- `" + .path + "`"), ""
     else empty end),
     (if (.observed | length) > 0 then
       "### Seen in the code, not written down", "",

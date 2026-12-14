@@ -59,7 +59,7 @@ $threads[0] as $th
      else { status: "OPEN", how: "none" } end) as $r
   | ($c.body | split("\n") | map(select(test("^<sub>"))) | (last // "") | [scan("`([a-z0-9-]+/[^`]+)`") | .[0]]) as $mods
   | { pr: $prn, comment_id: $c.id, created_at: $c.created_at, path: $c.path,
-      line: ($c.line // $c.original_line), severity: $pf.severity, model: ($mods | join("+")),
+      line: ($c.line // $c.original_line), severity: $pf.severity, kind: ($pf.kind // "bug"), model: ($mods | join("+")),
       verified: (if ($c.body | test("\\*\\*Checked:\\*\\*")) then "confirmed"
                  elif ($c.body | test("\\*\\*Not confirmed:\\*\\*")) then "unsure" else "none" end),
       code_changed: $changed, status: $r.status, how: $r.how, missing: ($thread.missing // false),
