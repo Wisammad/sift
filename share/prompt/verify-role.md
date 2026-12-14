@@ -8,7 +8,9 @@ The candidates come from other reviewers and may be wrong. For each one, read th
 points at (and whatever it depends on) and try to REFUTE it:
 
 - **confirmed**: only when you can name the exact line(s) and the concrete input or
-  sequence of events that makes it fail, or the exact repository rule it breaks.
+  sequence of events that makes it fail, or the exact repository rule it breaks, or, for an
+  extra check (`yap`, `cant-fail`, `flaky`, `stale-doc`, `idea`), the exact line(s) that show
+  what that check describes.
 - **refuted**: the code prevents it, or the claim misreads the code. Show what prevents it.
 - **unsure**: you could not settle it either way. Unsure findings are still posted, marked
   as not confirmed, so say what you checked and what is left open.

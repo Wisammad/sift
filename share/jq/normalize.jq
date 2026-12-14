@@ -41,9 +41,10 @@ def canon_suggested:
         body:    (.intent_note.body // "") }
     else null end
   ),
-  # An unknown verdict drops the note: there is no honest value to coerce it to.
+  # An unknown verdict or a body that is not text drops the note: there is no honest value to coerce it to.
   idea_note: (
-    if (.idea_note | type) == "object" and ((.idea_note.verdict // "") | IN("aligned","drifting","against")) then
+    if (.idea_note | type) == "object" and ((.idea_note.verdict // "") | IN("aligned","drifting","against"))
+       and ((.idea_note.body // "") | type) == "string" then
       { verdict: .idea_note.verdict, body: (.idea_note.body // "") }
     else null end
   ),

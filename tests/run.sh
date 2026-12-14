@@ -2310,7 +2310,7 @@ test_each_extra_kind_renders_its_badge_and_tag() {
       || { echo "${k%%|*}: $line"; return 1; }
   done
   body="$(render_inline_body "$(printf '%s' "$f" | jq -c '.kind = "bug"')" codex m 7 abc)"
-  [ "$(printf '%s\n' "$body" | sed -n 2p | grep -c '<img')" = 1 ] || { echo "a bug got a kind badge"; return 1; }
+  [ "$(printf '%s\n' "$body" | sed -n 2p | grep -oF '<img' | wc -l)" -eq 1 ] || { echo "a bug got a kind badge"; return 1; }
   # the review body lists a non-bug finding with its badge, in the P1 list and in the P2 list
   jq -n '{summary:"s",findings:[]}' > "$SIFT_HOME/norm.json"
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
@@ -2813,6 +2813,19 @@ _brief_ok='{"about":"An app about people.","core":[{"text":"It is about people",
   "docs":[],"observed":[{"text":"Constants are exported","evidence":"src/a.ts:1"}]}'
 _brief_build() { brief_build acme/repo 7 main "$bpr" "$w" "$w/brief.json"; }
 
+test_brief_doc_globs_only_count_with_the_stale_doc_check() (
+  setup; _brief_fixture none
+  _brief_answer '{"about":"A tiny app.","core":[],"rules":[],"docs":[{"path":"README.md","covers":["lib/{foo"]}],"observed":[]}'
+  _brief_build && { echo "a doc glob that does not compile passed"; return 1; }
+  cfg_set '.lenses["stale-doc"].enabled = false'
+  _brief_build || { echo "stopped with the stale-doc check off: $BRIEF_ERR"; return 1; }
+  teardown
+)
+
+test_normalize_drops_an_idea_note_whose_body_is_not_text() {
+  [ "$(jq -c '{summary:"s",findings:[],idea_note:{verdict:"against",body:3}}' -n | jq -c --argjson max 25 -f "$ROOT/share/jq/normalize.jq" | jq -c .idea_note)" = null ]
+}
+
 test_brief_sources_with_only_agents_md() (
   setup; _brief_fixture agents
   eq $'AGENTS.md\nREADME.md' "$(brief_sources "$bbase" origin/main)" || return 1
@@ -3155,6 +3168,8 @@ t "brief: a lone run keeps nothing" test_brief_lone_run_builds_its_own_and_write
 t "brief: central files only with the graph on" test_brief_central_files_only_when_the_graph_is_on
 t "brief: unicode paths, cut sources, base copies" test_brief_reads_unicode_paths_marks_cut_sources_and_points_at_base_copies
 t "brief: no sources, links, the repo's own guide" test_brief_no_sources_links_and_custom_guide
+t "brief: doc globs count only with stale-doc on" test_brief_doc_globs_only_count_with_the_stale_doc_check
+t "lenses: an idea note with a non-text body is dropped" test_normalize_drops_an_idea_note_whose_body_is_not_text
 t "claude: hardened invocation"           test_claude_is_called_hardened
 t "reviewers: checkout scrubs agent config" test_checkout_scrubs_agent_config
 t "prompt: reviewer prompt unchanged"     test_reviewer_prompt_is_unchanged_by_the_role_args
