@@ -192,9 +192,10 @@ brief_build() {
     ($o | split("\n") | map(select(. != "") | split("\t") | {(.[0]): .[1]}) | add // {}) as $o
     | .rules |= map(.source[0:(.source | rindex(":"))] as $p | if $o[$p] then .scope = $o[$p] else . end)' \
     "$work/brief-out.json" > "$out.tmp" || { BRIEF_ERR="could not write the brief"; return 1; }
-  # Every scope must compile, or the prompt would go out without the brief.
-  jq -r --argjson files '[[{"filename":"x"}]]' -f "$SHARE_DIR/jq/brief-section.jq" "$out.tmp" >/dev/null 2>&1 \
-    || { rm -f "$out.tmp"; BRIEF_ERR="a rule's scope is not a valid glob"; return 1; }
+  # Every scope must compile, or the prompt would go out without the brief. Doc globs only
+  # count when the stale-doc check reads them.
+  jq -r --argjson staledoc "$(cfg_lens_on stale-doc && echo true || echo false)" --argjson files '[[{"filename":"x"}]]' -f "$SHARE_DIR/jq/brief-section.jq" "$out.tmp" >/dev/null 2>&1 \
+    || { rm -f "$out.tmp"; BRIEF_ERR="a rule scope or doc glob is not a valid glob"; return 1; }
   mv "$out.tmp" "$out" || { BRIEF_ERR="could not write the brief"; return 1; }
   rm -rf "$ws"
 }

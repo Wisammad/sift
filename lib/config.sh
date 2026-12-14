@@ -42,6 +42,9 @@ cfg_get() {
   if [ -z "$v" ] || [ "$v" = "null" ]; then printf '%s' "$default"; else printf '%s' "$v"; fi
 }
 
+# cfg_lens_on <kind> — succeeds unless the config switches that extra check off.
+cfg_lens_on() { [ "$(cfg_get ".lenses[\"$1\"].enabled" true)" != false ]; }
+
 # cfg_set [jq-args...] <jq-assignment> — atomic read-modify-write.
 # Extra jq options (--arg/--argjson) may precede the filter.
 cfg_set() {

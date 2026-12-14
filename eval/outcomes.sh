@@ -83,8 +83,8 @@ for n in $(jq -r '.[].number' "$out/prs.json"); do
 done
 missing="$(jq -s '[.[] | select(.missing) | "#\(.pr) comment \(.comment_id)"] | join(", ")' -r "$out/findings.jsonl")"
 [ -z "$missing" ] || die "no review thread found for: $missing (stale cache? delete $raw and re-run)"
-{ echo "pr,comment_id,created_at,path,line,severity,model,verified,code_changed,status,how,title"
-  jq -r '[.pr,.comment_id,.created_at,.path,.line,.severity,.model,.verified,.code_changed,.status,.how,.title] | @csv' "$out/findings.jsonl"
+{ echo "pr,comment_id,created_at,path,line,severity,kind,model,verified,code_changed,status,how,title"
+  jq -r '[.pr,.comment_id,.created_at,.path,.line,.severity,.kind,.model,.verified,.code_changed,.status,.how,.title] | @csv' "$out/findings.jsonl"
 } > "$out/findings.csv"
 
 # summary
@@ -111,6 +111,8 @@ def by(f): . as $all | ([.[] | f] | unique) | map(. as $k | row($k; $all | map(s
   "decided share   = all but OPEN*, REPLIED_UNCLEAR, RESOLVED_SILENT* / total = \(pct($f | decided; $f | length))",
   "",
   "BY SEVERITY", ($f | by(.severity))[],
+  "",
+  "BY KIND (markers from before kinds existed count as bug)", ($f | by(.kind))[],
   "",
   "BY REVIEWER MODEL (a finding found by two models counts for each)",
   ([$f[] | . as $r | (if .model == "" then ["(unknown)"] else (.model | split("+")) end)[] | {m: ., r: $r}] | group_by(.m)
