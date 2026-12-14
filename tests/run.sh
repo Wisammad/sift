@@ -1574,7 +1574,8 @@ test_graph_off_by_default_and_not_in_the_prompt() (
   cfg_backfill_defaults
   eq "false 20000 3" "$(jq -r '"\(.graph.enabled) \(.graph.maxBytes) \(.maxFindings)"' "$CONFIG")" || return 1
   # the engine only builds it when enabled; off means codegraph is never called
-  grep -qF "cfg_get '.graph.enabled' false)\" = true ] && ! graph_build" "$ROOT/lib/engine.sh" || { echo "graph is not gated"; return 1; }
+  grep -qF "graph_on=\"\$(cfg_get '.graph.enabled' false)\"" "$ROOT/lib/engine.sh" \
+    && grep -qF '[ "$graph_on" = true ] && ! graph_build' "$ROOT/lib/engine.sh" || { echo "graph is not gated"; return 1; }
   [ -e "$SIFT_HOME/codegraph.calls" ] && return 1
   . "$ROOT/lib/prompt.sh"
   : > "$w/ticket.txt"; echo '{"number":1,"title":"t","body":"","base":"main","author":""}' > "$w/pr.json"; echo d > "$w/diff.txt"

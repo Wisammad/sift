@@ -516,8 +516,9 @@ engine_review_pr() {
 
   # The graph is part of what every reviewer and the verifier are given: without it the
   # pass would be a different review, so a failure stops the pass instead of degrading it.
-  [ "$(cfg_get '.graph.enabled' false)" = true ] || log "  #$pr: graph: off (graph.enabled)"
-  if [ "$(cfg_get '.graph.enabled' false)" = true ] && ! graph_build "$slug" "$pr" "$repo_dir" "$work/files.json" "$work/graph.md"; then
+  local graph_on; graph_on="$(cfg_get '.graph.enabled' false)"
+  [ "$graph_on" = true ] || log "  #$pr: graph: off (graph.enabled)"
+  if [ "$graph_on" = true ] && ! graph_build "$slug" "$pr" "$repo_dir" "$work/files.json" "$work/graph.md"; then
     log "  #$pr: the code graph failed: $GRAPH_ERR — stopping"
     rm -rf "$repo_dir"; ACTIVE_CHECKOUT=""
     [ "$DRY_RUN" != true ] && gh_status "$slug" "$head" error "the code graph failed: $GRAPH_ERR"
@@ -540,11 +541,11 @@ engine_review_pr() {
   gh_pr_agent_evidence "$slug" "$pr" "$work/pr.json" "$work/agent-evidence.txt"
   reviewers_plan "$work/agent-evidence.txt" "$work/review-plan.json"
   local contributor plan_note
-  # Every detected contributor, not just the highest-scoring one — the whole
-  # point is that none of them is asked to review.
-  contributor="$(jq -r 'if (.contributors // []) | length > 0
-                        then [.contributors[].label] | join(" + ")
-                        else "" end' "$work/review-plan.json")"
+  # Every contributor left out of the review; one kept as the last reviewer standing, or
+  # named with `sift <name>`, is in .reviewers and the plan note says so.
+  contributor="$(jq -r '[.reviewers[].provider] as $ran
+                        | [(.contributors // [])[] | select(.provider as $p | $ran | index($p) | not) | .label]
+                        | join(" + ")' "$work/review-plan.json")"
   plan_note="$(jq -r '.note // ""' "$work/review-plan.json")"
   [ -n "$contributor" ] && log "  #$pr: written with $contributor, so it does not review"
   [ -n "$plan_note" ] && log "  #$pr: $plan_note"
