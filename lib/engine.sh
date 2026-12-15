@@ -15,7 +15,6 @@
 . "$LIB_DIR/brief.sh"
 
 ONLY_PR=""; ONLY_REPO=""; DRY_RUN=false
-REVIEWS_THIS_RUN=0
 RUN_LOCK_HELD=false
 ACTIVE_CHECKOUT=""
 ACTIVE_WORK=""
@@ -46,18 +45,13 @@ cmd_run() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
-  log "=== run start (pr #$ONLY_PR) $([ "$DRY_RUN" = true ] && echo '(dry run)')"
-
   engine_auth || return 1
 
   local provider="orchestrated"
   # Load every adapter in THIS shell: contributor-aware reviews select two per PR.
   providers_load
-  log "review mode: contributor-aware parallel reviewers"
 
   engine_repo "$ONLY_REPO" "$provider"
-
-  log "=== run done ($REVIEWS_THIS_RUN reviewed) ==="
 }
 
 engine_run_lock_release() {
@@ -106,7 +100,7 @@ engine_checkout_release() {
 # underneath it. It never spins on a no-op.
 engine_sweep() {
   local repo="$1" pr="$2" max="${3:-}"
-  local result seen ids minor pass=0 outcome="" findings=0 fresh=0 total=0 fresh_minor=0 total_minor=0
+  local result seen ids minor pass=0 outcome="" fresh=0 total=0 fresh_minor=0 total_minor=0
 
   [ -n "$max" ] || max="$(cfg_get '.maxPassesPerPr' 5)"
   case "$max" in ''|*[!0-9]*) max=5 ;; esac
@@ -138,8 +132,6 @@ engine_sweep() {
     # could report: it was gated, it crashed, or someone interrupted it. There
     # is nothing to converge on either way, so stop rather than pay for another.
     outcome="$(jq -r '.outcome // ""' "$result" 2>/dev/null)"
-    findings="$(jq -r '.findings // 0' "$result" 2>/dev/null)"
-    case "$findings" in ''|*[!0-9]*) findings=0 ;; esac
 
     if [ "$outcome" != "posted" ]; then
       log "sweep stopped after pass $pass: ${outcome:-the pass reported no outcome}"
@@ -166,11 +158,6 @@ engine_sweep() {
       > "$seen.t" 2>/dev/null && mv "$seen.t" "$seen"
 
     if [ "$fresh" -eq 0 ]; then
-      if [ "$findings" -eq 0 ]; then
-        log "pass $pass found nothing — $repo#$pr is clean after $pass pass(es), $total finding(s) posted"
-      else
-        log "pass $pass raised nothing this sweep had not already seen — done after $pass pass(es), $total finding(s) posted"
-      fi
       rm -f "$result" "$seen" "$brief" 2>/dev/null
       per_pass="${per_pass:+$per_pass, }pass $pass: 0"
       engine_sweep_summary "$repo" "$pr" "$pass" "$max" "$total" "$sweep_started" \
@@ -214,14 +201,13 @@ engine_sweep_summary() {   # <repo> <pr> <passes> <max> <total> <started> <per-p
     | jq -r -f "$SHARE_DIR/jq/counts.jq" 2>/dev/null || echo 'no findings') across $passes pass(es)"
   rm -f "${SWEEP_FOUND:-}" 2>/dev/null
   log "   duration   ${mins}m$(printf '%02d' $(( secs % 60 )))s"
-  log "   checkout   a fresh copy per pass, deleted when it ended"
   log "   verdict    $verdict"
 }
 
 # engine_sweep_pass <repo> <pr> <result-file> <brief-file>
 #
 # One pass, in a FRESH process. Looping in-process would carry pass 1's
-# REVIEWS_THIS_RUN and EXIT trap into pass 2, and the cleanup trap would fire
+# EXIT trap into pass 2, and the cleanup trap would fire
 # once at the very end instead of after each pass.
 engine_sweep_pass() {
   SIFT_PASS_RESULT="$3" SIFT_SWEEP_BRIEF="$4" "$SIFT_APP/bin/$SIFT_SLUG" run --repo "$1" --pr "$2"
@@ -499,7 +485,6 @@ engine_review_pr() {
   local work="$RUNTMP/pr-$pr-$$"; rm -rf "$work"; mkdir -p "$work/raw"
   ACTIVE_WORK="$work"
 
-  log "  #$pr: reviewing ($title)"
   [ "$DRY_RUN" != true ] && gh_status "$slug" "$head" pending "selecting independent reviewers"
 
   # 1. the diff, from GitHub (source of truth for what is commentable)
@@ -531,7 +516,9 @@ engine_review_pr() {
 
   # The graph is part of what every reviewer and the verifier are given: without it the
   # pass would be a different review, so a failure stops the pass instead of degrading it.
-  if [ "$(cfg_get '.graph.enabled' false)" = true ] && ! graph_build "$slug" "$pr" "$repo_dir" "$work/files.json" "$work/graph.md"; then
+  local graph_on; graph_on="$(cfg_get '.graph.enabled' false)"
+  [ "$graph_on" = true ] || log "  #$pr: graph: off (graph.enabled)"
+  if [ "$graph_on" = true ] && ! graph_build "$slug" "$pr" "$repo_dir" "$work/files.json" "$work/graph.md"; then
     log "  #$pr: the code graph failed: $GRAPH_ERR — stopping"
     rm -rf "$repo_dir"; ACTIVE_CHECKOUT=""
     [ "$DRY_RUN" != true ] && gh_status "$slug" "$head" error "the code graph failed: $GRAPH_ERR"
@@ -553,16 +540,14 @@ engine_review_pr() {
   gh_pr_meta "$slug" "$pr" "$work/pr.json" || printf '{"number":%s,"title":"%s","body":"","base":"%s","author":""}' "$pr" "$title" "$base" > "$work/pr.json"
   gh_pr_agent_evidence "$slug" "$pr" "$work/pr.json" "$work/agent-evidence.txt"
   reviewers_plan "$work/agent-evidence.txt" "$work/review-plan.json"
-  local contributor reviewer_names plan_note
-  # Every detected contributor, not just the highest-scoring one — the whole
-  # point is that none of them is asked to review.
-  contributor="$(jq -r 'if (.contributors // []) | length > 0
-                        then [.contributors[].label] | join(" + ")
-                        else "none detected" end' "$work/review-plan.json")"
-  reviewer_names="$(jq -r '[.reviewers[].label] | join(" + ")' "$work/review-plan.json")"
+  local contributor plan_note
+  # Every contributor left out of the review; one kept as the last reviewer standing, or
+  # named with `sift <name>`, is in .reviewers and the plan note says so.
+  contributor="$(jq -r '[.reviewers[].provider] as $ran
+                        | [(.contributors // [])[] | select(.provider as $p | $ran | index($p) | not) | .label]
+                        | join(" + ")' "$work/review-plan.json")"
   plan_note="$(jq -r '.note // ""' "$work/review-plan.json")"
-  log "  #$pr: coding-agent contributor(s): $contributor"
-  log "  #$pr: independent reviewers (parallel): $reviewer_names"
+  [ -n "$contributor" ] && log "  #$pr: written with $contributor, so it does not review"
   [ -n "$plan_note" ] && log "  #$pr: $plan_note"
   gh_ticket_context "$slug" "$pr" "$work/pr.json" "$work/ticket.txt" >/dev/null
   : > "$work/prior.txt"
@@ -582,7 +567,6 @@ engine_review_pr() {
         + (if (.title // "") != "" then " — \(.title | one)" else "" end)
         + (if .declined == true then " — DECLINED (\(.declinedHow // "declined" | one)), do not raise again" elif .fixed == true then " — FIXED earlier: if it is reported again, it came back" else "" end)' \
       "$prior_json" > "$work/prior.txt" 2>/dev/null
-    log "  #$pr: prior findings (last reviewed $(trunc "$last_sha" 7), $(jq 'length' "$prior_json") prior finding(s), $(jq '[.[] | select(.declined)] | length' "$prior_json") declined)"
   fi
 
   # 4. assemble the prompt from THIS repo's own review rules
@@ -648,7 +632,7 @@ engine_publish() {
   local plan="$work/review-plan-final.json" model cost
   provider="$(jq -r '[.reviewers[].provider] | join("+")' "$plan" 2>/dev/null)"
   model="$(jq -r '[.reviewers[] | (.provider + "/" + (.model // .provider))] | join(" + ")' "$plan" 2>/dev/null)"
-  cost="$(jq '[.reviewers[].costUsd // 0] | add // 0' "$plan" 2>/dev/null)"
+  cost="$(jq '[.reviewers[].costUsd // 0] | add // 0 | . * 100 | round / 100' "$plan" 2>/dev/null)"
 
   diff_split_findings "$work/norm.json" "$work/addr.json" "$work/split.json"
   # Never APPROVE, never REQUEST_CHANGES: the review is only ever a comment.
@@ -715,7 +699,6 @@ engine_publish() {
     "$(jq -c '[.findings[] | select(.severity != "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')" \
     "$(jq -c '[.findings[] | {id, severity}]' "$work/norm.json" 2>/dev/null || echo '[]')" \
     "$(jq -c '[.findings[] | select(.severity == "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')"
-  REVIEWS_THIS_RUN=$((REVIEWS_THIS_RUN + 1))
   log "  #$pr: posted — $counts ($inline_n inline)${cost:+, \$$cost}"
   return 0
 }
@@ -849,7 +832,6 @@ engine_checkout() {
   git -C "$base" config gc.auto 0 >/dev/null 2>&1 || true
   engine_base_refresh "$base"
 
-  log "  fresh copy for $slug#$pr"
   rm -rf "$dir"
   # No network fallback on purpose. A base that exists but cannot be cloned from
   # is a real fault (corrupt repo, full disk, permission), and answering it with

@@ -30,7 +30,7 @@ graph_build() {
 
 graph_build_locked() {
   local slug="$1" pr="$2" repo_dir="$3" files="$4" out="$5"
-  local base gdir db t0 verb cerr
+  local base gdir db t0 secs verb cerr
   command -v codegraph >/dev/null 2>&1 || { GRAPH_ERR="codegraph is not installed"; return 1; }
   command -v sqlite3 >/dev/null 2>&1 || { GRAPH_ERR="sqlite3 is not installed"; return 1; }
   base="$(sift_repo_dir "$slug")"
@@ -59,11 +59,12 @@ graph_build_locked() {
   graph_cg "$verb" "$gdir" >/dev/null 2>"$cerr" \
     || { GRAPH_ERR="codegraph $verb failed: $(graph_err "$cerr")"; return 1; }
   [ -f "$db" ] || { GRAPH_ERR="codegraph $verb left no index"; return 1; }
-  log "  #$pr: graph: $([ "$verb" = init ] && echo indexed || echo synced) in $(( $(date +%s) - t0 ))s"
+  secs=$(( $(date +%s) - t0 ))
 
   graph_section "$db" "$files" > "$out.tmp" 2>"$cerr" \
     || { GRAPH_ERR="the graph query failed: $(graph_err "$cerr")"; rm -f "$out.tmp"; return 1; }
   mv "$out.tmp" "$out"
+  log "  #$pr: graph: $([ "$verb" = init ] && echo indexed || echo synced) in ${secs}s · $(grep -c '^### ' "$out") changed symbol(s) with outside uses in the prompt, $(wc -c < "$out" | tr -d ' ') bytes"
   # Under the lock: another PR's sync may rewrite the db once it is released. The brief reads this.
   graph_central "$db" > "$(dirname "$out")/graph-central.txt" 2>"$cerr" \
     || { GRAPH_ERR="the central-files query failed: $(graph_err "$cerr")"; return 1; }
