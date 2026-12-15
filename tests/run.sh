@@ -2305,6 +2305,16 @@ test_headline_names_the_notes() {
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"rule"},{severity:"P2",kind:"yap"},{severity:"P2",kind:"yap"}]}' > "$SIFT_HOME/n.json"
   eq "$(sift_priority_img P2) $(sift_kind_img rule) $(sift_kind_img yap) ×2" \
     "$(render_what "$SIFT_HOME/n.json")" || return 1
+  # no bugs, and bugs at two priorities: each kind's badge appears exactly once
+  jq -n '{findings:[{severity:"P2",kind:"yap"}]}' > "$SIFT_HOME/n.json"
+  eq "$(sift_kind_img yap)" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"rule"}]}' > "$SIFT_HOME/n.json"
+  eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img rule)" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  # and the posted review opens with it
+  echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
+  jq -n '{inline:[],demoted:[],minor:[]}' > "$SIFT_HOME/split.json"
+  eq "### $(sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
+    "$(render_review_body "$SIFT_HOME/n.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT '' '' acme/repo | grep -m1 '^### ')" || return 1
   teardown
 }
 

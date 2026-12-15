@@ -42,11 +42,11 @@ render_what() {
       --arg c "$(sift_priority_img P2)" '{P0:$a,P1:$b,P2:$c}')" '
     def times($n): if $n > 1 then " ×\($n)" else "" end;
     [.findings[]?] as $f
-    | [ ("P0","P1","P2") as $s | ([$f[] | select((.kind // "bug") == "bug" and .severity == $s)] | length) as $n
-          | select($n > 0) | $pimgs[$s] + times($n),
-        ("rule","question","yap","cant-fail","flaky","stale-doc","idea") as $k
+    | [ (("P0","P1","P2") as $s | ([$f[] | select((.kind // "bug") == "bug" and .severity == $s)] | length) as $n
+          | select($n > 0) | $pimgs[$s] + times($n)),
+        (("rule","question","yap","cant-fail","flaky","stale-doc","idea") as $k
           | ([$f[] | select(.kind == $k)] | length) as $n
-          | select($n > 0) | $kimgs[$k] + times($n) ]
+          | select($n > 0) | $kimgs[$k] + times($n)) ]
     | join(" ")' "$1"
 }
 
@@ -163,10 +163,10 @@ render_review_body() {
   if [ -n "$slug" ] && jq -e '(.inline // []) | length > 0' "$split" >/dev/null 2>&1; then
     printf '**Findings**\n\n'
     jq -r --argjson kimgs "$kimgs" --argjson ktags "$ktags" '(.inline // []) | sort_by([.severity, .path, .line])[]
-      | [.severity, .path, .line, (.side // "RIGHT"), ($kimgs[.kind // "bug"] // ""),
-         (.title | gsub("[\n\r]+"; " ") | gsub("\\[|\\]"; "")), ($ktags[.kind // "bug"] // "")]
+      | [.severity, .path, .line, (.side // "RIGHT"), ($kimgs[.kind // "bug"] // ""), ($ktags[.kind // "bug"] // ""),
+         (.title | gsub("[\n\r]+"; " ") | gsub("\\[|\\]"; ""))]
       | map(tostring) | join("\u001f")' "$split" |
-    while IFS=$'\037' read -r sev path line side kbadge ptitle ptag; do
+    while IFS=$'\037' read -r sev path line side kbadge ptag ptitle; do
       anchor="#diff-$(sift_sha256 "$path")$([ "$side" = LEFT ] && echo L || echo R)$line"
       printf -- '- %s%s [%s](https://github.com/%s/pull/%s/files%s)%s · `%s:%s`\n' \
         "$(sift_priority_img "$sev")" "${kbadge:+ $kbadge}" "$ptitle" "$slug" "$pr" "$anchor" "${ptag:+ · $ptag}" "$path" "$line"
