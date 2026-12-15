@@ -1642,13 +1642,13 @@ test_sift_voice_covers_every_verdict() {
   setup
   local a b c d
   a="$(sift_verdict_line 0 0 COMMENT)"
-  b="$(sift_verdict_line 0 3 COMMENT)"
+  b="$(sift_verdict_line 0 3 COMMENT "<yap>")"
   c="$(sift_verdict_line 2 5 COMMENT)"
   d="$(sift_verdict_line 0 0 APPROVE)"
   eq "$(sift_verdict_img fulfils) Clean: nothing found." "$a" || return 1
   # Must be true of the counts that produced it: this line fires for a lone
   # convention hit too, so it cannot claim an exception was smelled.
-  eq "$(sift_verdict_img incomplete) Sift has notes." "$b" || return 1
+  eq "$(sift_verdict_img incomplete) <yap>" "$b" || return 1
   eq "$(sift_verdict_img diverges) Sift blocks the merge." "$c" || return 1
   eq "$(sift_verdict_img fulfils) Sift approves." "$d" || return 1
   # non-numeric input must not crash the review render
@@ -2288,7 +2288,7 @@ test_inline_body_has_badge_and_kind_tag() {
   f='{"id":"aa","severity":"P1","kind":"rule","title":"Breaks the rule","body":"Why.","suggestion":"fixed()"}'
   body="$(render_inline_body "$f" codex m 7 abc)"
   first="$(printf '%s\n' "$body" | sed -n 2p)"
-  eq "$badge $(sift_kind_img rule) **Breaks the rule** · repo rule" "$first" || return 1
+  eq "$badge $(sift_kind_img rule) **Breaks the rule** · rules forbid" "$first" || return 1
   grep -q '"severity":"P1","kind":"rule"' <<<"$(head -1 <<<"$body")" || { echo "kind missing from the marker"; return 1; }
   grep -q '^```suggestion$' <<<"$body" || return 1
   # a bug carries no tag, a question says so
@@ -2296,6 +2296,15 @@ test_inline_body_has_badge_and_kind_tag() {
   eq '**Breaks the rule**' "$(printf '%s\n' "$body" | sed -n 2p | sed 's/^<img[^>]*> //')" || return 1
   body="$(render_inline_body "$(printf '%s' "$f" | jq -c '.kind = "question"')" codex m 7 abc)"
   grep -q '\*\*Breaks the rule\*\* · question$' <<<"$(printf '%s\n' "$body" | sed -n 2p)" || return 1
+  teardown
+}
+
+test_headline_names_the_notes() {
+  setup
+  . "$ROOT/lib/render.sh"
+  jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"rule"},{severity:"P2",kind:"yap"},{severity:"P2",kind:"yap"}]}' > "$SIFT_HOME/n.json"
+  eq "$(sift_priority_img P2) $(sift_kind_img rule) $(sift_kind_img yap) ×2" \
+    "$(render_what "$SIFT_HOME/n.json")" || return 1
   teardown
 }
 
@@ -2320,6 +2329,8 @@ test_each_extra_kind_renders_its_badge_and_tag() {
     minor:[{severity:"P2",kind:"yap",path:"b",line:2,title:"Wordy",body:"b"}]}' > "$SIFT_HOME/split.json"
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT '' '' acme/repo)"
   grep -qF 'badges/test.svg' <<<"$(grep -F '[Sleeps]' <<<"$body")" && grep -qF 'badges/yap.svg' <<<"$(grep -F 'Wordy' <<<"$body")" \
+    && grep -qF '**Wordy** · too much yap' <<<"$body" && grep -qF '[Sleeps](' <<<"$body" \
+    && grep -qF ') · flaky test · `a:1`' <<<"$body" \
     || { echo "the review body lists a kind without its badge"; return 1; }
   teardown
 }
@@ -3140,6 +3151,7 @@ t "diff: P2 goes to minor, never inline"  test_split_routes_p2_to_minor
 t "render: badge and kind tag inline"     test_inline_body_has_badge_and_kind_tag
 t "render: findings list with diff anchors" test_review_body_lists_findings_with_diff_anchors
 t "lenses: each extra kind has its badge and tag" test_each_extra_kind_renders_its_badge_and_tag
+t "render: the headline names the notes"     test_headline_names_the_notes
 t "lenses: idea note bulb, worst verdict wins" test_idea_note_renders_a_bulb_and_the_merge_keeps_the_worst
 t "lenses: a switched-off lens is not in the prompt" test_a_lens_switched_off_is_absent_from_the_prompt
 t "lenses: stale-doc list skips docs the PR edits" test_stale_doc_list_has_covering_docs_the_pr_did_not_edit

@@ -59,11 +59,28 @@ sift_kind_img() {
     "$SIFT_REPO_SLUG" "$f" "$1"
 }
 
+# sift_kind_tag <kind> — the words after a finding's title; a bug has none.
+sift_kind_tag() {
+  case "$1" in
+    rule) echo "rules forbid" ;; question) echo "question" ;; yap) echo "too much yap" ;;
+    cant-fail) echo "test can't fail" ;; flaky) echo "flaky test" ;; stale-doc) echo "stale doc" ;;
+    idea) echo "against the core idea" ;;
+  esac
+}
+
 # sift_kind_imgs — the badge of every kind that has one, as {kind: img}, for jq to look up.
 sift_kind_imgs() {
   local k
   for k in rule question yap cant-fail flaky stale-doc idea; do
     jq -nc --arg k "$k" --arg i "$(sift_kind_img "$k")" '{($k): $i}'
+  done | jq -sc add
+}
+
+# sift_kind_tags — the words of every kind that has them, as {kind: words}, for jq to look up.
+sift_kind_tags() {
+  local k
+  for k in rule question yap cant-fail flaky stale-doc idea; do
+    jq -nc --arg k "$k" --arg t "$(sift_kind_tag "$k")" '{($k): $t}'
   done | jq -sc add
 }
 
@@ -86,7 +103,7 @@ sift_verdict_img() {
 # it: an earlier revision announced "smells an unhandled exception" over a
 # single em-dash convention hit, which reads as noise and trains people to skip
 # the header.
-#   sift_verdict_line <P0 count> <total> <event>
+#   sift_verdict_line <P0 count> <total> <event> <what>   (what: the notes' badges)
 sift_verdict_line() {
   local blockers="${1:-0}" total="${2:-0}" event="${3:-COMMENT}"
   # Never plain text (owner): a red X blocks, a ! has notes, a green tick is clean.
@@ -95,7 +112,7 @@ sift_verdict_line() {
   elif [ "${blockers:-0}" -gt 0 ] 2>/dev/null; then
     printf '%s Sift blocks the merge.' "$(sift_verdict_img diverges)"
   elif [ "${total:-0}" -gt 0 ] 2>/dev/null; then
-    printf '%s Sift has notes.' "$(sift_verdict_img incomplete)"
+    printf '%s %s' "$(sift_verdict_img incomplete)" "${4:-}"
   else
     printf '%s Clean: nothing found.' "$(sift_verdict_img fulfils)"
   fi

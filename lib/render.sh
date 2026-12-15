@@ -34,6 +34,22 @@ render_counts() {
   if [ -n "$out" ]; then printf '%s' "$out"; else printf 'findings below'; fi
 }
 
+# render_what <findings.json> — the headline: a badge per kind of note, ×N when repeated; bugs by
+# their priority badge. The words for each kind are on the notes themselves.
+render_what() {
+  jq -r --argjson kimgs "$(sift_kind_imgs)" \
+    --argjson pimgs "$(jq -nc --arg a "$(sift_priority_img P0)" --arg b "$(sift_priority_img P1)" \
+      --arg c "$(sift_priority_img P2)" '{P0:$a,P1:$b,P2:$c}')" '
+    def times($n): if $n > 1 then " ×\($n)" else "" end;
+    [.findings[]?] as $f
+    | [ ("P0","P1","P2") as $s | ([$f[] | select((.kind // "bug") == "bug" and .severity == $s)] | length) as $n
+          | select($n > 0) | $pimgs[$s] + times($n),
+        ("rule","question","yap","cant-fail","flaky","stale-doc","idea") as $k
+          | ([$f[] | select(.kind == $k)] | length) as $n
+          | select($n > 0) | $kimgs[$k] + times($n) ]
+    | join(" ")' "$1"
+}
+
 # render_inline_body <finding-json> <provider> <model> <pr> <head>
 render_inline_body() {
   local f="$1" provider="$2" model="$3" pr="$4" head="$5"
@@ -50,11 +66,7 @@ render_inline_body() {
     --argjson pr "$pr" --arg head "$head" --argjson reviewers "${agents:-[]}" \
     '{v:1,id:$id,pr:$pr,headSha:$head,severity:$sev,kind:$kind,model:$m,reviewers:$reviewers}')")"
 
-  case "$kind" in
-    rule) tag="repo rule" ;; question) tag="question" ;; yap) tag="too much yap" ;;
-    cant-fail) tag="test can't fail" ;; flaky) tag="flaky test" ;; stale-doc) tag="stale doc" ;;
-    idea) tag="against the core idea" ;;
-  esac
+  tag="$(sift_kind_tag "$kind")"
   [ -n "$tag" ] && { kbadge=" $(sift_kind_img "$kind")"; tag=" · $tag"; }
   printf '%s\n%s%s **%s**%s\n\n%s\n' "$marker" "$(sift_priority_img "$sev")" "$kbadge" "$title" "$tag" "$body"
   # A suggestion block only renders as applyable if it replaces exactly the
@@ -131,7 +143,7 @@ render_review_body() {
 
   # The verdict line first — it tells a reader how bad this is before they read
   # a single finding.
-  printf '### %s\n\n' "$(sift_verdict_line "${blockers:-0}" "${total:-0}" "$event")"
+  printf '### %s\n\n' "$(sift_verdict_line "${blockers:-0}" "${total:-0}" "$event" "$(render_what "$norm")")"
   printf '`%s` · %s files, +%s −%s against `%s`\n\n' \
     "$(trunc "$head" 7)" \
     "$(jq 'length' "$files" 2>/dev/null)" "$adds" "$dels" "$base"
@@ -147,16 +159,17 @@ render_review_body() {
   # The list a reader scans first: the line comments, P0 then P1, each linking to its line in
   # the PR's diff (GitHub names a file's diff anchor by the sha256 of its path). Findings with
   # no line have their own section below, so none is listed twice.
-  local sev path line side kbadge ptitle anchor kimgs; kimgs="$(sift_kind_imgs)"
+  local sev path line side kbadge ptitle ptag anchor kimgs ktags; kimgs="$(sift_kind_imgs)"; ktags="$(sift_kind_tags)"
   if [ -n "$slug" ] && jq -e '(.inline // []) | length > 0' "$split" >/dev/null 2>&1; then
     printf '**Findings**\n\n'
-    jq -r --argjson kimgs "$kimgs" '(.inline // []) | sort_by([.severity, .path, .line])[]
+    jq -r --argjson kimgs "$kimgs" --argjson ktags "$ktags" '(.inline // []) | sort_by([.severity, .path, .line])[]
       | [.severity, .path, .line, (.side // "RIGHT"), ($kimgs[.kind // "bug"] // ""),
-         (.title | gsub("[\n\r]+"; " ") | gsub("\\[|\\]"; ""))] | map(tostring) | join("\u001f")' "$split" |
-    while IFS=$'\037' read -r sev path line side kbadge ptitle; do
+         (.title | gsub("[\n\r]+"; " ") | gsub("\\[|\\]"; "")), ($ktags[.kind // "bug"] // "")]
+      | map(tostring) | join("\u001f")' "$split" |
+    while IFS=$'\037' read -r sev path line side kbadge ptitle ptag; do
       anchor="#diff-$(sift_sha256 "$path")$([ "$side" = LEFT ] && echo L || echo R)$line"
-      printf -- '- %s%s [%s](https://github.com/%s/pull/%s/files%s) · `%s:%s`\n' \
-        "$(sift_priority_img "$sev")" "${kbadge:+ $kbadge}" "$ptitle" "$slug" "$pr" "$anchor" "$path" "$line"
+      printf -- '- %s%s [%s](https://github.com/%s/pull/%s/files%s)%s · `%s:%s`\n' \
+        "$(sift_priority_img "$sev")" "${kbadge:+ $kbadge}" "$ptitle" "$slug" "$pr" "$anchor" "${ptag:+ · $ptag}" "$path" "$line"
     done
     printf '\n'
   fi
@@ -165,7 +178,7 @@ render_review_body() {
   local nmin; nmin="$(jq '.minor | length' "$split" 2>/dev/null || echo 0)"
   if [ "${nmin:-0}" -gt 0 ]; then
     printf '<details><summary>%s minor note(s) (P2), not posted as line comments</summary>\n\n' "$nmin"
-    jq -r --argjson kimgs "$kimgs" '.minor[] | "- \($kimgs[.kind // "bug"] // "" | if . == "" then "" else . + " " end)`\(.path // "repo")\(if .line then ":\(.line)" else "" end)` — **\(.title)**\n\n  \(.body | gsub("\n"; "\n  "))\n"' \
+    jq -r --argjson kimgs "$kimgs" --argjson ktags "$ktags" '.minor[] | "- \($kimgs[.kind // "bug"] // "" | if . == "" then "" else . + " " end)`\(.path // "repo")\(if .line then ":\(.line)" else "" end)` — **\(.title)**\($ktags[.kind // "bug"] // "" | if . == "" then "" else " · " + . end)\n\n  \(.body | gsub("\n"; "\n  "))\n"' \
       "$split" 2>/dev/null
     printf '\n</details>\n\n'
   fi
