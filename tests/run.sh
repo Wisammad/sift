@@ -2310,11 +2310,12 @@ test_headline_names_the_notes() {
   eq "$(sift_kind_img yap)" "$(render_what "$SIFT_HOME/n.json")" || return 1
   jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"rule"}]}' > "$SIFT_HOME/n.json"
   eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img rule)" "$(render_what "$SIFT_HOME/n.json")" || return 1
-  # and the posted review opens with it
+  jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"bug"}]}' > "$SIFT_HOME/n.json"
+  eq "$(sift_priority_img P2) ×2" "$(render_what "$SIFT_HOME/n.json")" || return 1
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   jq -n '{inline:[],demoted:[],minor:[]}' > "$SIFT_HOME/split.json"
   eq "### $(sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
-    "$(render_review_body "$SIFT_HOME/n.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT '' '' acme/repo | grep -m1 '^### ')" || return 1
+    "$(grep -m1 '^### ' <<<"$(render_review_body "$SIFT_HOME/n.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT '' '' acme/repo)")" || return 1
   teardown
 }
 
