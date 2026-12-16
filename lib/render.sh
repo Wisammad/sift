@@ -44,7 +44,7 @@ render_what() {
     [.findings[]?] as $f
     | [ (("P0","P1","P2") as $s | ([$f[] | select((.kind // "bug") == "bug" and .severity == $s)] | length) as $n
           | select($n > 0) | $pimgs[$s] + times($n)),
-        (("rule","question","yap","cant-fail","flaky","stale-doc","idea") as $k
+        (("rule","question","yap","cant-fail","flaky","stale-doc","idea","reuse") as $k
           | ([$f[] | select(.kind == $k)] | length) as $n
           | select($n > 0) | $kimgs[$k] + times($n)) ]
     | join(" ")' "$1"

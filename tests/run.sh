@@ -2324,7 +2324,7 @@ test_each_extra_kind_renders_its_badge_and_tag() {
   . "$ROOT/lib/render.sh"
   local k kind svg tag body f line
   f='{"id":"aa","severity":"P2","title":"T","body":"Why."}'
-  for k in "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea"; do
+  for k in "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|reuse what exists"; do
     IFS='|' read -r kind svg tag <<<"$k"
     body="$(render_inline_body "$(printf '%s' "$f" | jq -c --arg k "$kind" '.kind = $k')" codex m 7 abc)"
     line="$(printf '%s\n' "$body" | sed -n 2p)"
@@ -2405,7 +2405,7 @@ test_stale_doc_list_has_covering_docs_the_pr_did_not_edit() {
 test_validate_accepts_the_extra_kinds_and_rejects_an_unknown_one() {
   setup
   local k
-  for k in bug rule question yap cant-fail flaky stale-doc idea; do
+  for k in bug rule question yap cant-fail flaky stale-doc idea reuse; do
     jq -n --arg k "$k" '{summary:"s",findings:[{severity:"P2",kind:$k,title:"t",body:"b"}]}' \
       | jq -e -f "$SHARE_DIR/jq/validate.jq" >/dev/null 2>&1 || { echo "$k rejected"; return 1; }
   done
