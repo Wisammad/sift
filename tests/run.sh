@@ -2306,8 +2306,8 @@ test_headline_names_the_notes() {
   eq "$(sift_priority_img P2) $(sift_kind_img rule) $(sift_kind_img yap) ×2" \
     "$(render_what "$SIFT_HOME/n.json")" || return 1
   # no bugs, and bugs at two priorities: each kind's badge appears exactly once
-  jq -n '{findings:[{severity:"P2",kind:"yap"}]}' > "$SIFT_HOME/n.json"
-  eq "$(sift_kind_img yap)" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  jq -n '{findings:[{severity:"P2",kind:"yap"},{severity:"P2",kind:"reuse"}]}' > "$SIFT_HOME/n.json"
+  eq "$(sift_kind_img yap) $(sift_kind_img reuse)" "$(render_what "$SIFT_HOME/n.json")" || return 1
   jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"rule"}]}' > "$SIFT_HOME/n.json"
   eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img rule)" "$(render_what "$SIFT_HOME/n.json")" || return 1
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"bug"}]}' > "$SIFT_HOME/n.json"
