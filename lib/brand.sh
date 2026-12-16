@@ -49,7 +49,7 @@ sift_priority_img() {
     "$SIFT_REPO_SLUG" "$p" "$1"
 }
 
-# sift_kind_img <rule|question|yap|cant-fail|flaky|stale-doc|idea|idea-aligned|idea-drifting|idea-against>
+# sift_kind_img <rule|question|yap|cant-fail|flaky|stale-doc|idea|reuse|idea-aligned|idea-drifting|idea-against>
 # — a finding kind's badge (a bug has none), and the core-idea bulb. Both test kinds share one
 # badge, and an idea finding shows the bulb that is off. No width: the rule badge is wider.
 sift_kind_img() {
@@ -64,14 +64,14 @@ sift_kind_tag() {
   case "$1" in
     rule) echo "rules forbid" ;; question) echo "question" ;; yap) echo "too much yap" ;;
     cant-fail) echo "test can't fail" ;; flaky) echo "flaky test" ;; stale-doc) echo "stale doc" ;;
-    idea) echo "against the core idea" ;;
+    idea) echo "against the core idea" ;; reuse) echo "reuse what exists" ;;
   esac
 }
 
 # sift_kind_imgs — the badge of every kind that has one, as {kind: img}, for jq to look up.
 sift_kind_imgs() {
   local k
-  for k in rule question yap cant-fail flaky stale-doc idea; do
+  for k in rule question yap cant-fail flaky stale-doc idea reuse; do
     jq -nc --arg k "$k" --arg i "$(sift_kind_img "$k")" '{($k): $i}'
   done | jq -sc add
 }
@@ -79,7 +79,7 @@ sift_kind_imgs() {
 # sift_kind_tags — the words of every kind that has them, as {kind: words}, for jq to look up.
 sift_kind_tags() {
   local k
-  for k in rule question yap cant-fail flaky stale-doc idea; do
+  for k in rule question yap cant-fail flaky stale-doc idea reuse; do
     jq -nc --arg k "$k" --arg t "$(sift_kind_tag "$k")" '{($k): $t}'
   done | jq -sc add
 }
