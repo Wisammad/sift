@@ -21,7 +21,6 @@ SIFT_WORDMARK_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/
 # Hidden HTML marker prefix. Every artifact Sift posts carries one of:
 #   <!-- sift:review  {...} -->   the grouped review body
 #   <!-- sift:finding {...} -->   an inline comment
-#   <!-- sift:intent  {...} -->   the "does this do what the ticket asked" comment
 # Markers are the ONLY reliable machine identity: it runs under a human's user
 # token, so GitHub reports user.type "User" — there is no [bot] suffix to match.
 SIFT_MARKER_NS="$SIFT_SLUG"
