@@ -109,18 +109,6 @@ post_review() {
   return 1
 }
 
-# post_intent <slug> <pr> <body.md> — upsert, so a re-review edits in place
-# instead of stacking comments (the pattern the Linear/Vercel apps use here).
-post_intent() {
-  local slug="$1" pr="$2" bodyfile="$3" id
-  id="$(gh_find_comment "$slug" "$pr" intent)"
-  if [ -n "$id" ]; then
-    gh api -X PATCH "repos/$slug/issues/comments/$id" -F body=@"$bodyfile" --silent >/dev/null 2>&1
-  else
-    gh api -X POST "repos/$slug/issues/$pr/comments" -F body=@"$bodyfile" --silent >/dev/null 2>&1
-  fi
-}
-
 # post_fixed_replies <slug> <pr> <prior.json> <fixed-ids.json> <head>
 # Replies only on prior findings whose id a reviewer listed in fixed_prior, once per
 # thread, never on a declined one. Replies are comment replies, not review events,

@@ -1784,20 +1784,17 @@ test_posted_text_has_no_emoji() {
   # The owner's call: no coloured circles or other emoji in anything Sift posts.
   setup
   . "$ROOT/lib/render.sh"
-  local v body="" plan="$SIFT_HOME/plan.json"
-  for v in fulfils partial diverges unknown; do
-    body="$body$(render_intent_body "{\"verdict\":\"$v\",\"issue\":\"X-1\",\"body\":\"b\"}" 7 abc codex codex/m me)"
-  done
+  local body plan="$SIFT_HOME/plan.json"
   echo '{"summary":"s","findings":[]}' > "$SIFT_HOME/norm.json"
   echo '{"inline":[],"demoted":[]}' > "$SIFT_HOME/split.json"
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   echo '{"contributors":[{"label":"Claude"}],"independent":false,"note":"n","reviewers":[{"label":"OpenCode","ok":false,"kind":"quota","error":"out of usage"},{"label":"Cursor","ok":false,"error":"x"}]}' > "$plan"
-  body="$body$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT "$plan")"
+  body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT "$plan")"
   grep -q 'OpenCode' <<<"$body" && { echo "a reviewer that did not answer is listed"; return 1; }
-  # each intent verdict carries its pixel badge instead
-  for v in fulfils incomplete diverges unknown; do
-    grep -qF "share/ui/verdicts/$v.svg" <<<"$body" || { echo "no $v badge"; return 1; }
-  done
+  # the verdict carries its pixel badge instead, and comes before who reviewed (owner: badges first)
+  grep -qF "share/ui/verdicts/fulfils.svg" <<<"$body" || { echo "no verdict badge"; return 1; }
+  [ "$(grep -nE '^### |Reviewers:' <<<"$body" | head -1 | grep -c '### ')" = 1 ] \
+    || { echo "the headline is not the first thing after the badge"; return 1; }
   grep -qE '🔴|🟠|🟡|🟢|🔵|🟣|⚪|⚫|✅|❔|⚠|❌' <<<"$body" && { echo "emoji in posted text"; return 1; }
   grep -qE '🔴|🟠|🟡|🟢|🔵|🟣|⚪|⚫|✅|❔|⚠|❌' "$ROOT/lib/post.sh" && { echo "emoji in a posted reply"; return 1; }
   teardown

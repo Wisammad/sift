@@ -665,13 +665,6 @@ engine_publish() {
     return 1
   fi
 
-  # the second comment: does this do what the ticket asked?
-  local intent; intent="$(jq -c '.intent_note // empty' "$work/norm.json" 2>/dev/null)"
-  if [ -n "$intent" ] && [ "$(printf '%s' "$intent" | jq -r '.verdict')" != "no_ticket" ]; then
-    render_intent_body "$intent" "$pr" "$head" "$provider" "$model" "$SIFT_LOGIN" > "$work/intent.md"
-    post_intent "$slug" "$pr" "$work/intent.md"
-  fi
-
   # tell prior threads that their finding is fixed
   #
   # Only the ids a reviewer positively listed in fixed_prior: the prompt says not to

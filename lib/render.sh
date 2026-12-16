@@ -107,6 +107,8 @@ render_review_body() {
     '{v:1,type:"review",bot:$bot,provider:$p,model:$m,pr:$pr,headSha:$head,by:$by,at:$at,counts:$counts,findingIds:$ids,bodyOnly:$bodyOnly}
      + (if $idea == "" then {} else {idea:$idea} end)')"
   printf '\n%s\n\n' "$(sift_badge "$SIFT_TAGLINE")"
+  # The verdict and the notes' badges first, before who reviewed: how bad this is, at a glance.
+  printf '### %s\n\n' "$(sift_verdict_line "${blockers:-0}" "${total:-0}" "$event" "$(render_what "$norm")")"
 
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
     local who sat checked note independent
@@ -141,9 +143,6 @@ render_review_body() {
     printf '\n'
   fi
 
-  # The verdict line first — it tells a reader how bad this is before they read
-  # a single finding.
-  printf '### %s\n\n' "$(sift_verdict_line "${blockers:-0}" "${total:-0}" "$event" "$(render_what "$norm")")"
   printf '`%s` · %s files, +%s −%s against `%s`\n\n' \
     "$(trunc "$head" 7)" \
     "$(jq 'length' "$files" 2>/dev/null)" "$adds" "$dels" "$base"
@@ -204,30 +203,4 @@ render_review_body() {
   [ -n "$summary" ] && printf '<details><summary>What each reviewer said</summary>\n\n%s\n\n</details>\n\n' "$summary"
 
   printf -- '---\n%s\n' "$(sift_footer "$login")"
-}
-
-# render_intent_body <intent-json> <pr> <head> <provider> <model> <login>
-render_intent_body() {
-  local intent="$1" pr="$2" head="$3" provider="$4" model="$5" login="$6"
-  local issue verdict body vlabel
-  issue="$(printf '%s'   "$intent" | jq -r '.issue // ""')"
-  verdict="$(printf '%s' "$intent" | jq -r '.verdict // "unknown"')"
-  body="$(printf '%s'    "$intent" | jq -r '.body // ""')"
-
-  case "$verdict" in
-    fulfils)  vlabel="$(sift_verdict_img fulfils) The change matches what was asked" ;;
-    partial)  vlabel="$(sift_verdict_img incomplete) The change is incomplete" ;;
-    diverges) vlabel="$(sift_verdict_img diverges) This is not what was asked for" ;;
-    *)        vlabel="$(sift_verdict_img unknown) Sift could not tell" ;;
-  esac
-
-  render_marker intent "$(jq -nc --argjson pr "$pr" --arg head "$head" --arg i "$issue" \
-    --arg v "$verdict" --arg m "$model" --arg by "$login" --argjson at "$(now_epoch)" \
-    '{v:1,type:"intent",pr:$pr,headSha:$head,issue:$i,verdict:$v,model:$m,by:$by,at:$at}')"
-  printf '\n%s\n\n' "$(sift_badge "intent check")"
-  printf '### %s\n\n' "$vlabel"
-  printf 'does this pull request do what its issue asked?\n'
-  [ -n "$issue" ] && printf '\nissue: **%s**\n' "$issue"
-  printf '\n%s\n\n' "$body"
-  printf -- '---\n%s\n' "$(sift_footer "$login" 'updated in place on each push.')"
 }

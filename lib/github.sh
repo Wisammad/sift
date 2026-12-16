@@ -124,12 +124,6 @@ gh_resolve_thread() {
     jq -e '.data.resolveReviewThread.thread.isResolved == true' >/dev/null
 }
 
-# gh_find_comment <slug> <pr> <marker-type> — id of an existing comment, for upsert.
-gh_find_comment() {
-  gh api --paginate "repos/$1/issues/$2/comments?per_page=100" --jq \
-    "[.[] | select(.body != null and (.body | test(\"($SIFT_MARKER_NS|$SIFT_MARKER_NS_LEGACY):$3\"))) | .id] | first // empty" 2>/dev/null
-}
-
 # gh_ticket_context <slug> <pr> <pr.json> <out>
 # Pull the linked issue's text so the intent check reviews against what was
 # actually asked. No Linear API needed: the PR body carries the link, and the
