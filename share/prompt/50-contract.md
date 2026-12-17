@@ -56,7 +56,7 @@ in the diff below:
 | `bug` | something fails at runtime or gives a wrong result |
 | `rule` | breaks a required repo standard listed above |
 | `question` | genuinely needs the author's answer |
-| `yap` | a redundant comment on an added line (extra check, if listed above) |
+| `yap` | a comment on an added line that is not absolutely necessary (extra check, if listed above) |
 | `cant-fail` | a test that would still pass with a wrong implementation (extra check, if listed above) |
 | `flaky` | a test whose result can vary between runs (extra check, if listed above) |
 | `stale-doc` | a doc the diff makes wrong and the PR did not update (extra check, if listed above) |
