@@ -5,11 +5,16 @@
 # local_snapshot <root> <dest> — prints the commit of <root>'s working tree (tracked and untracked, not
 # ignored) on top of HEAD, checked out in <dest>; the caller's files and index stay untouched.
 local_snapshot() {
-  local root="$1" dest="$2" idx="$ACTIVE_WORK/index" tree commit
-  # Seeded from the caller's index so a file added with `git add -f` stays in.
-  (cd "$root" && cp "$(git rev-parse --git-path index)" "$idx") && GIT_INDEX_FILE="$idx" git -C "$root" add -A \
-    && tree="$(GIT_INDEX_FILE="$idx" git -C "$root" write-tree)" \
-    && commit="$(git -C "$root" -c user.name=sift -c user.email=sift@localhost commit-tree "$tree" -p HEAD -m "sift local snapshot")" \
+  local root="$1" dest="$2" idx="$ACTIVE_WORK/index" tree commit g=(git -c core.hooksPath=/dev/null -C "$1")
+  # Seeded from the caller's index so a file added with `git add -f` stays in; assume-unchanged is
+  # cleared there (not in the caller's index) or `add -A` would skip an edited file.
+  (cd "$root" && cp "$(git rev-parse --git-path index)" "$idx") \
+    && (set -o pipefail; export GIT_INDEX_FILE="$idx"
+        "${g[@]}" ls-files -v -z | while IFS= read -r -d '' l; do case "$l" in [a-z]" "*) printf '%s\0' "${l#? }" ;; esac; done \
+          | "${g[@]}" update-index --no-assume-unchanged -z --stdin) \
+    && GIT_INDEX_FILE="$idx" "${g[@]}" add -A \
+    && tree="$(GIT_INDEX_FILE="$idx" "${g[@]}" write-tree)" \
+    && commit="$("${g[@]}" -c user.name=sift -c user.email=sift@localhost commit-tree "$tree" -p HEAD -m "sift local snapshot")" \
     && reviewer_checkout "$root" "$dest" "$commit" || return 1
   printf '%s' "$commit"
 }
@@ -23,7 +28,7 @@ local_files() {
   "${gd[@]}" -z --name-status "$2" "$3" > "$4.list" || return 1
   : > "$4.lines"
   while IFS= read -r -d '' st && IFS= read -r -d '' p; do
-    "${gd[@]}" "$2" "$3" -- "$p" > "$raw" || return 1
+    "${gd[@]}" --diff-filter="$st" "$2" "$3" -- "$p" > "$raw" || return 1
     sed -n '/^@@/,$p' "$raw" > "$patch"
     jq -nc --arg f "$p" --arg s "$st" --rawfile raw "$patch" '
       ($raw | sub("\n+$"; "")) as $patch | ($patch | split("\n")) as $l
@@ -41,11 +46,14 @@ local_report() {
   blockers="$(jq '[.findings[] | select(.severity == "P0")] | length' "$norm")"
   printf '# %s\n\n' "$4"
   printf 'Reviewers: %s\n\n' "$(jq -r '[.reviewers[] | select(.ok) | .label + " `" + (.model // .provider) + "`"] | join(" · ")' "$plan")"
+  # The same disclosure the PR review carries (render.sh), in plain text.
+  jq -r 'if .independent == false then "**Not an independent review.** \(.note)\n"
+         elif (.note // "") != "" then "**Note:** \(.note)\n" else empty end' "$plan"
   if [ "$blockers" -gt 0 ]; then printf 'Sift blocks the merge. %s\n\n' "$(render_counts "$norm")"
   elif [ "$(jq '.findings | length' "$norm")" -gt 0 ]; then printf '%s\n\n' "$(render_counts "$norm")"
   else printf 'Clean: nothing found.\n\n'; fi
   jq -r --argjson ktags "$(sift_kind_tags)" '.findings | sort_by(.severity)[] | ($ktags[.kind // "bug"] // "") as $tag |
-    "## \(.severity)\(if $tag == "" then "" else " · " + $tag end) · `\(.path // "repo")\(if .line then ":\(.line)" else "" end)`\n\n**\(.title)**\n\n\(.body)\n"
+    "## \(.severity)\(if $tag == "" then "" else " · " + $tag end) · `\(.path // "repo")\(if .line then ":\(if .start_line and .start_line != .line then "\(.start_line)-" else "" end)\(.line)" else "" end)`\(if .side == "LEFT" then " (old file)" else "" end)\n\n**\(.title)**\n\n\(.body)\n"
     + (if (.suggestion // "") != "" then "\nSuggested change:\n\n```\n\(.suggestion)\n```\n" else "" end)' "$norm" || return 1
   if [ -s "$dropped" ] && [ "$(jq 'length' "$dropped")" -gt 0 ]; then
     printf 'The verifier dropped %s candidate(s).\n' "$(jq 'length' "$dropped")"

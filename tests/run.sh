@@ -3115,7 +3115,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
     structured_output:{schema_version:1,summary:"s",suggested_verdict:"comment",intent_note:null,findings:[
       {severity:"P1",kind:"reuse",path:"c.txt",line:1,side:"RIGHT",title:"Use the helper",body:"It exists already."}]}}' > "$SIFT_HOME/review.json"
-  export FAKE_CLAUDE_REVIEW_OUT="$SIFT_HOME/review.json"
+  export FAKE_CLAUDE_REVIEW_OUT="$SIFT_HOME/review.json" FAKE_CLAUDE_REVIEW_FILES="$SIFT_HOME/review-files"
   jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
     structured_output:{results:[{id:"c1",verdict:"confirmed",severity:"P2",evidence:"c.txt:1"}]}}' > "$SIFT_HOME/verify.json"
   export FAKE_CLAUDE_VERIFY_OUT="$SIFT_HOME/verify.json"
@@ -3125,6 +3125,8 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   eq 0 "$rc" "exit" || { echo "$out"; return 1; }
   for f in a.txt b.txt c.txt; do grep -qF -- "--- FILE: $f " "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "$f is not in the reviewers' diff"; return 1; }; done
   for t in '+committed' '+uncommitted' '+new'; do grep -qF -- "$t" "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "$t is not in the reviewers' diff"; return 1; }; done
+  # The checkout the reviewers read is the snapshot: the uncommitted edit and the untracked file are in it.
+  grep -qx 'uncommitted' "$FAKE_CLAUDE_REVIEW_FILES" && grep -qx 'new' "$FAKE_CLAUDE_REVIEW_FILES" || { echo "the reviewers' checkout lacks the working tree"; return 1; }
   grep -qF 'skip.log' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "an ignored file was reviewed"; return 1; }
   grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'reuse what exists' <<<"$out" \
     || { echo "$out"; return 1; }
@@ -3147,9 +3149,8 @@ test_local_with_nothing_to_review_says_so() (
 )
 
 test_local_fails_loudly_when_every_reviewer_fails() (
-  setup; _local_fixture || return 1
-  echo '{"about":"A repo.","core":[],"rules":[],"docs":[],"observed":[]}' | jq -c '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},structured_output:.}' > "$SIFT_HOME/brief.json"
-  export FAKE_CLAUDE_BRIEF_OUT="$SIFT_HOME/brief.json" FAKE_CLAUDE_REVIEW_FAIL=1
+  setup; _local_fixture || return 1; _local_brief
+  export FAKE_CLAUDE_REVIEW_FAIL=1
   local err rc=0
   err="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1 >/dev/null)" || rc=$?
   [ "$rc" != 0 ] || { echo "exit 0 after every reviewer failed"; return 1; }
@@ -3179,15 +3180,38 @@ test_local_keeps_a_force_added_ignored_file() (
   teardown
 )
 
+test_local_keeps_an_edited_assume_unchanged_file() (
+  setup; _local_fixture || return 1; _local_brief
+  git -C "$lrepo" update-index --assume-unchanged a.txt && printf 'one\ntwo\nhidden edit\n' > "$lrepo/a.txt"
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  grep -qF -- '+hidden edit' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the assume-unchanged edit was not reviewed"; return 1; }
+  git -C "$lrepo" ls-files -v a.txt | grep -q '^h' || { echo "the caller's index lost its assume-unchanged bit"; return 1; }
+  teardown
+)
+
+test_local_file_replaced_by_a_directory_is_not_double_counted() (
+  setup; _local_fixture || return 1; _local_brief
+  rm "$lrepo/a.txt" && mkdir "$lrepo/a.txt" && printf 'childcontent\n' > "$lrepo/a.txt/in.txt"
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  eq 1 "$(grep -cF 'childcontent' "$FAKE_CLAUDE_REVIEW_PROMPT")" "the child's lines were also put under the deleted file" || return 1
+  teardown
+)
+
 test_local_excludes_the_agent_that_wrote_the_branch() (
   setup; _local_fixture || return 1; _local_brief
   local out rc=0
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   grep -qF 'Claude Opus 5' <<<"$out" || { echo "no contributor: claude reviews as Opus"; echo "$out"; return 1; }
+  grep -qF 'Not an independent review' <<<"$out" && { echo "disclosure without a contributor"; return 1; }
   git -C "$lrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'c2' -m 'Co-Authored-By: Claude <noreply@anthropic.com>'
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out"; return 1; }
   grep -qF 'Claude Opus 5' <<<"$out" && { echo "the plan ignored the Co-Authored-By trailer"; echo "$out"; return 1; }
+  grep -qF '**Not an independent review.**' <<<"$out" || { echo "no disclosure"; echo "$out"; return 1; }
   teardown
 )
 
@@ -3198,6 +3222,8 @@ test_local_reviews_a_patch_past_the_argument_limit() (
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
   grep -qF -- '--- FILE: big.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "big.txt was not reviewed"; return 1; }
+  grep -qE '\+1000$' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "a line of big.txt did not reach the prompt"; return 1; }
+  grep -qF '[diff truncated at 400000 bytes' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "no truncation notice"; return 1; }
   teardown
 )
 
@@ -3359,6 +3385,8 @@ t "local: nothing to review"             test_local_with_nothing_to_review_says_
 t "local: every reviewer failing is an error" test_local_fails_loudly_when_every_reviewer_fails
 t "local: a clean tree with a commit is reviewed" test_local_reviews_a_commit_with_a_clean_working_tree
 t "local: a force-added ignored file is kept" test_local_keeps_a_force_added_ignored_file
+t "local: an edited assume-unchanged file is reviewed" test_local_keeps_an_edited_assume_unchanged_file
+t "local: a file replaced by a directory" test_local_file_replaced_by_a_directory_is_not_double_counted
 t "local: the branch's agent is excluded" test_local_excludes_the_agent_that_wrote_the_branch
 t "local: a patch past the argv limit" test_local_reviews_a_patch_past_the_argument_limit
 t "hygiene: no personal paths"           test_no_hardcoded_personal_paths

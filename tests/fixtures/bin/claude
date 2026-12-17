@@ -18,6 +18,7 @@ case "${1:-}" in
       cat "$FAKE_CLAUDE_VERIFY_OUT"; exit 0
     fi
     [ -z "${FAKE_CLAUDE_REVIEW_PROMPT:-}" ] || printf '%s' "$prompt" > "$FAKE_CLAUDE_REVIEW_PROMPT"
+    [ -z "${FAKE_CLAUDE_REVIEW_FILES:-}" ] || cat b.txt c.txt > "$FAKE_CLAUDE_REVIEW_FILES"   # what the reviewer's cwd holds
     [ "${FAKE_CLAUDE_REVIEW_FAIL:-0}" = 1 ] && { echo 'quota exhausted' >&2; exit 1; }
     [ -z "${FAKE_CLAUDE_REVIEW_OUT:-}" ] || { cat "$FAKE_CLAUDE_REVIEW_OUT"; exit 0; }
     # Return a minimal valid findings object so the contract can be exercised.
