@@ -72,19 +72,25 @@ sift_kind_tag() {
   esac
 }
 
-# sift_kind_imgs [names] — the badge of every kind that has one, as {kind: img}, for jq to look
-# up; with `names`, the badge file's name instead of the img.
+SIFT_KINDS="rule question yap cant-fail flaky stale-doc idea reuse"
+
+# sift_kind_imgs [names|badges] — the badge of every kind that has one, as {kind: img}, for jq to
+# look up; `names`: the badge file's name; `badges`: {badge name: img}, the alt naming the badge.
 sift_kind_imgs() {
   local k
-  for k in rule question yap cant-fail flaky stale-doc idea reuse; do
-    jq -nc --arg k "$k" --arg i "$([ "${1:-}" = names ] && sift_kind_badge "$k" || sift_kind_img "$k")" '{($k): $i}'
+  for k in $SIFT_KINDS; do
+    case "${1:-}" in
+      names)  jq -nc --arg k "$k" --arg i "$(sift_kind_badge "$k")" '{($k): $i}' ;;
+      badges) jq -nc --arg b "$(sift_kind_badge "$k")" --arg i "$(sift_kind_img "$(sift_kind_badge "$k")")" '{($b): $i}' ;;
+      *)      jq -nc --arg k "$k" --arg i "$(sift_kind_img "$k")" '{($k): $i}' ;;
+    esac
   done | jq -sc add
 }
 
 # sift_kind_tags — the words of every kind that has them, as {kind: words}, for jq to look up.
 sift_kind_tags() {
   local k
-  for k in rule question yap cant-fail flaky stale-doc idea reuse; do
+  for k in $SIFT_KINDS; do
     jq -nc --arg k "$k" --arg t "$(sift_kind_tag "$k")" '{($k): $t}'
   done | jq -sc add
 }

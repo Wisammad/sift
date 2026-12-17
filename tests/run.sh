@@ -2316,6 +2316,7 @@ test_headline_names_the_notes() {
   # names: the badge files the Mac pop-up draws, both test kinds on the one test badge
   jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"flaky"},{severity:"P2",kind:"cant-fail"}]}' > "$SIFT_HOME/k.json"
   eq "p1 p2 test ×2 reuse ×2" "$(render_what "$SIFT_HOME/k.json" names)" || return 1
+  eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img test) ×2 $(sift_kind_img reuse) ×2" "$(render_what "$SIFT_HOME/k.json")" || return 1
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   jq -n '{inline:[],demoted:[],minor:[]}' > "$SIFT_HOME/split.json"
   eq "### $(sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \

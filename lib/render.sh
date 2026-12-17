@@ -37,17 +37,17 @@ render_counts() {
 # render_what <findings.json> [names] — the headline: a badge per kind of note, ×N when repeated;
 # bugs by their priority badge. `names`: the badge files' names, for the sweep summary.
 render_what() {
-  local img=sift_priority_img pimgs; [ "${2:-}" = names ] && img=sift_priority_badge
+  local img=sift_priority_img bimgs pimgs; [ "${2:-}" = names ] && img=sift_priority_badge
   pimgs="$(jq -nc --arg a "$($img P0)" --arg b "$($img P1)" --arg c "$($img P2)" '{P0:$a,P1:$b,P2:$c}')"
-  jq -r --argjson kimgs "$(sift_kind_imgs "${2:-}")" --argjson kbadge "$(sift_kind_imgs names)" --argjson pimgs "$pimgs" '
+  if [ "${2:-}" = names ]; then bimgs="$(sift_kind_imgs names | jq -c 'with_entries({key: .value, value})')"; else bimgs="$(sift_kind_imgs badges)"; fi
+  jq -r --arg kinds "$SIFT_KINDS" --argjson kbadge "$(sift_kind_imgs names)" --argjson bimgs "$bimgs" --argjson pimgs "$pimgs" '
     def times($n): if $n > 1 then " ×\($n)" else "" end;
     [.findings[]?] as $f
     | [ (("P0","P1","P2") as $s | ([$f[] | select((.kind // "bug") == "bug" and .severity == $s)] | length) as $n
           | select($n > 0) | $pimgs[$s] + times($n)),
-        (["rule","question","yap","cant-fail","flaky","stale-doc","idea","reuse"]
-          | group_by($kbadge[.]) | sort_by(.[0] as $k | ["rule","question","yap","cant-fail","flaky","stale-doc","idea","reuse"] | index($k))[]
-          | . as $ks | ([$f[] | select(.kind as $k | $ks | index($k))] | length) as $n
-          | select($n > 0) | $kimgs[$ks[0]] + times($n)) ]
+        (($kinds | split(" ") | map($kbadge[.]) | reduce .[] as $b ([]; if index([$b]) then . else . + [$b] end))[] as $b
+          | ([$f[] | select($kbadge[.kind // "bug"] == $b)] | length) as $n
+          | select($n > 0) | $bimgs[$b] + times($n)) ]
     | join(" ")' "$1"
 }
 
