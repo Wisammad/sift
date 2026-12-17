@@ -215,6 +215,9 @@ engine_sweep_pass() {
   SIFT_PASS_RESULT="$3" SIFT_SWEEP_BRIEF="$4" "$SIFT_APP/bin/$SIFT_SLUG" run --repo "$1" --pr "$2"
 }
 
+# engine_found <norm.json> — this review's findings as the sweep records them, kind included for its badges line.
+engine_found() { jq -c '[.findings[] | {id, severity, kind}]' "$1"; }
+
 # engine_pass_write <outcome> [findings] [head] [ids-json] [found-json] [minor-ids-json] — how this run ended,
 # for the sweep loop that spawned it. A no-op when nobody asked, so no other
 # caller has to know the mechanism exists.
@@ -692,7 +695,7 @@ engine_publish() {
   engine_pass_write posted \
     "$(jq '.findings | length' "$work/norm.json" 2>/dev/null || echo 0)" "$head" \
     "$(jq -c '[.findings[] | select(.severity != "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')" \
-    "$(jq -c '[.findings[] | {id, severity, kind}]' "$work/norm.json" 2>/dev/null || echo '[]')" \
+    "$(engine_found "$work/norm.json" 2>/dev/null || echo '[]')" \
     "$(jq -c '[.findings[] | select(.severity == "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')"
   log "  #$pr: posted — $counts ($inline_n inline)${cost:+, \$$cost}"
   return 0

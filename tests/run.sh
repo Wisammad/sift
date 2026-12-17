@@ -2214,10 +2214,10 @@ sweep_stub_pass() {
     *)       jq -nc --arg o "$step" '{outcome:$o,findings:0,head:"abc",ids:[]}' > "$3"; return 0 ;;
   esac
   # Priorities alternate P0, P1, P0… and kinds bug, reuse, bug…, so totals and badges are checkable.
-  jq -nc --argjson f "$cnt" --argjson ids "$(sweep_ids "$tag" "$cnt")" \
-    '{outcome:"posted",findings:$f,head:"abc",ids:$ids,
-      found:[$ids | to_entries[] | {id:.value, severity:(if .key % 2 == 0 then "P0" else "P1" end),
-                                     kind:(if .key % 2 == 0 then "bug" else "reuse" end)}]}' > "$3"
+  jq -nc --argjson ids "$(sweep_ids "$tag" "$cnt")" '{findings:[$ids | to_entries[] | {id:.value, title:"t",
+    severity:(if .key % 2 == 0 then "P0" else "P1" end), kind:(if .key % 2 == 0 then "bug" else "reuse" end)}]}' > "$3.norm"
+  jq -nc --argjson f "$cnt" --argjson ids "$(sweep_ids "$tag" "$cnt")" --argjson found "$(engine_found "$3.norm")" \
+    '{outcome:"posted",findings:$f,head:"abc",ids:$ids,found:$found}' > "$3"
 }
 sweep_passes() { wc -l < "$SIFT_HOME/sweep-passes" 2>/dev/null | tr -d ' '; }
 
@@ -2313,8 +2313,8 @@ test_headline_names_the_notes() {
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"bug"}]}' > "$SIFT_HOME/n.json"
   eq "$(sift_priority_img P2) ×2" "$(render_what "$SIFT_HOME/n.json")" || return 1
   # names: the badge files the Mac pop-up draws, both test kinds on the one test badge
-  jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"flaky"}]}' > "$SIFT_HOME/k.json"
-  eq "p1 test reuse ×2" "$(render_what "$SIFT_HOME/k.json" names)" || return 1
+  jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"flaky"}]}' > "$SIFT_HOME/k.json"
+  eq "p1 p2 test reuse ×2" "$(render_what "$SIFT_HOME/k.json" names)" || return 1
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   jq -n '{inline:[],demoted:[],minor:[]}' > "$SIFT_HOME/split.json"
   eq "### $(sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
