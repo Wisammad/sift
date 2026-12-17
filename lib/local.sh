@@ -29,7 +29,8 @@ local_files() {
   : > "$4.lines"
   while IFS= read -r -d '' st && IFS= read -r -d '' p; do
     "${gd[@]}" --diff-filter="$st" "$2" "$3" -- "$p" > "$raw" || return 1
-    sed -n '/^@@/,$p' "$raw" > "$patch"
+    # Hunks only: a type change (file to symlink) is two patches, and the second one's headers are not lines.
+    awk '/^diff --git /{h=1; next} /^@@/{h=0} !h' "$raw" > "$patch"
     jq -nc --arg f "$p" --arg s "$st" --rawfile raw "$patch" '
       ($raw | sub("\n+$"; "")) as $patch | ($patch | split("\n")) as $l
       | {filename: $f, status: ({A: "added", D: "removed"}[$s] // "modified"),
@@ -63,11 +64,14 @@ local_report() {
 # local_review <root> <base> <work> — steps 1-7 of engine_review_pr. 0 with <work>/report.md,
 # 1 when the review itself failed, 2 when there is nothing to review.
 local_review() {
-  local root="$1" base="$2" work="$3" mb snap commit slug branch
+  local root="$1" base="$2" work="$3" mb snap commit slug branch dirty
   mb="$(git -C "$root" merge-base "$base" HEAD)" || { log "no merge base between $base and HEAD"; return 1; }
   [ "$(cfg_get '.graph.enabled' false)" = false ] || { log "sift local does not build the code graph: set graph.enabled to false"; return 1; }
   snap="$RUNTMP/checkout-local-$$"; ACTIVE_CHECKOUT="$snap"
   commit="$(local_snapshot "$root" "$snap")" || { log "could not snapshot the working tree"; return 1; }
+  dirty="$(git -C "$root" submodule foreach --quiet --recursive 'test -z "$(git status --porcelain)" || echo "$displaypath"' | paste -sd, -)" \
+    || { log "could not read the submodules' state"; return 1; }
+  [ -z "$dirty" ] || log "not reviewed: uncommitted changes inside submodule(s) $dirty; run sift local inside each"
   local_files "$root" "$mb" "$commit" "$work/files.json" || { log "could not read the changed files"; return 1; }
   [ "$(jq 'length' "$work/files.json")" -gt 0 ] || return 2
   diff_annotated "$work/files.json" "$work/diff.txt" "$(cfg_get '.maxDiffBytes' 400000)"

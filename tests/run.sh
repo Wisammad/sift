@@ -3135,6 +3135,23 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   grep -q '<img\|<sub>' <<<"$out" && { echo "HTML in the terminal output"; return 1; }
   eq 0 "$(wc -l < "$GH_FAKE_LOG" | tr -d ' ')" "gh calls" || { cat "$GH_FAKE_LOG"; return 1; }
   eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
+  grep -qF 'Use the helper' "$SIFT_HOME/last-local.md" || { echo "the report was not saved"; return 1; }
+  teardown
+)
+
+test_local_reviews_a_type_change_and_names_a_dirty_submodule() (
+  setup; _local_fixture || return 1; _local_brief
+  rm "$lrepo/a.txt" && ln -s b.txt "$lrepo/a.txt"
+  local sub="$SIFT_HOME/sub" out rc=0
+  git -C "$SIFT_HOME" init -q -b main sub && printf 's\n' > "$sub/s.txt" && git -C "$sub" add -A \
+    && git -C "$sub" -c user.name=t -c user.email=t@t commit -qm s \
+    && git -C "$lrepo" -c protocol.file.allow=always submodule --quiet add "$sub" sub \
+    && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qm 'add sub' && printf 'dirty\n' >> "$lrepo/sub/s.txt" || return 1
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
+  grep -qF -- '--- FILE: a.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the type change was not reviewed"; return 1; }
+  grep -qE '^(diff --git|new file mode|deleted file mode)' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "a patch header reached the reviewers as a line"; return 1; }
+  grep -qF 'uncommitted changes inside submodule(s) sub' <<<"$out" || { echo "the dirty submodule was not named"; echo "$out" | tail -5; return 1; }
   teardown
 )
 
@@ -3387,6 +3404,7 @@ t "local: a clean tree with a commit is reviewed" test_local_reviews_a_commit_wi
 t "local: a force-added ignored file is kept" test_local_keeps_a_force_added_ignored_file
 t "local: an edited assume-unchanged file is reviewed" test_local_keeps_an_edited_assume_unchanged_file
 t "local: a file replaced by a directory" test_local_file_replaced_by_a_directory_is_not_double_counted
+t "local: a type change, a dirty submodule" test_local_reviews_a_type_change_and_names_a_dirty_submodule
 t "local: the branch's agent is excluded" test_local_excludes_the_agent_that_wrote_the_branch
 t "local: a patch past the argv limit" test_local_reviews_a_patch_past_the_argument_limit
 t "hygiene: no personal paths"           test_no_hardcoded_personal_paths
