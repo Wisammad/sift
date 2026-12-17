@@ -39,14 +39,15 @@ render_counts() {
 render_what() {
   local img=sift_priority_img pimgs; [ "${2:-}" = names ] && img=sift_priority_badge
   pimgs="$(jq -nc --arg a "$($img P0)" --arg b "$($img P1)" --arg c "$($img P2)" '{P0:$a,P1:$b,P2:$c}')"
-  jq -r --argjson kimgs "$(sift_kind_imgs "${2:-}")" --argjson pimgs "$pimgs" '
+  jq -r --argjson kimgs "$(sift_kind_imgs "${2:-}")" --argjson kbadge "$(sift_kind_imgs names)" --argjson pimgs "$pimgs" '
     def times($n): if $n > 1 then " ×\($n)" else "" end;
     [.findings[]?] as $f
     | [ (("P0","P1","P2") as $s | ([$f[] | select((.kind // "bug") == "bug" and .severity == $s)] | length) as $n
           | select($n > 0) | $pimgs[$s] + times($n)),
-        (("rule","question","yap","cant-fail","flaky","stale-doc","idea","reuse") as $k
-          | ([$f[] | select(.kind == $k)] | length) as $n
-          | select($n > 0) | $kimgs[$k] + times($n)) ]
+        (["rule","question","yap","cant-fail","flaky","stale-doc","idea","reuse"]
+          | group_by($kbadge[.]) | sort_by(.[0] as $k | ["rule","question","yap","cant-fail","flaky","stale-doc","idea","reuse"] | index($k))[]
+          | . as $ks | ([$f[] | select(.kind as $k | $ks | index($k))] | length) as $n
+          | select($n > 0) | $kimgs[$ks[0]] + times($n)) ]
     | join(" ")' "$1"
 }
 

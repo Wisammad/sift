@@ -2207,8 +2207,9 @@ sweep_stub_pass() {
   case "$step" in
     ''|none) return 1 ;;
     minor*)  jq -nc --argjson ids "$(sweep_ids "p2-$n" "${step#minor}")" \
-               '{outcome:"posted",findings:($ids|length),head:"abc",ids:[],minor:$ids,
-                 found:[$ids[] | {id:., severity:"P2"}]}' > "$3"; return 0 ;;
+               '{findings:[$ids[] | {id:., severity:"P2", kind:"yap", title:"t"}]}' > "$3.norm"
+             jq -nc --argjson ids "$(sweep_ids "p2-$n" "${step#minor}")" --argjson found "$(engine_found "$3.norm")" \
+               '{outcome:"posted",findings:($ids|length),head:"abc",ids:[],minor:$ids,found:$found}' > "$3"; return 0 ;;
     same*)   cnt="${step#same}"; tag="pass1" ;;
     [0-9]*)  cnt="$step";        tag="pass$n" ;;
     *)       jq -nc --arg o "$step" '{outcome:$o,findings:0,head:"abc",ids:[]}' > "$3"; return 0 ;;
@@ -2313,8 +2314,8 @@ test_headline_names_the_notes() {
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"bug"}]}' > "$SIFT_HOME/n.json"
   eq "$(sift_priority_img P2) ×2" "$(render_what "$SIFT_HOME/n.json")" || return 1
   # names: the badge files the Mac pop-up draws, both test kinds on the one test badge
-  jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"flaky"}]}' > "$SIFT_HOME/k.json"
-  eq "p1 p2 test reuse ×2" "$(render_what "$SIFT_HOME/k.json" names)" || return 1
+  jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"flaky"},{severity:"P2",kind:"cant-fail"}]}' > "$SIFT_HOME/k.json"
+  eq "p1 p2 test ×2 reuse ×2" "$(render_what "$SIFT_HOME/k.json" names)" || return 1
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   jq -n '{inline:[],demoted:[],minor:[]}' > "$SIFT_HOME/split.json"
   eq "### $(sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
@@ -2485,6 +2486,7 @@ test_p2_only_pass_does_not_loop_or_count_as_posted() (
   grep -q 'findings   0 posted  (pass 1: 0) · 3 minor notes (P2)' <<<"$out" \
     || { printf '%s\n' "$out" | grep findings; return 1; }
   grep -q 'totals     3 P2 across 1 pass(es)' <<<"$out" || return 1
+  grep -q 'badges     yap ×3$' <<<"$out" || { printf '%s\n' "$out" | grep badges; return 1; }
   teardown
 )
 
