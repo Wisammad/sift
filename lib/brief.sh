@@ -158,7 +158,7 @@ brief_build() {
   # base clone, which has $ref, with an index of our own so its index stays as it is.
   # With no paths, checkout would switch the shared clone's branch instead.
   if [ -s "$work/brief-copied.txt" ]; then
-    GIT_INDEX_FILE="$work/brief-index" git --git-dir="$(git -C "$clone" rev-parse --absolute-git-dir)" --work-tree="$ws" --literal-pathspecs \
+    GIT_INDEX_FILE="$work/brief-index" git -c core.hooksPath=/dev/null --git-dir="$(git -C "$clone" rev-parse --absolute-git-dir)" --work-tree="$ws" --literal-pathspecs \
       checkout -q "$ref" --pathspec-from-file="$work/brief-copied.txt" \
       || { BRIEF_ERR="could not put the base sources in the checkout"; return 1; }
     # The same bytes as .brief-src (cut, links resolved), so a citation checks against what was read.
