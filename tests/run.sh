@@ -3150,7 +3150,7 @@ test_local_reviews_a_type_change_and_names_a_dirty_submodule() (
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
   grep -qF -- '--- FILE: a.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the type change was not reviewed"; return 1; }
-  grep -qE '^(diff --git|new file mode|deleted file mode)' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "a patch header reached the reviewers as a line"; return 1; }
+  grep -qE '(RIGHT|LEFT) +[0-9]+ (diff --git|new file mode|deleted file mode)' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "a patch header reached the reviewers as a line"; return 1; }
   grep -qF 'uncommitted changes inside submodule(s) sub' <<<"$out" || { echo "the dirty submodule was not named"; echo "$out" | tail -5; return 1; }
   teardown
 )

@@ -69,7 +69,7 @@ local_review() {
   [ "$(cfg_get '.graph.enabled' false)" = false ] || { log "sift local does not build the code graph: set graph.enabled to false"; return 1; }
   snap="$RUNTMP/checkout-local-$$"; ACTIVE_CHECKOUT="$snap"
   commit="$(local_snapshot "$root" "$snap")" || { log "could not snapshot the working tree"; return 1; }
-  dirty="$(git -C "$root" submodule foreach --quiet --recursive 'test -z "$(git status --porcelain)" || echo "$displaypath"' | paste -sd, -)" \
+  dirty="$(git -C "$root" submodule foreach --quiet --recursive 's="$(git --no-optional-locks status --porcelain)" || exit 1; test -z "$s" || echo "$displaypath"' | paste -sd, -)" \
     || { log "could not read the submodules' state"; return 1; }
   [ -z "$dirty" ] || log "not reviewed: uncommitted changes inside submodule(s) $dirty; run sift local inside each"
   local_files "$root" "$mb" "$commit" "$work/files.json" || { log "could not read the changed files"; return 1; }
