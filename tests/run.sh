@@ -2231,6 +2231,8 @@ test_sweep_summary_totals_by_severity() (
   out="$(engine_sweep acme/repo 42 2>&1)"
   grep -q 'totals     3 P0 · 1 P1 across 3 pass(es)' <<<"$out" \
     || { echo "summary line wrong:"; printf '%s\n' "$out" | grep totals; return 1; }
+  grep -q 'badges     p0 ×3 p1$' <<<"$out" \
+    || { echo "badges line wrong:"; printf '%s\n' "$out" | grep badges; return 1; }
   sweep_script 0
   out="$(engine_sweep acme/repo 42 2>&1)"
   grep -q 'totals     no findings across 1 pass(es)' <<<"$out" \
@@ -2309,6 +2311,9 @@ test_headline_names_the_notes() {
   eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img rule)" "$(render_what "$SIFT_HOME/n.json")" || return 1
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"bug"}]}' > "$SIFT_HOME/n.json"
   eq "$(sift_priority_img P2) ×2" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  # names: the badge files the Mac pop-up draws, both test kinds on the one test badge
+  jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"flaky"}]}' > "$SIFT_HOME/k.json"
+  eq "p1 test reuse ×2" "$(render_what "$SIFT_HOME/k.json" names)" || return 1
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   jq -n '{inline:[],demoted:[],minor:[]}' > "$SIFT_HOME/split.json"
   eq "### $(sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
