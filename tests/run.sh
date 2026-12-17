@@ -2213,10 +2213,11 @@ sweep_stub_pass() {
     [0-9]*)  cnt="$step";        tag="pass$n" ;;
     *)       jq -nc --arg o "$step" '{outcome:$o,findings:0,head:"abc",ids:[]}' > "$3"; return 0 ;;
   esac
-  # Priorities alternate P0, P1, P0… so totals are checkable.
+  # Priorities alternate P0, P1, P0… and kinds bug, reuse, bug…, so totals and badges are checkable.
   jq -nc --argjson f "$cnt" --argjson ids "$(sweep_ids "$tag" "$cnt")" \
     '{outcome:"posted",findings:$f,head:"abc",ids:$ids,
-      found:[$ids | to_entries[] | {id:.value, severity:(if .key % 2 == 0 then "P0" else "P1" end)}]}' > "$3"
+      found:[$ids | to_entries[] | {id:.value, severity:(if .key % 2 == 0 then "P0" else "P1" end),
+                                     kind:(if .key % 2 == 0 then "bug" else "reuse" end)}]}' > "$3"
 }
 sweep_passes() { wc -l < "$SIFT_HOME/sweep-passes" 2>/dev/null | tr -d ' '; }
 
@@ -2231,7 +2232,7 @@ test_sweep_summary_totals_by_severity() (
   out="$(engine_sweep acme/repo 42 2>&1)"
   grep -q 'totals     3 P0 · 1 P1 across 3 pass(es)' <<<"$out" \
     || { echo "summary line wrong:"; printf '%s\n' "$out" | grep totals; return 1; }
-  grep -q 'badges     p0 ×3 p1$' <<<"$out" \
+  grep -q 'badges     p0 ×3 reuse$' <<<"$out" \
     || { echo "badges line wrong:"; printf '%s\n' "$out" | grep badges; return 1; }
   sweep_script 0
   out="$(engine_sweep acme/repo 42 2>&1)"

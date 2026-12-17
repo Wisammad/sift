@@ -200,8 +200,7 @@ engine_sweep_summary() {   # <repo> <pr> <passes> <max> <total> <started> <per-p
   log "   totals     $(jq '{findings: .}' "${SWEEP_FOUND:-/dev/null}" 2>/dev/null \
     | jq -r -f "$SHARE_DIR/jq/counts.jq" 2>/dev/null || echo 'no findings') across $passes pass(es)"
   # The same findings as the badge files the review headline shows; the Mac pop-up draws them.
-  log "   badges     $(jq '{findings: .}' "${SWEEP_FOUND:-/dev/null}" > "$RUNTMP/badges-$$.json" \
-    && render_what "$RUNTMP/badges-$$.json" names; rm -f "$RUNTMP/badges-$$.json")"
+  log "   badges     $(render_what <(jq '{findings: .}' "${SWEEP_FOUND:-/dev/null}") names)"
   rm -f "${SWEEP_FOUND:-}" 2>/dev/null
   log "   duration   ${mins}m$(printf '%02d' $(( secs % 60 )))s"
   log "   verdict    $verdict"

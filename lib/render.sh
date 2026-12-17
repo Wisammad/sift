@@ -35,12 +35,10 @@ render_counts() {
 }
 
 # render_what <findings.json> [names] — the headline: a badge per kind of note, ×N when repeated;
-# bugs by their priority badge. The words for each kind are on the notes themselves. With `names`,
-# the badge files' names instead of the imgs: the sweep summary's line the Mac pop-up draws.
+# bugs by their priority badge. `names`: the badge files' names, for the sweep summary.
 render_what() {
-  local pimgs='{"P0":"p0","P1":"p1","P2":"p2"}'
-  [ "${2:-}" = names ] || pimgs="$(jq -nc --arg a "$(sift_priority_img P0)" --arg b "$(sift_priority_img P1)" \
-    --arg c "$(sift_priority_img P2)" '{P0:$a,P1:$b,P2:$c}')"
+  local img=sift_priority_img pimgs; [ "${2:-}" = names ] && img=sift_priority_badge
+  pimgs="$(jq -nc --arg a "$($img P0)" --arg b "$($img P1)" --arg c "$($img P2)" '{P0:$a,P1:$b,P2:$c}')"
   jq -r --argjson kimgs "$(sift_kind_imgs "${2:-}")" --argjson pimgs "$pimgs" '
     def times($n): if $n > 1 then " ×\($n)" else "" end;
     [.findings[]?] as $f

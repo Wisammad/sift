@@ -43,10 +43,12 @@ SIFT_SEVERITIES="P0 P1 P2"
 
 # sift_priority_img <P0|P1|P2> — the badge image, served from this public repo like the icon.
 sift_priority_img() {
-  local p; p="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
   printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/badges/%s.svg" alt="%s" width="20" height="20" align="top">' \
-    "$SIFT_REPO_SLUG" "$p" "$1"
+    "$SIFT_REPO_SLUG" "$(sift_priority_badge "$1")" "$1"
 }
+
+# sift_priority_badge <P0|P1|P2> — the badge file's name in share/ui/badges, without .svg.
+sift_priority_badge() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 
 # sift_kind_img <rule|question|yap|cant-fail|flaky|stale-doc|idea|reuse|idea-aligned|idea-drifting|idea-against>
 # — a finding kind's badge (a bug has none), and the core-idea bulb. Both test kinds share one
