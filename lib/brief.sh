@@ -135,16 +135,17 @@ brief_prompt() {
   } > "$work/brief-prompt.txt"
 }
 
-# brief_build <slug> <pr> <base> <repo_dir> <work> <out> — one read-only model call, then checks.
+# brief_build <slug> <pr> <base> <repo_dir> <work> <out> [clone] [ref] — one read-only model call, then checks.
+# clone and ref default to the slug's base clone and origin/<base>; `sift local` passes the repo and its merge-base.
 # 0: <out> written. 1: nothing written, reason in BRIEF_ERR. BRIEF_N is the sources read.
 brief_build() {
   local slug="$1" base="$3" repo_dir="$4" work="$5" out="$6"
   local clone ref ws list central="" model eff rc=0 overrides p g
   BRIEF_ERR=""; BRIEF_N=0
-  clone="$(sift_repo_dir "$slug")"
+  clone="${7:-$(sift_repo_dir "$slug")}"
   # One commit for every read: another sweep's fetch may move origin/<base> mid-copy.
-  ref="$(git -C "$clone" rev-parse --verify -q "origin/$base^{commit}")" \
-    || { BRIEF_ERR="no origin/$base in the base clone"; return 1; }
+  ref="$(git -C "$clone" rev-parse --verify -q "${8:-origin/$base}^{commit}")" \
+    || { BRIEF_ERR="no ${8:-origin/$base} in the base clone"; return 1; }
   ws="$work/brief-repo"; rm -rf "$ws" "$work/raw-brief"; mkdir -p "$work/raw-brief"
   reviewer_checkout "$repo_dir" "$ws" && [ -d "$ws/.git" ] || { BRIEF_ERR="no checkout of the PR to read the code from"; return 1; }
   list="$work/brief-list.txt"
@@ -157,7 +158,7 @@ brief_build() {
   # base clone, which has $ref, with an index of our own so its index stays as it is.
   # With no paths, checkout would switch the shared clone's branch instead.
   if [ -s "$work/brief-copied.txt" ]; then
-    GIT_INDEX_FILE="$work/brief-index" git --git-dir="$clone/.git" --work-tree="$ws" --literal-pathspecs \
+    GIT_INDEX_FILE="$work/brief-index" git --git-dir="$(git -C "$clone" rev-parse --absolute-git-dir)" --work-tree="$ws" --literal-pathspecs \
       checkout -q "$ref" --pathspec-from-file="$work/brief-copied.txt" \
       || { BRIEF_ERR="could not put the base sources in the checkout"; return 1; }
     # The same bytes as .brief-src (cut, links resolved), so a citation checks against what was read.

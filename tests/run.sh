@@ -3089,6 +3089,69 @@ test_brief_no_sources_links_and_custom_guide() (
 )
 
 printf '\n  sift test suite\n\n'
+# ------------------------------------------------------------ sift local ---
+# A repo with a base branch, a pushed-nowhere commit, an uncommitted edit and an untracked file.
+_local_fixture() {
+  lrepo="$SIFT_HOME/lrepo"; mkdir -p "$lrepo"
+  git -C "$lrepo" init -q -b main . && printf 'one\ntwo\n' > "$lrepo/a.txt" && printf 'x\n' > "$lrepo/b.txt" \
+    && git -C "$lrepo" add -A && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qm base || return 1
+  git -C "$lrepo" update-ref refs/remotes/origin/main HEAD && git -C "$lrepo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main || return 1
+  git -C "$lrepo" checkout -q -b feat && printf 'one\ntwo\ncommitted\n' > "$lrepo/a.txt" \
+    && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qam c1 || return 1
+  printf 'x\nuncommitted\n' > "$lrepo/b.txt"; printf 'new\n' > "$lrepo/c.txt"
+  printf 'ignored\n' > "$lrepo/skip.log"; printf '*.log\n' > "$lrepo/.gitignore"
+  cfg_set ".providers.claude.bin = \"$ROOT/tests/fixtures/bin/claude\" | .providers.codex.enabled = false | .providers.cursor.enabled = false | .providers.opencode.enabled = false"
+  export GH_FAKE_LOG="$SIFT_HOME/gh.log"; : > "$GH_FAKE_LOG"
+  export FAKE_CLAUDE_REVIEW_PROMPT="$SIFT_HOME/review-prompt"
+}
+
+test_local_reviews_committed_uncommitted_and_untracked_work() (
+  setup; _local_fixture || return 1
+  jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
+    structured_output:{schema_version:1,summary:"s",suggested_verdict:"comment",intent_note:null,findings:[
+      {severity:"P1",kind:"reuse",path:"c.txt",line:1,side:"RIGHT",title:"Use the helper",body:"It exists already."}]}}' > "$SIFT_HOME/review.json"
+  export FAKE_CLAUDE_REVIEW_OUT="$SIFT_HOME/review.json"
+  jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
+    structured_output:{results:[{id:"c1",verdict:"confirmed",severity:"P1",evidence:"c.txt:1"}]}}' > "$SIFT_HOME/verify.json"
+  export FAKE_CLAUDE_VERIFY_OUT="$SIFT_HOME/verify.json"
+  export FAKE_CLAUDE_BRIEF_OUT="$SIFT_HOME/brief.json"
+  echo '{"about":"A repo.","core":[],"rules":[],"docs":[],"observed":[]}' > "$FAKE_CLAUDE_BRIEF_OUT"
+  jq -nc --slurpfile b "$FAKE_CLAUDE_BRIEF_OUT" '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},structured_output:$b[0]}' > "$FAKE_CLAUDE_BRIEF_OUT.env"
+  export FAKE_CLAUDE_BRIEF_OUT="$FAKE_CLAUDE_BRIEF_OUT.env"
+  local out rc=0 before; before="$(git -C "$lrepo" status --porcelain)"
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>/dev/null)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  for f in a.txt b.txt c.txt; do grep -qF -- "--- FILE: $f " "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "$f is not in the reviewers' diff"; return 1; }; done
+  grep -qF 'skip.log' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "an ignored file was reviewed"; return 1; }
+  grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'reuse what exists' <<<"$out" \
+    || { echo "$out"; return 1; }
+  grep -q '<img\|<sub>' <<<"$out" && { echo "HTML in the terminal output"; return 1; }
+  eq 0 "$(wc -l < "$GH_FAKE_LOG" | tr -d ' ')" "gh calls" || { cat "$GH_FAKE_LOG"; return 1; }
+  eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
+  teardown
+)
+
+test_local_with_nothing_to_review_says_so() (
+  setup; _local_fixture || return 1
+  git -C "$lrepo" checkout -q -f main && git -C "$lrepo" clean -fdxq   # the edits would otherwise follow
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  grep -qF 'nothing to review' <<<"$out" || { echo "$out"; return 1; }
+  teardown
+)
+
+test_local_fails_loudly_when_every_reviewer_fails() (
+  setup; _local_fixture || return 1
+  echo '{"about":"A repo.","core":[],"rules":[],"docs":[],"observed":[]}' | jq -c '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},structured_output:.}' > "$SIFT_HOME/brief.json"
+  export FAKE_CLAUDE_BRIEF_OUT="$SIFT_HOME/brief.json" FAKE_CLAUDE_REVIEW_FAIL=1
+  local err rc=0
+  err="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1 >/dev/null)" || rc=$?
+  [ "$rc" != 0 ] || { echo "exit 0 after every reviewer failed"; return 1; }
+  grep -qF 'independent review failed' <<<"$err" && grep -qF 'claude' <<<"$err" || { echo "$err"; return 1; }
+  teardown
+)
+
 t "reviews: hour limit, real failures kept" test_reviews_hour_limit
 t "reviews: live audits never expire" test_live_audits_do_not_expire
 t "config: defaults"                     test_config_defaults
@@ -3242,6 +3305,9 @@ t "security: scrub invents nothing"      test_scrub_does_not_invent_unset_vars
 t "security: retry is scrubbed too"      test_scrub_survives_the_repair_retry
 t "security: one scrubbed call site"     test_adapter_is_only_invoked_through_the_scrub
 t "security: tests still registered"     test_security_tests_are_still_registered
+t "local: committed, uncommitted and untracked work is reviewed, nothing posted" test_local_reviews_committed_uncommitted_and_untracked_work
+t "local: nothing to review"             test_local_with_nothing_to_review_says_so
+t "local: every reviewer failing is an error" test_local_fails_loudly_when_every_reviewer_fails
 t "hygiene: no personal paths"           test_no_hardcoded_personal_paths
 
 printf '\n  %s passed, %s failed\n' "$PASS" "$FAIL"

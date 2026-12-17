@@ -17,6 +17,10 @@ case "${1:-}" in
     if [ -n "${FAKE_CLAUDE_VERIFY_OUT:-}" ] && grep -q 'Candidate findings to verify' <<<"$prompt"; then
       cat "$FAKE_CLAUDE_VERIFY_OUT"; exit 0
     fi
+    # A review prompt: kept in $FAKE_CLAUDE_REVIEW_PROMPT, failing with $FAKE_CLAUDE_REVIEW_FAIL, or the canned envelope in $FAKE_CLAUDE_REVIEW_OUT.
+    [ -z "${FAKE_CLAUDE_REVIEW_PROMPT:-}" ] || printf '%s' "$prompt" > "$FAKE_CLAUDE_REVIEW_PROMPT"
+    [ "${FAKE_CLAUDE_REVIEW_FAIL:-0}" = 1 ] && { echo 'quota exhausted' >&2; exit 1; }
+    [ -z "${FAKE_CLAUDE_REVIEW_OUT:-}" ] || { cat "$FAKE_CLAUDE_REVIEW_OUT"; exit 0; }
     # Return a minimal valid findings object so the contract can be exercised.
     cat <<'JSON'
 {"type":"result","is_error":false,"num_turns":1,"total_cost_usd":0,
