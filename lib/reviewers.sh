@@ -186,10 +186,10 @@ reviewer_scrub() {
 }
 
 reviewer_checkout() {
-  local source="$1" dest="$2" sha
+  local source="$1" dest="$2" sha="${3:-}"   # <sha> defaults to the source's HEAD
   mkdir -p "$dest"
   if git -C "$source" rev-parse --git-dir >/dev/null 2>&1; then
-    sha="$(git -C "$source" rev-parse HEAD 2>/dev/null)"
+    [ -n "$sha" ] || sha="$(git -C "$source" rev-parse HEAD 2>/dev/null)"
     rmdir "$dest" 2>/dev/null || true
     git clone --quiet --shared --no-checkout "$source" "$dest" >/dev/null 2>&1 \
       && git -C "$dest" checkout --quiet --detach "$sha" >/dev/null 2>&1 \

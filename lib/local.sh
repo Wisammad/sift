@@ -2,34 +2,36 @@
 # local.sh — `sift local`: one review pass over the current branch's unpushed work, before any PR
 # exists. The pipeline is engine_review_pr's, fed from git instead of GitHub; nothing is posted.
 
-# local_snapshot <root> <dest> — prints the commit of everything in <root>'s working tree
-# (tracked and untracked, not ignored) on top of HEAD, and checks it out in <dest>, a shared
-# clone: the reviewers get a copy they can change, and the user's files and index stay as they are.
-# (Only unreferenced objects land in the user's repo, which git prunes on its own.)
+# local_snapshot <root> <dest> — prints the commit of <root>'s working tree (tracked and untracked, not
+# ignored) on top of HEAD, checked out in <dest>; the caller's files and index stay untouched.
 local_snapshot() {
   local root="$1" dest="$2" idx="$ACTIVE_WORK/index" tree commit
-  GIT_INDEX_FILE="$idx" git -C "$root" read-tree HEAD && GIT_INDEX_FILE="$idx" git -C "$root" add -A \
+  # Seeded from the caller's index so a file added with `git add -f` stays in.
+  (cd "$root" && cp "$(git rev-parse --git-path index)" "$idx") && GIT_INDEX_FILE="$idx" git -C "$root" add -A \
     && tree="$(GIT_INDEX_FILE="$idx" git -C "$root" write-tree)" \
     && commit="$(git -C "$root" -c user.name=sift -c user.email=sift@localhost commit-tree "$tree" -p HEAD -m "sift local snapshot")" \
-    && git clone --quiet --shared --no-checkout "$root" "$dest" \
-    && git -C "$dest" checkout --quiet --detach "$commit" || return 1
+    && reviewer_checkout "$root" "$dest" "$commit" || return 1
   printf '%s' "$commit"
 }
 
 # local_files <root> <from> <to> <out.json> — the changed files in the shape GitHub's
 # /pulls/{n}/files gives (filename, status, additions, deletions, patch), which diff.sh reads.
 local_files() {
-  local root="$1" st p patch
+  local root="$1" st p raw="$4.raw" patch="$4.patch" gd=(git --literal-pathspecs -C "$1" diff --no-ext-diff --no-color --no-textconv --no-renames)
+  # Files, not arguments or process substitution: a patch past 128 KiB does not fit in an argv
+  # on Linux, and a failing git diff must not read as "nothing changed".
+  "${gd[@]}" -z --name-status "$2" "$3" > "$4.list" || return 1
   : > "$4.lines"
   while IFS= read -r -d '' st && IFS= read -r -d '' p; do
-    patch="$(git --literal-pathspecs -C "$root" diff --no-renames "$2" "$3" -- "$p" | sed -n '/^@@/,$p')"
-    jq -nc --arg f "$p" --arg s "$st" --arg patch "$patch" '
-      ($patch | split("\n")) as $l
+    "${gd[@]}" "$2" "$3" -- "$p" > "$raw" || return 1
+    sed -n '/^@@/,$p' "$raw" > "$patch"
+    jq -nc --arg f "$p" --arg s "$st" --rawfile raw "$patch" '
+      ($raw | sub("\n+$"; "")) as $patch | ($patch | split("\n")) as $l
       | {filename: $f, status: ({A: "added", D: "removed"}[$s] // "modified"),
          additions: ([$l[] | select(startswith("+"))] | length), deletions: ([$l[] | select(startswith("-"))] | length),
          patch: (if $patch == "" then null else $patch end)}' >> "$4.lines" || return 1
-  done < <(git -C "$root" diff --no-renames -z --name-status "$2" "$3")
-  jq -s '.' "$4.lines" > "$4" && rm -f "$4.lines"
+  done < "$4.list"
+  jq -s '.' "$4.lines" > "$4" && rm -f "$4.lines" "$4.list" "$raw" "$patch"
 }
 
 # local_report <norm.json> <plan.json> <dropped.json> <title> — the findings as markdown with no
@@ -66,7 +68,8 @@ local_review() {
   brief_ensure "$slug" local "$base" "$snap" "$work" "$work/brief.json" "$root" "$mb" \
     || { log "the project brief failed: $BRIEF_ERR"; return 1; }
   jq -n --arg t "unpushed work on $branch" --arg b "$base" '{number:"local",title:$t,body:"",base:$b,author:""}' > "$work/pr.json"
-  : > "$work/agent-evidence.txt"; : > "$work/ticket.txt"; : > "$work/prior.txt"; echo '[]' > "$work/prior.json"
+  { printf '%s\n' "$branch"; git -C "$root" log --format=%B "$mb..HEAD"; } > "$work/agent-evidence.txt" || return 1
+  : > "$work/ticket.txt"; : > "$work/prior.txt"; echo '[]' > "$work/prior.json"
   reviewers_plan "$work/agent-evidence.txt" "$work/review-plan.json"
   prompt_build "$snap" "$slug" "$work/pr.json" "$work/diff.txt" "$work/ticket.txt" "$work/prior.txt" "$work/prompt.txt" "" "" "$work/brief.json"
 
@@ -91,6 +94,7 @@ cmd_local() {
       *) echo "sift local: unknown option $1" >&2; return 2 ;;
     esac
   done
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE   # a caller's hook or alias may export them; the snapshot must not act on that repo
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "sift local: not inside a git repository" >&2; return 2; }
   [ -n "$base" ] || base="$(git -C "$root" symbolic-ref --short -q refs/remotes/origin/HEAD)" \
     || { echo "sift local: cannot resolve the remote's default branch (origin/HEAD); pass --base <ref>" >&2; return 2; }

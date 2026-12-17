@@ -3105,6 +3105,11 @@ _local_fixture() {
   export FAKE_CLAUDE_REVIEW_PROMPT="$SIFT_HOME/review-prompt"
 }
 
+_local_brief() {
+  echo '{"about":"A repo.","core":[],"rules":[],"docs":[],"observed":[]}' | jq -c '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},structured_output:.}' > "$SIFT_HOME/brief.json"
+  export FAKE_CLAUDE_BRIEF_OUT="$SIFT_HOME/brief.json"
+}
+
 test_local_reviews_committed_uncommitted_and_untracked_work() (
   setup; _local_fixture || return 1
   jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
@@ -3112,19 +3117,19 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
       {severity:"P1",kind:"reuse",path:"c.txt",line:1,side:"RIGHT",title:"Use the helper",body:"It exists already."}]}}' > "$SIFT_HOME/review.json"
   export FAKE_CLAUDE_REVIEW_OUT="$SIFT_HOME/review.json"
   jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
-    structured_output:{results:[{id:"c1",verdict:"confirmed",severity:"P1",evidence:"c.txt:1"}]}}' > "$SIFT_HOME/verify.json"
+    structured_output:{results:[{id:"c1",verdict:"confirmed",severity:"P2",evidence:"c.txt:1"}]}}' > "$SIFT_HOME/verify.json"
   export FAKE_CLAUDE_VERIFY_OUT="$SIFT_HOME/verify.json"
-  export FAKE_CLAUDE_BRIEF_OUT="$SIFT_HOME/brief.json"
-  echo '{"about":"A repo.","core":[],"rules":[],"docs":[],"observed":[]}' > "$FAKE_CLAUDE_BRIEF_OUT"
-  jq -nc --slurpfile b "$FAKE_CLAUDE_BRIEF_OUT" '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},structured_output:$b[0]}' > "$FAKE_CLAUDE_BRIEF_OUT.env"
-  export FAKE_CLAUDE_BRIEF_OUT="$FAKE_CLAUDE_BRIEF_OUT.env"
+  _local_brief
   local out rc=0 before; before="$(git -C "$lrepo" status --porcelain)"
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>/dev/null)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out"; return 1; }
   for f in a.txt b.txt c.txt; do grep -qF -- "--- FILE: $f " "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "$f is not in the reviewers' diff"; return 1; }; done
+  for t in '+committed' '+uncommitted' '+new'; do grep -qF -- "$t" "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "$t is not in the reviewers' diff"; return 1; }; done
   grep -qF 'skip.log' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "an ignored file was reviewed"; return 1; }
   grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'reuse what exists' <<<"$out" \
     || { echo "$out"; return 1; }
+  # The reviewer said P1; the verifier's P2 is what the terminal shows.
+  grep -q '^## P2' <<<"$out" && ! grep -q '^## P1' <<<"$out" || { echo "$out"; return 1; }
   grep -q '<img\|<sub>' <<<"$out" && { echo "HTML in the terminal output"; return 1; }
   eq 0 "$(wc -l < "$GH_FAKE_LOG" | tr -d ' ')" "gh calls" || { cat "$GH_FAKE_LOG"; return 1; }
   eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
@@ -3149,6 +3154,50 @@ test_local_fails_loudly_when_every_reviewer_fails() (
   err="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1 >/dev/null)" || rc=$?
   [ "$rc" != 0 ] || { echo "exit 0 after every reviewer failed"; return 1; }
   grep -qF 'independent review failed' <<<"$err" && grep -qF 'claude' <<<"$err" || { echo "$err"; return 1; }
+  [ ! -e "$SIFT_HOME/last-local.md" ] || { echo "a failed review left a report"; return 1; }
+  teardown
+)
+
+test_local_reviews_a_commit_with_a_clean_working_tree() (
+  setup; _local_fixture || return 1; _local_brief
+  git -C "$lrepo" checkout -q -f feat && git -C "$lrepo" clean -fdxq
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  grep -qF 'nothing to review' <<<"$out" && { echo "$out"; return 1; }
+  grep -qF -- '+committed' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the commit is not in the reviewers' diff"; return 1; }
+  teardown
+)
+
+test_local_keeps_a_force_added_ignored_file() (
+  setup; _local_fixture || return 1; _local_brief
+  printf 'forced\n' > "$lrepo/f.log" && git -C "$lrepo" add -f f.log
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  grep -qF -- '--- FILE: f.log ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the force-added file was not reviewed"; return 1; }
+  teardown
+)
+
+test_local_excludes_the_agent_that_wrote_the_branch() (
+  setup; _local_fixture || return 1; _local_brief
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  grep -qF 'Claude Opus 5' <<<"$out" || { echo "no contributor: claude reviews as Opus"; echo "$out"; return 1; }
+  git -C "$lrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'c2' -m 'Co-Authored-By: Claude <noreply@anthropic.com>'
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  grep -qF 'Claude Opus 5' <<<"$out" && { echo "the plan ignored the Co-Authored-By trailer"; echo "$out"; return 1; }
+  teardown
+)
+
+test_local_reviews_a_patch_past_the_argument_limit() (
+  setup; _local_fixture || return 1; _local_brief
+  seq 1 200000 > "$lrepo/big.txt"   # about 1.3 MB of patch, past an argv on macOS and Linux
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
+  grep -qF -- '--- FILE: big.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "big.txt was not reviewed"; return 1; }
   teardown
 )
 
@@ -3308,6 +3357,10 @@ t "security: tests still registered"     test_security_tests_are_still_registere
 t "local: committed, uncommitted and untracked work is reviewed, nothing posted" test_local_reviews_committed_uncommitted_and_untracked_work
 t "local: nothing to review"             test_local_with_nothing_to_review_says_so
 t "local: every reviewer failing is an error" test_local_fails_loudly_when_every_reviewer_fails
+t "local: a clean tree with a commit is reviewed" test_local_reviews_a_commit_with_a_clean_working_tree
+t "local: a force-added ignored file is kept" test_local_keeps_a_force_added_ignored_file
+t "local: the branch's agent is excluded" test_local_excludes_the_agent_that_wrote_the_branch
+t "local: a patch past the argv limit" test_local_reviews_a_patch_past_the_argument_limit
 t "hygiene: no personal paths"           test_no_hardcoded_personal_paths
 
 printf '\n  %s passed, %s failed\n' "$PASS" "$FAIL"
