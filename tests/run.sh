@@ -294,6 +294,9 @@ test_merge_cap_keeps_a_bug_over_a_comment_cut() (
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
   reviewers_merge "$w/plan.json" "$w" "$w/out2.json" "$w/final2.json" >/dev/null 2>&1 || return 1
   eq "bug a.sh x" "$(jq -r '.findings[] | "\(.kind) \(.path) \(.title)"' "$w/out2.json")" || return 1
+  cfg_set '.maxFindings = 25'
+  reviewers_merge "$w/plan.json" "$w" "$w/out3.json" "$w/final3.json" >/dev/null 2>&1 || return 1
+  eq "bug x,yap y" "$(jq -r '[.findings[] | "\(.kind) \(.title)"] | sort | join(",")' "$w/out3.json")" || return 1
 )
 
 test_normalize_drops_inverted_range() {
