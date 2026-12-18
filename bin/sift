@@ -42,6 +42,8 @@ one that wrote the PR, and posts one comment review. It never approves or blocks
 
   sift https://github.com/O/R/pull/N       review that PR until it is clean
           [--plan]                           dry run: post nothing
+  sift local [--base <ref>]                review this repo's unpushed work (committed,
+                                           uncommitted, untracked) in the terminal; posts nothing
   sift https://github.com/O/R/pulls        every open PR, fanoutWorkers at a time
   sift claude|codex|cursor|opencode <url>  review with only that reviewer
   sift run --repo O/R --pr N               one pass (what a sweep runs per pass)
@@ -104,6 +106,7 @@ case "$cmd" in
   help|-h|--help) usage ;;
   close)    need jq; . "$LIB_DIR/engine.sh"; . "$LIB_DIR/close.sh"; cmd_close "$@" ;;
   run)      need jq; . "$LIB_DIR/engine.sh";      cmd_run "$@" ;;
+  local)    need jq; . "$LIB_DIR/engine.sh"; . "$LIB_DIR/local.sh"; cmd_local "$@" ;;
   https://github.com/*/pull/*|https://github.com/*/pulls|https://github.com/*/pulls[/?]*)
             need jq; . "$LIB_DIR/engine.sh";      cmd_url "$cmd" "$@" ;;
   *)        echo "$SIFT_SLUG: unknown command '$cmd'" >&2; usage >&2; exit 2 ;;

@@ -43,19 +43,24 @@ SIFT_SEVERITIES="P0 P1 P2"
 
 # sift_priority_img <P0|P1|P2> — the badge image, served from this public repo like the icon.
 sift_priority_img() {
-  local p; p="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
   printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/badges/%s.svg" alt="%s" width="20" height="20" align="top">' \
-    "$SIFT_REPO_SLUG" "$p" "$1"
+    "$SIFT_REPO_SLUG" "$(sift_priority_badge "$1")" "$1"
 }
+
+# sift_priority_badge <P0|P1|P2> — the badge file's name in share/ui/badges, without .svg.
+sift_priority_badge() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 
 # sift_kind_img <rule|question|yap|cant-fail|flaky|stale-doc|idea|reuse|idea-aligned|idea-drifting|idea-against>
 # — a finding kind's badge (a bug has none), and the core-idea bulb. Both test kinds share one
 # badge, and an idea finding shows the bulb that is off. No width: the rule badge is wider.
 sift_kind_img() {
-  local f="$1"
-  case "$f" in cant-fail|flaky) f="test" ;; idea) f=idea-against ;; esac
   printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/badges/%s.svg" alt="%s" height="20" align="top">' \
-    "$SIFT_REPO_SLUG" "$f" "$1"
+    "$SIFT_REPO_SLUG" "$(sift_kind_badge "$1")" "$1"
+}
+
+# sift_kind_badge <kind> — the badge file's name in share/ui/badges, without .svg.
+sift_kind_badge() {
+  case "$1" in cant-fail|flaky) echo test ;; idea) echo idea-against ;; *) echo "$1" ;; esac
 }
 
 # sift_kind_tag <kind> — the words after a finding's title; a bug has none.
@@ -67,18 +72,25 @@ sift_kind_tag() {
   esac
 }
 
-# sift_kind_imgs — the badge of every kind that has one, as {kind: img}, for jq to look up.
+SIFT_KINDS="rule question yap cant-fail flaky stale-doc idea reuse"
+
+# sift_kind_imgs [names|badges] — the badge of every kind that has one, as {kind: img}, for jq to
+# look up; `names`: the badge file's name; `badges`: {badge name: img}, the alt naming the badge.
 sift_kind_imgs() {
   local k
-  for k in rule question yap cant-fail flaky stale-doc idea reuse; do
-    jq -nc --arg k "$k" --arg i "$(sift_kind_img "$k")" '{($k): $i}'
+  for k in $SIFT_KINDS; do
+    case "${1:-}" in
+      names)  jq -nc --arg k "$k" --arg i "$(sift_kind_badge "$k")" '{($k): $i}' ;;
+      badges) jq -nc --arg b "$(sift_kind_badge "$k")" --arg i "$(sift_kind_img "$(sift_kind_badge "$k")")" '{($b): $i}' ;;
+      *)      jq -nc --arg k "$k" --arg i "$(sift_kind_img "$k")" '{($k): $i}' ;;
+    esac
   done | jq -sc add
 }
 
 # sift_kind_tags — the words of every kind that has them, as {kind: words}, for jq to look up.
 sift_kind_tags() {
   local k
-  for k in rule question yap cant-fail flaky stale-doc idea reuse; do
+  for k in $SIFT_KINDS; do
     jq -nc --arg k "$k" --arg t "$(sift_kind_tag "$k")" '{($k): $t}'
   done | jq -sc add
 }

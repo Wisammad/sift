@@ -2254,16 +2254,18 @@ sweep_stub_pass() {
   case "$step" in
     ''|none) return 1 ;;
     minor*)  jq -nc --argjson ids "$(sweep_ids "p2-$n" "${step#minor}")" \
-               '{outcome:"posted",findings:($ids|length),head:"abc",ids:[],minor:$ids,
-                 found:[$ids[] | {id:., severity:"P2"}]}' > "$3"; return 0 ;;
+               '{findings:[$ids[] | {id:., severity:"P2", kind:"yap", title:"t"}]}' > "$3.norm"
+             jq -nc --argjson ids "$(sweep_ids "p2-$n" "${step#minor}")" --argjson found "$(engine_found "$3.norm")" \
+               '{outcome:"posted",findings:($ids|length),head:"abc",ids:[],minor:$ids,found:$found}' > "$3"; return 0 ;;
     same*)   cnt="${step#same}"; tag="pass1" ;;
     [0-9]*)  cnt="$step";        tag="pass$n" ;;
     *)       jq -nc --arg o "$step" '{outcome:$o,findings:0,head:"abc",ids:[]}' > "$3"; return 0 ;;
   esac
-  # Priorities alternate P0, P1, P0… so totals are checkable.
-  jq -nc --argjson f "$cnt" --argjson ids "$(sweep_ids "$tag" "$cnt")" \
-    '{outcome:"posted",findings:$f,head:"abc",ids:$ids,
-      found:[$ids | to_entries[] | {id:.value, severity:(if .key % 2 == 0 then "P0" else "P1" end)}]}' > "$3"
+  # Priorities alternate P0, P1, P0… and kinds bug, reuse, bug…, so totals and badges are checkable.
+  jq -nc --argjson ids "$(sweep_ids "$tag" "$cnt")" '{findings:[$ids | to_entries[] | {id:.value, title:"t",
+    severity:(if .key % 2 == 0 then "P0" else "P1" end), kind:(if .key % 2 == 0 then "bug" else "reuse" end)}]}' > "$3.norm"
+  jq -nc --argjson f "$cnt" --argjson ids "$(sweep_ids "$tag" "$cnt")" --argjson found "$(engine_found "$3.norm")" \
+    '{outcome:"posted",findings:$f,head:"abc",ids:$ids,found:$found}' > "$3"
 }
 sweep_passes() { wc -l < "$SIFT_HOME/sweep-passes" 2>/dev/null | tr -d ' '; }
 
@@ -2278,6 +2280,8 @@ test_sweep_summary_totals_by_severity() (
   out="$(engine_sweep acme/repo 42 2>&1)"
   grep -q 'totals     3 P0 · 1 P1 across 3 pass(es)' <<<"$out" \
     || { echo "summary line wrong:"; printf '%s\n' "$out" | grep totals; return 1; }
+  grep -q 'badges     p0 ×3 reuse$' <<<"$out" \
+    || { echo "badges line wrong:"; printf '%s\n' "$out" | grep badges; return 1; }
   sweep_script 0
   out="$(engine_sweep acme/repo 42 2>&1)"
   grep -q 'totals     no findings across 1 pass(es)' <<<"$out" \
@@ -2356,6 +2360,12 @@ test_headline_names_the_notes() {
   eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img rule)" "$(render_what "$SIFT_HOME/n.json")" || return 1
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"bug"}]}' > "$SIFT_HOME/n.json"
   eq "$(sift_priority_img P2) ×2" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  # names: the badge files the Mac pop-up draws, both test kinds on the one test badge
+  jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"reuse"},{severity:"P1",kind:"flaky"},{severity:"P2",kind:"cant-fail"}]}' > "$SIFT_HOME/k.json"
+  eq "p1 p2 test ×2 reuse ×2" "$(render_what "$SIFT_HOME/k.json" names)" || return 1
+  jq -n '{findings:[{severity:"P0",kind:"bug"},{severity:"P0",kind:"rule"}]}' > "$SIFT_HOME/b.json"
+  eq "p0 ×2 rule" "$(render_what "$SIFT_HOME/b.json" names)" || return 1
+  eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img test) ×2 $(sift_kind_img reuse) ×2" "$(render_what "$SIFT_HOME/k.json")" || return 1
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   jq -n '{inline:[],demoted:[],minor:[]}' > "$SIFT_HOME/split.json"
   eq "### $(sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
@@ -2526,6 +2536,7 @@ test_p2_only_pass_does_not_loop_or_count_as_posted() (
   grep -q 'findings   0 posted  (pass 1: 0) · 3 minor notes (P2)' <<<"$out" \
     || { printf '%s\n' "$out" | grep findings; return 1; }
   grep -q 'totals     3 P2 across 1 pass(es)' <<<"$out" || return 1
+  grep -q 'badges     yap ×3$' <<<"$out" || { printf '%s\n' "$out" | grep badges; return 1; }
   teardown
 )
 
@@ -3136,6 +3147,211 @@ test_brief_no_sources_links_and_custom_guide() (
 )
 
 printf '\n  sift test suite\n\n'
+# ------------------------------------------------------------ sift local ---
+# A repo with a base branch, a pushed-nowhere commit, an uncommitted edit and an untracked file.
+_local_fixture() {
+  lrepo="$SIFT_HOME/lrepo"; mkdir -p "$lrepo"
+  git -C "$lrepo" init -q -b main . && printf 'one\ntwo\n' > "$lrepo/a.txt" && printf 'x\n' > "$lrepo/b.txt" \
+    && git -C "$lrepo" add -A && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qm base || return 1
+  git -C "$lrepo" update-ref refs/remotes/origin/main HEAD && git -C "$lrepo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main || return 1
+  git -C "$lrepo" checkout -q -b feat && printf 'one\ntwo\ncommitted\n' > "$lrepo/a.txt" \
+    && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qam c1 || return 1
+  printf 'x\nuncommitted\n' > "$lrepo/b.txt"; printf 'new\n' > "$lrepo/c.txt"
+  printf 'ignored\n' > "$lrepo/skip.log"; printf '*.log\n' > "$lrepo/.gitignore"
+  cfg_set ".providers.claude.bin = \"$ROOT/tests/fixtures/bin/claude\" | .providers.codex.enabled = false | .providers.cursor.enabled = false | .providers.opencode.enabled = false"
+  export GH_FAKE_LOG="$SIFT_HOME/gh.log"; : > "$GH_FAKE_LOG"
+  export FAKE_CLAUDE_REVIEW_PROMPT="$SIFT_HOME/review-prompt"
+}
+
+_local_brief() {
+  echo '{"about":"A repo.","core":[],"rules":[],"docs":[],"observed":[]}' | jq -c '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},structured_output:.}' > "$SIFT_HOME/brief.json"
+  export FAKE_CLAUDE_BRIEF_OUT="$SIFT_HOME/brief.json"
+}
+
+test_local_reviews_committed_uncommitted_and_untracked_work() (
+  setup; _local_fixture || return 1
+  jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
+    structured_output:{schema_version:1,summary:"s",suggested_verdict:"comment",intent_note:null,findings:[
+      {severity:"P1",kind:"reuse",path:"c.txt",line:1,side:"RIGHT",title:"Use the helper",body:"It exists already.\u001b[2J"}]}}' > "$SIFT_HOME/review.json"
+  export FAKE_CLAUDE_REVIEW_OUT="$SIFT_HOME/review.json" FAKE_CLAUDE_REVIEW_FILES="$SIFT_HOME/review-files"
+  jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
+    structured_output:{results:[{id:"c1",verdict:"confirmed",severity:"P2",evidence:"c.txt:1"}]}}' > "$SIFT_HOME/verify.json"
+  export FAKE_CLAUDE_VERIFY_OUT="$SIFT_HOME/verify.json"
+  _local_brief
+  local out rc=0 before; before="$(git -C "$lrepo" status --porcelain)"
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>/dev/null)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  for f in a.txt b.txt c.txt; do grep -qF -- "--- FILE: $f " "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "$f is not in the reviewers' diff"; return 1; }; done
+  for t in '+committed' '+uncommitted' '+new'; do grep -qF -- "$t" "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "$t is not in the reviewers' diff"; return 1; }; done
+  # The checkout the reviewers read is the snapshot: the uncommitted edit and the untracked file are in it.
+  grep -qx 'uncommitted' "$FAKE_CLAUDE_REVIEW_FILES" && grep -qx 'new' "$FAKE_CLAUDE_REVIEW_FILES" || { echo "the reviewers' checkout lacks the working tree"; return 1; }
+  grep -qF 'skip.log' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "an ignored file was reviewed"; return 1; }
+  grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'reuse what exists' <<<"$out" \
+    || { echo "$out"; return 1; }
+  # The reviewer said P1; the verifier's P2 is what the terminal shows.
+  grep -q '^## P2' <<<"$out" && ! grep -q '^## P1' <<<"$out" || { echo "$out"; return 1; }
+  grep -q '^Reported by `claude/' <<<"$out" || { echo "the finding does not name who reported it"; echo "$out"; return 1; }
+  grep -qF 'Use the helper' <<<"$out" && ! LC_ALL=C grep -q "$(printf '\033')" <<<"$out" || { echo "a control character reached the terminal"; return 1; }
+  grep -q '<img\|<sub>' <<<"$out" && { echo "HTML in the terminal output"; return 1; }
+  eq 0 "$(wc -l < "$GH_FAKE_LOG" | tr -d ' ')" "gh calls" || { cat "$GH_FAKE_LOG"; return 1; }
+  eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
+  grep -qF 'Use the helper' "$SIFT_HOME/last-local.md" || { echo "the report was not saved"; return 1; }
+  teardown
+)
+
+test_local_reviews_skip_worktree_edits() (
+  setup; _local_fixture || return 1; _local_brief
+  git -C "$lrepo" update-index --skip-worktree b.txt || return 1
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
+  grep -qF -- '+uncommitted' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the skip-worktree edit was not reviewed"; return 1; }
+  grep -q '^S ' <<<"$(git -C "$lrepo" ls-files -v b.txt)" || { echo "the caller's skip-worktree bit changed"; return 1; }
+  teardown
+)
+
+test_local_reviews_a_type_change_and_names_a_dirty_submodule() (
+  setup; _local_fixture || return 1; _local_brief
+  rm "$lrepo/a.txt" && ln -s b.txt "$lrepo/a.txt"
+  local sub="$SIFT_HOME/sub" out rc=0
+  git -C "$SIFT_HOME" init -q -b main sub && printf 's\n' > "$sub/s.txt" && git -C "$sub" add -A \
+    && git -C "$sub" -c user.name=t -c user.email=t@t commit -qm s \
+    && git -C "$lrepo" -c protocol.file.allow=always submodule --quiet add "$sub" sub \
+    && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qm 'add sub' && printf 'dirty\n' >> "$lrepo/sub/s.txt" \
+    && git -C "$lrepo" config diff.ignoreSubmodules all && git -C "$lrepo" config diff.submodule diff || return 1
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
+  grep -qF -- '--- FILE: a.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" && grep -qE '^LEFT +[0-9]+ -one$' "$FAKE_CLAUDE_REVIEW_PROMPT" \
+    && grep -qE '^RIGHT +[0-9]+ \+b\.txt$' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the type change's old or new side was not reviewed"; return 1; }
+  grep -qE '(RIGHT|LEFT) +[0-9]+ (diff --git|new file mode|deleted file mode)' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "a patch header reached the reviewers as a line"; return 1; }
+  grep -qF -- '--- FILE: sub ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "diff.ignoreSubmodules hid the new submodule"; return 1; }
+  grep -qE '^RIGHT +1 \+Subproject commit [0-9a-f]+$' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the submodule's patch is not its pointer"; return 1; }
+  grep -qF 'uncommitted changes inside submodule(s) sub' <<<"$out" || { echo "the dirty submodule was not named"; echo "$out" | tail -5; return 1; }
+  teardown
+)
+
+test_local_with_nothing_to_review_says_so() (
+  setup; _local_fixture || return 1
+  git -C "$lrepo" checkout -q -f main && git -C "$lrepo" clean -fdxq   # the edits would otherwise follow
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  grep -qF 'nothing to review' <<<"$out" || { echo "$out"; return 1; }
+  teardown
+)
+
+test_local_honours_an_explicit_base() (
+  setup; _local_fixture || return 1; _local_brief
+  local out rc=0
+  git -C "$lrepo" branch other feat~0 && git -C "$lrepo" worktree add -q "$SIFT_HOME/o" other \
+    && printf 'elsewhere\n' > "$SIFT_HOME/o/d.txt" && git -C "$SIFT_HOME/o" add d.txt \
+    && git -C "$SIFT_HOME/o" -c user.name=t -c user.email=t@t commit -qm other && git -C "$lrepo" worktree remove "$SIFT_HOME/o" || return 1
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local --base other 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
+  grep -qF -- '+uncommitted' "$FAKE_CLAUDE_REVIEW_PROMPT" && ! grep -qF -- '+committed' "$FAKE_CLAUDE_REVIEW_PROMPT" \
+    && ! grep -qF 'elsewhere' "$FAKE_CLAUDE_REVIEW_PROMPT" \
+    || { echo "--base other did not diff from the merge-base"; return 1; }
+  teardown
+)
+
+test_local_fails_loudly_when_the_verifier_fails() (
+  setup; _local_fixture || return 1
+  jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
+    structured_output:{schema_version:1,summary:"s",suggested_verdict:"comment",intent_note:null,findings:[
+      {severity:"P1",kind:"bug",path:"c.txt",line:1,side:"RIGHT",title:"t",body:"b"}]}}' > "$SIFT_HOME/review.json"
+  jq -nc '{type:"result",is_error:true,result:"quota hit"}' > "$SIFT_HOME/verify.json"
+  export FAKE_CLAUDE_REVIEW_OUT="$SIFT_HOME/review.json" FAKE_CLAUDE_VERIFY_OUT="$SIFT_HOME/verify.json"
+  _local_brief
+  local err rc=0
+  err="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1 >/dev/null)" || rc=$?
+  [ "$rc" != 0 ] || { echo "exit 0 after the verifier failed"; return 1; }
+  grep -qF 'verifier failed' <<<"$err" || { echo "$err" | tail -3; return 1; }
+  [ ! -e "$SIFT_HOME/last-local.md" ] || { echo "an unverified review left a report"; return 1; }
+  teardown
+)
+
+test_local_fails_loudly_when_every_reviewer_fails() (
+  setup; _local_fixture || return 1; _local_brief
+  export FAKE_CLAUDE_REVIEW_FAIL=1
+  local err rc=0
+  err="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1 >/dev/null)" || rc=$?
+  [ "$rc" != 0 ] || { echo "exit 0 after every reviewer failed"; return 1; }
+  grep -qF 'independent review failed' <<<"$err" && grep -qF 'claude' <<<"$err" || { echo "$err"; return 1; }
+  [ ! -e "$SIFT_HOME/last-local.md" ] || { echo "a failed review left a report"; return 1; }
+  teardown
+)
+
+test_local_reviews_a_commit_with_a_clean_working_tree() (
+  setup; _local_fixture || return 1; _local_brief
+  git -C "$lrepo" checkout -q -f feat && git -C "$lrepo" clean -fdxq
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  grep -qF 'nothing to review' <<<"$out" && { echo "$out"; return 1; }
+  grep -qF -- '+committed' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the commit is not in the reviewers' diff"; return 1; }
+  teardown
+)
+
+test_local_keeps_a_force_added_ignored_file() (
+  setup; _local_fixture || return 1; _local_brief
+  printf 'forced\n' > "$lrepo/f.log" && git -C "$lrepo" add -f f.log
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  grep -qF -- '--- FILE: f.log ' "$FAKE_CLAUDE_REVIEW_PROMPT" && grep -qE '^RIGHT +1 \+forced$' "$FAKE_CLAUDE_REVIEW_PROMPT" \
+    || { echo "the force-added file was not reviewed"; return 1; }
+  teardown
+)
+
+test_local_keeps_an_edited_assume_unchanged_file() (
+  setup; _local_fixture || return 1; _local_brief
+  git -C "$lrepo" update-index --assume-unchanged a.txt && printf 'one\ntwo\nhidden edit\n' > "$lrepo/a.txt"
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  grep -qF -- '+hidden edit' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the assume-unchanged edit was not reviewed"; return 1; }
+  grep -q '^h' <<<"$(git -C "$lrepo" ls-files -v a.txt)" || { echo "the caller's index lost its assume-unchanged bit"; return 1; }
+  teardown
+)
+
+test_local_file_replaced_by_a_directory_is_not_double_counted() (
+  setup; _local_fixture || return 1; _local_brief
+  rm "$lrepo/a.txt" && mkdir "$lrepo/a.txt" && printf 'childcontent\n' > "$lrepo/a.txt/in.txt"
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  eq 1 "$(grep -cF 'childcontent' "$FAKE_CLAUDE_REVIEW_PROMPT")" "the child's lines were also put under the deleted file" || return 1
+  grep -qF -- '--- FILE: a.txt/in.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" && grep -qE '^LEFT +[0-9]+ -one$' "$FAKE_CLAUDE_REVIEW_PROMPT" \
+    || { echo "the deleted file or the new child is missing"; return 1; }
+  teardown
+)
+
+test_local_excludes_the_agent_that_wrote_the_branch() (
+  setup; _local_fixture || return 1; _local_brief
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  grep -qF 'Claude Opus 5' <<<"$out" || { echo "no contributor: claude reviews as Opus"; echo "$out"; return 1; }
+  grep -qF 'Not an independent review' <<<"$out" && { echo "disclosure without a contributor"; return 1; }
+  git -C "$lrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'c2' -m 'Co-Authored-By: Claude <noreply@anthropic.com>'
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  grep -qF 'Claude Opus 5' <<<"$out" && { echo "the plan ignored the Co-Authored-By trailer"; echo "$out"; return 1; }
+  grep -qF '**Not an independent review.**' <<<"$out" || { echo "no disclosure"; echo "$out"; return 1; }
+  teardown
+)
+
+test_local_reviews_a_patch_past_the_argument_limit() (
+  setup; _local_fixture || return 1; _local_brief
+  seq 1 200000 > "$lrepo/big.txt"   # about 1.3 MB of patch, past an argv on macOS and Linux
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
+  grep -qF -- '--- FILE: big.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "big.txt was not reviewed"; return 1; }
+  grep -qE '\+1000$' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "a line of big.txt did not reach the prompt"; return 1; }
+  grep -qF '[diff truncated at 400000 bytes' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "no truncation notice"; return 1; }
+  teardown
+)
+
 t "reviews: hour limit, real failures kept" test_reviews_hour_limit
 t "reviews: live audits never expire" test_live_audits_do_not_expire
 t "config: defaults"                     test_config_defaults
@@ -3290,6 +3506,19 @@ t "security: scrub invents nothing"      test_scrub_does_not_invent_unset_vars
 t "security: retry is scrubbed too"      test_scrub_survives_the_repair_retry
 t "security: one scrubbed call site"     test_adapter_is_only_invoked_through_the_scrub
 t "security: tests still registered"     test_security_tests_are_still_registered
+t "local: committed, uncommitted and untracked work is reviewed, nothing posted" test_local_reviews_committed_uncommitted_and_untracked_work
+t "local: nothing to review"             test_local_with_nothing_to_review_says_so
+t "local: every reviewer failing is an error" test_local_fails_loudly_when_every_reviewer_fails
+t "local: a failed verifier is an error" test_local_fails_loudly_when_the_verifier_fails
+t "local: --base is honoured" test_local_honours_an_explicit_base
+t "local: a clean tree with a commit is reviewed" test_local_reviews_a_commit_with_a_clean_working_tree
+t "local: a force-added ignored file is kept" test_local_keeps_a_force_added_ignored_file
+t "local: an edited assume-unchanged file is reviewed" test_local_keeps_an_edited_assume_unchanged_file
+t "local: a file replaced by a directory" test_local_file_replaced_by_a_directory_is_not_double_counted
+t "local: skip-worktree edits are reviewed" test_local_reviews_skip_worktree_edits
+t "local: a type change, a dirty submodule" test_local_reviews_a_type_change_and_names_a_dirty_submodule
+t "local: the branch's agent is excluded" test_local_excludes_the_agent_that_wrote_the_branch
+t "local: a patch past the argv limit" test_local_reviews_a_patch_past_the_argument_limit
 t "hygiene: no personal paths"           test_no_hardcoded_personal_paths
 
 printf '\n  %s passed, %s failed\n' "$PASS" "$FAIL"

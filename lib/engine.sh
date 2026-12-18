@@ -199,6 +199,8 @@ engine_sweep_summary() {   # <repo> <pr> <passes> <max> <total> <started> <per-p
   # One line for the whole sweep: what was found, by severity, across its passes.
   log "   totals     $(jq '{findings: .}' "${SWEEP_FOUND:-/dev/null}" 2>/dev/null \
     | jq -r -f "$SHARE_DIR/jq/counts.jq" 2>/dev/null || echo 'no findings') across $passes pass(es)"
+  # The badge files the Mac pop-up draws.
+  log "   badges     $(render_what <(jq '{findings: .}' "${SWEEP_FOUND:-/dev/null}") names)"
   rm -f "${SWEEP_FOUND:-}" 2>/dev/null
   log "   duration   ${mins}m$(printf '%02d' $(( secs % 60 )))s"
   log "   verdict    $verdict"
@@ -212,6 +214,9 @@ engine_sweep_summary() {   # <repo> <pr> <passes> <max> <total> <started> <per-p
 engine_sweep_pass() {
   SIFT_PASS_RESULT="$3" SIFT_SWEEP_BRIEF="$4" "$SIFT_APP/bin/$SIFT_SLUG" run --repo "$1" --pr "$2"
 }
+
+# engine_found <norm.json> — this review's findings as the sweep records them, kind included for its badges line.
+engine_found() { jq -c '[.findings[] | {id, severity, kind}]' "$1"; }
 
 # engine_pass_write <outcome> [findings] [head] [ids-json] [found-json] [minor-ids-json] — how this run ended,
 # for the sweep loop that spawned it. A no-op when nobody asked, so no other
@@ -690,7 +695,7 @@ engine_publish() {
   engine_pass_write posted \
     "$(jq '.findings | length' "$work/norm.json" 2>/dev/null || echo 0)" "$head" \
     "$(jq -c '[.findings[] | select(.severity != "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')" \
-    "$(jq -c '[.findings[] | {id, severity}]' "$work/norm.json" 2>/dev/null || echo '[]')" \
+    "$(engine_found "$work/norm.json" 2>/dev/null || echo '[]')" \
     "$(jq -c '[.findings[] | select(.severity == "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')"
   log "  #$pr: posted — $counts ($inline_n inline)${cost:+, \$$cost}"
   return 0

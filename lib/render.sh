@@ -34,19 +34,21 @@ render_counts() {
   if [ -n "$out" ]; then printf '%s' "$out"; else printf 'findings below'; fi
 }
 
-# render_what <findings.json> — the headline: a badge per kind of note, ×N when repeated; bugs by
-# their priority badge. The words for each kind are on the notes themselves.
+# render_what <findings.json> [names] — the headline: a badge per kind of note, ×N when repeated;
+# bugs, and any P0, by their priority badge. `names`: the badge files' names, for the sweep summary.
 render_what() {
-  jq -r --argjson kimgs "$(sift_kind_imgs)" \
-    --argjson pimgs "$(jq -nc --arg a "$(sift_priority_img P0)" --arg b "$(sift_priority_img P1)" \
-      --arg c "$(sift_priority_img P2)" '{P0:$a,P1:$b,P2:$c}')" '
+  local img=sift_priority_img bimgs pimgs kbadge; [ "${2:-}" = names ] && img=sift_priority_badge
+  pimgs="$(jq -nc --arg a "$($img P0)" --arg b "$($img P1)" --arg c "$($img P2)" '{P0:$a,P1:$b,P2:$c}')"
+  kbadge="$(sift_kind_imgs names)"
+  if [ "${2:-}" = names ]; then bimgs="$(jq -c 'with_entries({key: .value, value})' <<<"$kbadge")"; else bimgs="$(sift_kind_imgs badges)"; fi
+  jq -r --arg kinds "$SIFT_KINDS" --argjson kbadge "$kbadge" --argjson bimgs "$bimgs" --argjson pimgs "$pimgs" '
     def times($n): if $n > 1 then " ×\($n)" else "" end;
     [.findings[]?] as $f
-    | [ (("P0","P1","P2") as $s | ([$f[] | select((.kind // "bug") == "bug" and .severity == $s)] | length) as $n
+    | [ (("P0","P1","P2") as $s | ([$f[] | select(.severity == $s and ($s == "P0" or (.kind // "bug") == "bug"))] | length) as $n
           | select($n > 0) | $pimgs[$s] + times($n)),
-        (("rule","question","yap","cant-fail","flaky","stale-doc","idea","reuse") as $k
-          | ([$f[] | select(.kind == $k)] | length) as $n
-          | select($n > 0) | $kimgs[$k] + times($n)) ]
+        (($kinds | split(" ") | map($kbadge[.]) | reduce .[] as $b ([]; if index([$b]) then . else . + [$b] end))[] as $b
+          | ([$f[] | select($kbadge[.kind // "bug"] == $b)] | length) as $n
+          | select($n > 0) | $bimgs[$b] + times($n)) ]
     | join(" ")' "$1"
 }
 
