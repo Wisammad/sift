@@ -32,6 +32,7 @@ sift https://github.com/OWNER/REPO/pull/123           # review until clean
 sift https://github.com/OWNER/REPO/pull/123 --plan    # dry run: posts nothing
 sift https://github.com/OWNER/REPO/pulls              # every open PR, fanoutWorkers at a time
 sift codex https://github.com/OWNER/REPO/pull/123     # only that reviewer (claude|codex|cursor|opencode)
+sift local [--base REF]                               # this repo's unpushed work (committed, uncommitted, untracked) against the merge-base with REF (default origin/HEAD): one pass, findings printed and saved to ~/.sift/last-local.md, nothing posted (needs `graph.enabled` false)
 sift run --repo OWNER/REPO --pr 123                   # one pass (a sweep runs this per pass)
 sift doctor                                           # gh, jq, git, and which reviewers are ready
 sift version | help
@@ -72,7 +73,7 @@ The kind is `bug`, `rule` (breaks a required repo standard), `question` (needs t
 | `maxFindings` | most findings kept per review (default 25) |
 | `maxDiffBytes` | diff size sent to the reviewers (default 400000) |
 | the project brief | always on, no setting. Once per sweep, from the repo's written rules on the PR's base branch (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, `.agents/rules`, `.github/copilot-instructions.md`, `CONTRIBUTING.md`, `README.md`, review guides, `docs/`), one read-only model call on the verifier's model learns what the project is, its core lines and its rules. Every reviewer and the verifier get it: path-scoped rules only for the files the PR changes, and habits seen in the code but not written down as P2 only. The first pass builds it, the later passes of that sweep read it, a new sweep builds it again, and nothing is kept on disk except inside a `last-failure` bundle. Every cited file and line is checked, and a brief that cannot be built or checked fails the pass. With `graph.enabled` on, the builder is also pointed at the 20 files most used from other files |
-| `graph.enabled`, `graph.maxBytes` | off by default. On: every reviewer and the verifier are told, from a [CodeGraph](https://github.com/colbymchenry/codegraph) index of the PR head, which files the PR does not change use the code it does change; a graph that cannot be built fails the pass. `maxBytes` caps that section (default 20000). `sift doctor` checks `codegraph` 1.6.x and `sqlite3` |
+| `graph.enabled`, `graph.maxBytes` | off by default. On: every reviewer and the verifier are told, from a [CodeGraph](https://github.com/colbymchenry/codegraph) index of the PR head, which files the PR does not change use the code it does change; a graph that cannot be built fails the pass. `maxBytes` caps that section (default 20000). `sift doctor` checks `codegraph` 1.6.x and `sqlite3`. `sift local` does not build the graph and refuses to run while this is on |
 | `timeoutSecs` | used to age out abandoned locks (default 900); reviews themselves have no deadline |
 | `tmpRetentionDays` | days before abandoned scratch folders are removed (default 2) |
 
