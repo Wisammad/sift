@@ -403,8 +403,8 @@ reviewers_merge() {
         | to_entries[] | .value + {_slot: .key} ]
     ) as $slotted
     | .findings = (
-      $slotted | group_by(key + [._slot]) | map(
-        sort_by([(.severity | rank), ((.line // 0) == 0)])
+      $slotted | group_by(key + (if .kind == "yap" then [] else [._slot] end)) | map(
+        sort_by([(.severity | rank), ((.line // 0) == 0), (.line // 0)])
         | (.[0].line // 0) as $at
         | map(if .kind == "yap" and (.line // 0) > 0 and .line != $at then .body = "`\(.path):\(.line)` " + .body else . end) as $g
         | ($g | map(.reviewer) | unique) as $who

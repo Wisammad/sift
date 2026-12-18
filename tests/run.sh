@@ -319,6 +319,10 @@ test_merge_cap_keeps_a_bug_over_a_comment_cut() (
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"no line","path":"a.sh"}]}' > "$w/norm-codex.json"
   reviewers_merge "$w/plan.json" "$w" "$w/out8.json" "$w/final8.json" >/dev/null 2>&1 || return 1
   eq "20" "$(jq -r '.findings[] | select(.kind == "yap") | .line' "$w/out8.json")" || return 1
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":20,"side":"RIGHT"},{"severity":"P1","kind":"yap","title":"more","body":"b","path":"a.sh","line":40,"side":"RIGHT"}]}' > "$w/norm-codex.json"
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"other words","body":"b","path":"a.sh","line":10,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out9.json" "$w/final9.json" >/dev/null 2>&1 || return 1
+  eq "1 10" "$(jq -r '[.findings[] | select(.kind == "yap")] | "\(length) \(.[0].line)"' "$w/out9.json")" || return 1
   ! grep -qF ':null' <<<"$(jq -r '.findings[].body' "$w/out8.json")" || { echo "a lineless cut got a null anchor"; return 1; }
 )
 
