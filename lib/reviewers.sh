@@ -388,6 +388,7 @@ reviewers_merge() {
         (.side // "RIGHT"),
         (if (.line // 0) > 0 then (.line | tostring)
          else "t/" + (.title | ascii_downcase) end) ];
+    def key: if .kind == "yap" then [(.path // "repo"), "yap"] else posn + ["-"] end;
     # Position alone is not a safe merge key: it also collapsed two DISTINCT
     # findings from the SAME reviewer at the same line into one, keeping only
     # the title, severity and suggestion of the FIRST while burying the body
@@ -397,12 +398,12 @@ reviewers_merge() {
     # slot 0), while two distinct findings from one reviewer at that same
     # line stay two findings (slot 0 and slot 1) instead of one.
     ( [ .findings
-        | group_by([.reviewer] + posn + [.kind == "yap"])
+        | group_by([.reviewer] + key)
         | .[]
         | to_entries[] | .value + {_slot: .key} ]
     ) as $slotted
     | .findings = (
-      $slotted | group_by(posn + [.kind == "yap", ._slot]) | map(
+      $slotted | group_by(key + [._slot]) | map(
         sort_by(.severity | rank) as $g
         | ($g | map(.reviewer) | unique) as $who
         | $g[0] + {
