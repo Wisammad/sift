@@ -2207,16 +2207,18 @@ sweep_stub_pass() {
   case "$step" in
     ''|none) return 1 ;;
     minor*)  jq -nc --argjson ids "$(sweep_ids "p2-$n" "${step#minor}")" \
-               '{outcome:"posted",findings:($ids|length),head:"abc",ids:[],minor:$ids,
-                 found:[$ids[] | {id:., severity:"P2"}]}' > "$3"; return 0 ;;
+               '{findings:[$ids[] | {id:., severity:"P2", kind:"yap", title:"t"}]}' > "$3.norm"
+             jq -nc --argjson ids "$(sweep_ids "p2-$n" "${step#minor}")" --argjson found "$(engine_found "$3.norm")" \
+               '{outcome:"posted",findings:($ids|length),head:"abc",ids:[],minor:$ids,found:$found}' > "$3"; return 0 ;;
     same*)   cnt="${step#same}"; tag="pass1" ;;
     [0-9]*)  cnt="$step";        tag="pass$n" ;;
     *)       jq -nc --arg o "$step" '{outcome:$o,findings:0,head:"abc",ids:[]}' > "$3"; return 0 ;;
   esac
-  # Priorities alternate P0, P1, P0… so totals are checkable.
-  jq -nc --argjson f "$cnt" --argjson ids "$(sweep_ids "$tag" "$cnt")" \
-    '{outcome:"posted",findings:$f,head:"abc",ids:$ids,
-      found:[$ids | to_entries[] | {id:.value, severity:(if .key % 2 == 0 then "P0" else "P1" end)}]}' > "$3"
+  # Priorities alternate P0, P1, P0… and kinds bug, reuse, bug…, so totals and badges are checkable.
+  jq -nc --argjson ids "$(sweep_ids "$tag" "$cnt")" '{findings:[$ids | to_entries[] | {id:.value, title:"t",
+    severity:(if .key % 2 == 0 then "P0" else "P1" end), kind:(if .key % 2 == 0 then "bug" else "reuse" end)}]}' > "$3.norm"
+  jq -nc --argjson f "$cnt" --argjson ids "$(sweep_ids "$tag" "$cnt")" --argjson found "$(engine_found "$3.norm")" \
+    '{outcome:"posted",findings:$f,head:"abc",ids:$ids,found:$found}' > "$3"
 }
 sweep_passes() { wc -l < "$SIFT_HOME/sweep-passes" 2>/dev/null | tr -d ' '; }
 
@@ -2231,6 +2233,8 @@ test_sweep_summary_totals_by_severity() (
   out="$(engine_sweep acme/repo 42 2>&1)"
   grep -q 'totals     3 P0 · 1 P1 across 3 pass(es)' <<<"$out" \
     || { echo "summary line wrong:"; printf '%s\n' "$out" | grep totals; return 1; }
+  grep -q 'badges     p0 ×3 reuse$' <<<"$out" \
+    || { echo "badges line wrong:"; printf '%s\n' "$out" | grep badges; return 1; }
   sweep_script 0
   out="$(engine_sweep acme/repo 42 2>&1)"
   grep -q 'totals     no findings across 1 pass(es)' <<<"$out" \
@@ -2309,6 +2313,12 @@ test_headline_names_the_notes() {
   eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img rule)" "$(render_what "$SIFT_HOME/n.json")" || return 1
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"bug"}]}' > "$SIFT_HOME/n.json"
   eq "$(sift_priority_img P2) ×2" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  # names: the badge files the Mac pop-up draws, both test kinds on the one test badge
+  jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"reuse"},{severity:"P1",kind:"flaky"},{severity:"P2",kind:"cant-fail"}]}' > "$SIFT_HOME/k.json"
+  eq "p1 p2 test ×2 reuse ×2" "$(render_what "$SIFT_HOME/k.json" names)" || return 1
+  jq -n '{findings:[{severity:"P0",kind:"bug"},{severity:"P0",kind:"rule"}]}' > "$SIFT_HOME/b.json"
+  eq "p0 ×2 rule" "$(render_what "$SIFT_HOME/b.json" names)" || return 1
+  eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img test) ×2 $(sift_kind_img reuse) ×2" "$(render_what "$SIFT_HOME/k.json")" || return 1
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   jq -n '{inline:[],demoted:[],minor:[]}' > "$SIFT_HOME/split.json"
   eq "### $(sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
@@ -2479,6 +2489,7 @@ test_p2_only_pass_does_not_loop_or_count_as_posted() (
   grep -q 'findings   0 posted  (pass 1: 0) · 3 minor notes (P2)' <<<"$out" \
     || { printf '%s\n' "$out" | grep findings; return 1; }
   grep -q 'totals     3 P2 across 1 pass(es)' <<<"$out" || return 1
+  grep -q 'badges     yap ×3$' <<<"$out" || { printf '%s\n' "$out" | grep badges; return 1; }
   teardown
 )
 
