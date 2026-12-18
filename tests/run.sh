@@ -272,7 +272,6 @@ JSON
   # P0 first, and the case-insensitive duplicate title collapses
   eq "P0" "$(printf '%s' "$out" | jq -r '.findings[0].severity')" || return 1
   eq "2"       "$(printf '%s' "$out" | jq -r '.findings | length')"    || return 1
-  # a comment cut never takes the last slot from a bug of the same priority
   out="$(jq -nc '{summary:"s",findings:[{severity:"P1",kind:"yap",title:"y",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"bug",title:"x",body:"b",path:"z.sh",line:1}]}' \
     | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
   eq "bug" "$(printf '%s' "$out" | jq -r '.findings[0].kind')" || return 1
@@ -293,8 +292,8 @@ test_merge_cap_keeps_a_bug_over_a_comment_cut() (
   reviewers_merge "$w/plan.json" "$w" "$w/out.json" "$w/final.json" >/dev/null 2>&1
   eq "bug z.sh" "$(jq -r '.findings[] | "\(.kind) \(.path)"' "$w/out.json")" || return 1
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
-  reviewers_merge "$w/plan.json" "$w" "$w/out.json" "$w/final.json" >/dev/null 2>&1
-  eq "bug" "$(jq -r '.findings[0].kind' "$w/out.json")" || return 1
+  reviewers_merge "$w/plan.json" "$w" "$w/out2.json" "$w/final2.json" >/dev/null 2>&1 || return 1
+  eq "bug a.sh x" "$(jq -r '.findings[] | "\(.kind) \(.path) \(.title)"' "$w/out2.json")" || return 1
 )
 
 test_normalize_drops_inverted_range() {
