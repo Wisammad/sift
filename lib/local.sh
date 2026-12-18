@@ -100,7 +100,8 @@ local_review() {
   log "reviewers: $(reviewers_timings "$work")"
   verify_run "$work" "$slug" local "$snap" || { log "verifier failed: $VERIFY_ERR"; return 1; }
   local_report "$work/norm.json" "$work/review-plan-final.json" "$work/dropped.json" \
-    "Sift local: $branch against $base, $(jq 'length' "$work/files.json") file(s)" > "$work/report.md"
+    "Sift local: $branch against $base, $(jq 'length' "$work/files.json") file(s)" \
+    | tr -d '\000-\010\013-\037\177' > "$work/report.md"
 }
 
 cmd_local() {

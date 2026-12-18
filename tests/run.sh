@@ -3114,7 +3114,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   setup; _local_fixture || return 1
   jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
     structured_output:{schema_version:1,summary:"s",suggested_verdict:"comment",intent_note:null,findings:[
-      {severity:"P1",kind:"reuse",path:"c.txt",line:1,side:"RIGHT",title:"Use the helper",body:"It exists already."}]}}' > "$SIFT_HOME/review.json"
+      {severity:"P1",kind:"reuse",path:"c.txt",line:1,side:"RIGHT",title:"Use the helper",body:"It exists already.\u001b[2J"}]}}' > "$SIFT_HOME/review.json"
   export FAKE_CLAUDE_REVIEW_OUT="$SIFT_HOME/review.json" FAKE_CLAUDE_REVIEW_FILES="$SIFT_HOME/review-files"
   jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
     structured_output:{results:[{id:"c1",verdict:"confirmed",severity:"P2",evidence:"c.txt:1"}]}}' > "$SIFT_HOME/verify.json"
@@ -3133,6 +3133,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   # The reviewer said P1; the verifier's P2 is what the terminal shows.
   grep -q '^## P2' <<<"$out" && ! grep -q '^## P1' <<<"$out" || { echo "$out"; return 1; }
   grep -q '^Reported by `claude/' <<<"$out" || { echo "the finding does not name who reported it"; echo "$out"; return 1; }
+  grep -qF 'Use the helper' <<<"$out" && ! LC_ALL=C grep -q "$(printf '\033')" <<<"$out" || { echo "a control character reached the terminal"; return 1; }
   grep -q '<img\|<sub>' <<<"$out" && { echo "HTML in the terminal output"; return 1; }
   eq 0 "$(wc -l < "$GH_FAKE_LOG" | tr -d ' ')" "gh calls" || { cat "$GH_FAKE_LOG"; return 1; }
   eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
@@ -3178,6 +3179,16 @@ test_local_with_nothing_to_review_says_so() (
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out"; return 1; }
   grep -qF 'nothing to review' <<<"$out" || { echo "$out"; return 1; }
+  teardown
+)
+
+test_local_honours_an_explicit_base() (
+  setup; _local_fixture || return 1; _local_brief
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local --base feat 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
+  grep -qF -- '+uncommitted' "$FAKE_CLAUDE_REVIEW_PROMPT" && ! grep -qF -- '+committed' "$FAKE_CLAUDE_REVIEW_PROMPT" \
+    || { echo "--base feat still reviewed the commit already on feat"; return 1; }
   teardown
 )
 
@@ -3436,6 +3447,7 @@ t "local: committed, uncommitted and untracked work is reviewed, nothing posted"
 t "local: nothing to review"             test_local_with_nothing_to_review_says_so
 t "local: every reviewer failing is an error" test_local_fails_loudly_when_every_reviewer_fails
 t "local: a failed verifier is an error" test_local_fails_loudly_when_the_verifier_fails
+t "local: --base is honoured" test_local_honours_an_explicit_base
 t "local: a clean tree with a commit is reviewed" test_local_reviews_a_commit_with_a_clean_working_tree
 t "local: a force-added ignored file is kept" test_local_keeps_a_force_added_ignored_file
 t "local: an edited assume-unchanged file is reviewed" test_local_keeps_an_edited_assume_unchanged_file
