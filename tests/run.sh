@@ -278,6 +278,9 @@ JSON
   out="$(jq -nc '{summary:"s",findings:[{severity:"P2",kind:"bug",title:"x",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"yap",title:"y",body:"b",path:"z.sh",line:1}]}' \
     | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
   eq '["yap"]' "$(printf '%s' "$out" | jq -c '[.findings[].kind]')" || return 1
+  out="$(jq -nc '{summary:"s",findings:[{severity:"P1",kind:"yap",title:"y",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"rule",title:"r",body:"b",path:"z.sh",line:1}]}' \
+    | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
+  eq '["rule"]' "$(printf '%s' "$out" | jq -c '[.findings[].kind]')" || return 1
   teardown
 }
 
@@ -301,6 +304,9 @@ test_merge_cap_keeps_a_bug_over_a_comment_cut() (
   echo '{"summary":"s","findings":[{"severity":"P2","kind":"bug","title":"x","body":"b","path":"z.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
   reviewers_merge "$w/plan.json" "$w" "$w/out4.json" "$w/final4.json" >/dev/null 2>&1 || return 1
   eq "yap" "$(jq -r '[.findings[].kind] | join(",")' "$w/out4.json")" || return 1
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"rule","title":"r","body":"b","path":"z.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out6.json" "$w/final6.json" >/dev/null 2>&1 || return 1
+  eq "rule" "$(jq -r '[.findings[].kind] | join(",")' "$w/out6.json")" || return 1
   cfg_set '.maxFindings = 25'
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"a.sh","line":1,"side":"RIGHT"},{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-codex.json"
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
