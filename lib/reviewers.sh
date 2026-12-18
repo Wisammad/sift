@@ -413,7 +413,7 @@ reviewers_merge() {
                    else ($g | map("**" + (.reviewer|ascii_upcase) + ":** " + .body) | join("\n\n")) end)
           }
         | del(.reviewer,.reviewerModel,._slot)
-      ) | sort_by(.severity | rank) | .[0:$max]
+      ) | sort_by([(.severity | rank), (.kind == "yap")]) | .[0:$max]
     )
     | .intent_note = (
         if (.intent_notes|length) == 0 then null else

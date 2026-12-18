@@ -73,7 +73,7 @@ def canon_suggested:
       | . + { idRaw: ((.path // "repo") + "\n" + (.title | ascii_downcase)) }
     ]
     | unique_by(.idRaw)
-    | sort_by([ (.severity | sevrank), (.path // ""), (.line // 0) ])
+    | sort_by([ (.severity | sevrank), (.kind == "yap"), (.path // ""), (.line // 0) ])
     | .[0:$max]
   )
 }
