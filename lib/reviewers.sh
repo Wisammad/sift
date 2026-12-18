@@ -404,9 +404,9 @@ reviewers_merge() {
     ) as $slotted
     | .findings = (
       $slotted | group_by(key + [._slot]) | map(
-        sort_by(.severity | rank)
+        sort_by([(.severity | rank), ((.line // 0) == 0)])
         | (.[0].line // 0) as $at
-        | map(if .kind == "yap" and (.line // 0) != $at then .body = "`\(.path):\(.line)` " + .body else . end) as $g
+        | map(if .kind == "yap" and (.line // 0) > 0 and .line != $at then .body = "`\(.path):\(.line)` " + .body else . end) as $g
         | ($g | map(.reviewer) | unique) as $who
         | $g[0] + {
             reviewers: ($g | map({provider:.reviewer,model:.reviewerModel}) | unique_by(.provider)),
