@@ -2,8 +2,8 @@
 # local.sh — `sift local`: one review pass over the current branch's unpushed work, before any PR
 # exists. The pipeline is engine_review_pr's, fed from git instead of GitHub; nothing is posted.
 
-# local_snapshot <root> <dest> — prints the commit of <root>'s working tree (tracked and untracked, not
-# ignored) on top of HEAD, checked out in <dest>; the caller's files and index stay untouched.
+# local_snapshot <root> <dest> <parent> — prints the commit of <root>'s working tree (tracked and untracked,
+# not ignored) on top of <parent>, checked out in <dest>; the caller's files and index stay untouched.
 local_snapshot() {
   local root="$1" dest="$2" idx="$ACTIVE_WORK/index" tree commit g=(git -c core.hooksPath=/dev/null -C "$1")
   # Seeded from the caller's index so a file added with `git add -f` stays in; assume-unchanged and,
@@ -17,7 +17,7 @@ local_snapshot() {
         done) \
     && GIT_INDEX_FILE="$idx" "${g[@]}" add -A \
     && tree="$(GIT_INDEX_FILE="$idx" "${g[@]}" write-tree)" \
-    && commit="$("${g[@]}" -c user.name=sift -c user.email=sift@localhost commit-tree "$tree" -p HEAD -m "sift local snapshot")" \
+    && commit="$("${g[@]}" -c user.name=sift -c user.email=sift@localhost commit-tree "$tree" -p "$3" -m "sift local snapshot")" \
     && reviewer_checkout "$root" "$dest" "$commit" || return 1
   printf '%s' "$commit"
 }
@@ -67,11 +67,12 @@ local_report() {
 # local_review <root> <base> <work> — steps 1-7 of engine_review_pr. 0 with <work>/report.md,
 # 1 when the review itself failed, 2 when there is nothing to review.
 local_review() {
-  local root="$1" base="$2" work="$3" mb snap commit slug branch dirty
-  mb="$(git -C "$root" merge-base "$base" HEAD)" || { log "no merge base between $base and HEAD"; return 1; }
+  local root="$1" base="$2" work="$3" mb snap commit slug branch dirty head
+  head="$(git -C "$root" rev-parse HEAD)" && branch="$(git -C "$root" rev-parse --abbrev-ref HEAD)" || return 1
+  mb="$(git -C "$root" merge-base "$base" "$head")" || { log "no merge base between $base and HEAD"; return 1; }
   [ "$(cfg_get '.graph.enabled' false)" = false ] || { log "sift local does not build the code graph: set graph.enabled to false"; return 1; }
   snap="$RUNTMP/checkout-local-$$"; ACTIVE_CHECKOUT="$snap"
-  commit="$(local_snapshot "$root" "$snap")" || { log "could not snapshot the working tree"; return 1; }
+  commit="$(local_snapshot "$root" "$snap" "$head")" || { log "could not snapshot the working tree"; return 1; }
   dirty="$(git -C "$root" submodule foreach --quiet --recursive 's="$(git --no-optional-locks status --porcelain)" || exit 1; test -z "$s" || echo "$displaypath"' | paste -sd, -)" \
     || { log "could not read the submodules' state"; return 1; }
   [ -z "$dirty" ] || log "not reviewed: uncommitted changes inside submodule(s) $dirty; run sift local inside each"
@@ -79,11 +80,11 @@ local_review() {
   [ "$(jq 'length' "$work/files.json")" -gt 0 ] || return 2
   diff_annotated "$work/files.json" "$work/diff.txt" "$(cfg_get '.maxDiffBytes' 400000)"
 
-  slug="local/$(basename "$root")"; branch="$(git -C "$root" rev-parse --abbrev-ref HEAD)"
+  slug="local/$(basename "$root")"
   brief_ensure "$slug" local "$base" "$snap" "$work" "$work/brief.json" "$root" "$mb" \
     || { log "the project brief failed: $BRIEF_ERR"; return 1; }
   jq -n --arg t "unpushed work on $branch" --arg b "$base" '{number:"local",title:$t,body:"",base:$b,author:""}' > "$work/pr.json"
-  { printf '%s\n' "$branch"; git -C "$root" log --format=%B "$mb..HEAD"; } > "$work/agent-evidence.txt" || return 1
+  { printf '%s\n' "$branch"; git -C "$root" log --format=%B "$mb..$head"; } > "$work/agent-evidence.txt" || return 1
   : > "$work/ticket.txt"; : > "$work/prior.txt"; echo '[]' > "$work/prior.json"
   reviewers_plan "$work/agent-evidence.txt" "$work/review-plan.json"
   prompt_build "$snap" "$slug" "$work/pr.json" "$work/diff.txt" "$work/ticket.txt" "$work/prior.txt" "$work/prompt.txt" "" "" "$work/brief.json"
