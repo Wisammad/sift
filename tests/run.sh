@@ -3161,7 +3161,8 @@ test_local_reviews_a_type_change_and_names_a_dirty_submodule() (
     && git -C "$lrepo" config diff.ignoreSubmodules all || return 1
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
-  grep -qF -- '--- FILE: a.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the type change was not reviewed"; return 1; }
+  grep -qF -- '--- FILE: a.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" && grep -qE '^LEFT +[0-9]+ -one$' "$FAKE_CLAUDE_REVIEW_PROMPT" \
+    && grep -qE '^RIGHT +[0-9]+ \+b\.txt$' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the type change's old or new side was not reviewed"; return 1; }
   grep -qE '(RIGHT|LEFT) +[0-9]+ (diff --git|new file mode|deleted file mode)' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "a patch header reached the reviewers as a line"; return 1; }
   grep -qF -- '--- FILE: sub ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "diff.ignoreSubmodules hid the new submodule"; return 1; }
   grep -qF 'uncommitted changes inside submodule(s) sub' <<<"$out" || { echo "the dirty submodule was not named"; echo "$out" | tail -5; return 1; }
