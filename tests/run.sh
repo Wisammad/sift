@@ -3148,7 +3148,7 @@ test_local_reviews_skip_worktree_edits() (
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
   grep -qF -- '+uncommitted' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the skip-worktree edit was not reviewed"; return 1; }
-  git -C "$lrepo" ls-files -v b.txt | grep -q '^S ' || { echo "the caller's skip-worktree bit changed"; return 1; }
+  grep -q '^S ' <<<"$(git -C "$lrepo" ls-files -v b.txt)" || { echo "the caller's skip-worktree bit changed"; return 1; }
   teardown
 )
 
@@ -3252,7 +3252,7 @@ test_local_keeps_an_edited_assume_unchanged_file() (
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out"; return 1; }
   grep -qF -- '+hidden edit' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the assume-unchanged edit was not reviewed"; return 1; }
-  git -C "$lrepo" ls-files -v a.txt | grep -q '^h' || { echo "the caller's index lost its assume-unchanged bit"; return 1; }
+  grep -q '^h' <<<"$(git -C "$lrepo" ls-files -v a.txt)" || { echo "the caller's index lost its assume-unchanged bit"; return 1; }
   teardown
 )
 
