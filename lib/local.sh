@@ -25,7 +25,7 @@ local_snapshot() {
 # local_files <root> <from> <to> <out.json> — the changed files in the shape GitHub's
 # /pulls/{n}/files gives (filename, status, additions, deletions, patch), which diff.sh reads.
 local_files() {
-  local root="$1" st p raw="$4.raw" patch="$4.patch" gd=(git --literal-pathspecs -C "$1" diff --no-ext-diff --no-color --no-textconv --no-renames --ignore-submodules=none)
+  local root="$1" st p raw="$4.raw" patch="$4.patch" gd=(git --literal-pathspecs -C "$1" diff --no-ext-diff --no-color --no-textconv --no-renames --ignore-submodules=none --submodule=short)
   # Files, not arguments or process substitution: a patch past 128 KiB does not fit in an argv
   # on Linux, and a failing git diff must not read as "nothing changed".
   "${gd[@]}" -z --name-status "$2" "$3" > "$4.list" || return 1
@@ -58,7 +58,8 @@ local_report() {
   else printf 'Clean: nothing found.\n\n'; fi
   jq -r --argjson ktags "$(sift_kind_tags)" '.findings | sort_by(.severity)[] | ($ktags[.kind // "bug"] // "") as $tag |
     "## \(.severity)\(if $tag == "" then "" else " · " + $tag end) · `\(.path // "repo")\(if .line then ":\(if .start_line and .start_line != .line then "\(.start_line)-" else "" end)\(.line)" else "" end)`\(if .side == "LEFT" then " (old file)" else "" end)\n\n**\(.title)**\n\n\(.body)\n"
-    + (if (.suggestion // "") != "" then "\nSuggested change:\n\n```\n\(.suggestion)\n```\n" else "" end)' "$norm" || return 1
+    + (if (.suggestion // "") != "" then "\nSuggested change:\n\n```\n\(.suggestion)\n```\n" else "" end)
+    + (if (.reviewers // []) != [] then "\nReported by \(.reviewers | map("`" + .provider + "/" + .model + "`") | join(" + "))\n" else "" end)' "$norm" || return 1
   if [ -s "$dropped" ] && [ "$(jq 'length' "$dropped")" -gt 0 ]; then
     printf 'The verifier dropped %s candidate(s).\n' "$(jq 'length' "$dropped")"
   fi

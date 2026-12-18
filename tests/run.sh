@@ -3132,6 +3132,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
     || { echo "$out"; return 1; }
   # The reviewer said P1; the verifier's P2 is what the terminal shows.
   grep -q '^## P2' <<<"$out" && ! grep -q '^## P1' <<<"$out" || { echo "$out"; return 1; }
+  grep -q '^Reported by `claude/' <<<"$out" || { echo "the finding does not name who reported it"; echo "$out"; return 1; }
   grep -q '<img\|<sub>' <<<"$out" && { echo "HTML in the terminal output"; return 1; }
   eq 0 "$(wc -l < "$GH_FAKE_LOG" | tr -d ' ')" "gh calls" || { cat "$GH_FAKE_LOG"; return 1; }
   eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
@@ -3158,13 +3159,14 @@ test_local_reviews_a_type_change_and_names_a_dirty_submodule() (
     && git -C "$sub" -c user.name=t -c user.email=t@t commit -qm s \
     && git -C "$lrepo" -c protocol.file.allow=always submodule --quiet add "$sub" sub \
     && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qm 'add sub' && printf 'dirty\n' >> "$lrepo/sub/s.txt" \
-    && git -C "$lrepo" config diff.ignoreSubmodules all || return 1
+    && git -C "$lrepo" config diff.ignoreSubmodules all && git -C "$lrepo" config diff.submodule diff || return 1
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
   grep -qF -- '--- FILE: a.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" && grep -qE '^LEFT +[0-9]+ -one$' "$FAKE_CLAUDE_REVIEW_PROMPT" \
     && grep -qE '^RIGHT +[0-9]+ \+b\.txt$' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the type change's old or new side was not reviewed"; return 1; }
   grep -qE '(RIGHT|LEFT) +[0-9]+ (diff --git|new file mode|deleted file mode)' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "a patch header reached the reviewers as a line"; return 1; }
   grep -qF -- '--- FILE: sub ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "diff.ignoreSubmodules hid the new submodule"; return 1; }
+  grep -qE '^RIGHT +1 \+Subproject commit [0-9a-f]+$' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the submodule's patch is not its pointer"; return 1; }
   grep -qF 'uncommitted changes inside submodule(s) sub' <<<"$out" || { echo "the dirty submodule was not named"; echo "$out" | tail -5; return 1; }
   teardown
 )
