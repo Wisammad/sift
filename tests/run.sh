@@ -272,9 +272,9 @@ JSON
   # P0 first, and the case-insensitive duplicate title collapses
   eq "P0" "$(printf '%s' "$out" | jq -r '.findings[0].severity')" || return 1
   eq "2"       "$(printf '%s' "$out" | jq -r '.findings | length')"    || return 1
-  out="$(jq -nc '{summary:"s",findings:[{severity:"P1",kind:"yap",title:"y",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"bug",title:"x",body:"b",path:"z.sh",line:1}]}' \
-    | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
-  eq '["bug"]' "$(printf '%s' "$out" | jq -c '[.findings[].kind]')" || return 1
+  out="$(jq -nc '{summary:"s",findings:[{severity:"P1",kind:"yap",title:"y",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"bug",title:"x",body:"b",path:"z.sh",line:1}]}')"
+  eq '["bug"]' "$(printf '%s' "$out" | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq" | jq -c '[.findings[].kind]')" || return 1
+  eq '["bug","yap"]' "$(printf '%s' "$out" | jq --argjson max 2 -f "$ROOT/share/jq/normalize.jq" | jq -c '[.findings[].kind]')" || return 1
   out="$(jq -nc '{summary:"s",findings:[{severity:"P2",kind:"bug",title:"x",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"yap",title:"y",body:"b",path:"z.sh",line:1}]}' \
     | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
   eq '["yap"]' "$(printf '%s' "$out" | jq -c '[.findings[].kind]')" || return 1
