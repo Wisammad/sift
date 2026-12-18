@@ -276,8 +276,26 @@ JSON
   out="$(jq -nc '{summary:"s",findings:[{severity:"P1",kind:"yap",title:"y",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"bug",title:"x",body:"b",path:"z.sh",line:1}]}' \
     | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
   eq "bug" "$(printf '%s' "$out" | jq -r '.findings[0].kind')" || return 1
+  out="$(jq -nc '{summary:"s",findings:[{severity:"P2",kind:"bug",title:"x",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"yap",title:"y",body:"b",path:"z.sh",line:1}]}' \
+    | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
+  eq "yap" "$(printf '%s' "$out" | jq -r '.findings[0].kind')" || return 1
   teardown
 }
+
+test_merge_cap_keeps_a_bug_over_a_comment_cut() (
+  setup
+  . "$ROOT/lib/reviewers.sh"
+  local w="$SIFT_HOME/w"; mkdir -p "$w"; cfg_set '.maxFindings = 1'
+  echo '{"independent":true,"reviewers":[{"provider":"codex"},{"provider":"cursor"}]}' > "$w/plan.json"
+  echo '{"ok":true}' > "$w/meta-codex.json"; echo '{"ok":true}' > "$w/meta-cursor.json"
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-codex.json"
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"z.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out.json" "$w/final.json" >/dev/null 2>&1
+  eq "bug z.sh" "$(jq -r '.findings[] | "\(.kind) \(.path)"' "$w/out.json")" || return 1
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out.json" "$w/final.json" >/dev/null 2>&1
+  eq "bug" "$(jq -r '.findings[0].kind' "$w/out.json")" || return 1
+)
 
 test_normalize_drops_inverted_range() {
   setup
@@ -3111,6 +3129,7 @@ t "findings: validate allows verdict words" test_validate_no_longer_gates_verdic
 t "findings: drop inverted range"        test_normalize_drops_inverted_range
 t "prior findings: decline phrases"      test_prior_findings_declines
 t "fixed: kept, merged across reviewers" test_fixed_prior_is_kept_and_merged
+t "merge: the cap keeps a bug over a comment cut" test_merge_cap_keeps_a_bug_over_a_comment_cut
 t "fixed: reply only for listed ids"     test_fixed_replies_only_for_listed_ids
 t "findings: extract from prose"         test_findings_extract_from_fenced_prose
 t "findings: prose on the same line"     test_findings_extract_prose_on_same_line

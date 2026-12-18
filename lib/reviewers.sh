@@ -406,6 +406,7 @@ reviewers_merge() {
         sort_by(.severity | rank) as $g
         | ($g | map(.reviewer) | unique) as $who
         | $g[0] + {
+            kind: ([$g[] | .kind // "bug" | select(. != "yap")][0] // $g[0].kind),
             reviewers: ($g | map({provider:.reviewer,model:.reviewerModel}) | unique_by(.provider)),
             # Only attribute when more than one reviewer is in the group;
             # prefixing a lone reviewer with its own name is noise.
