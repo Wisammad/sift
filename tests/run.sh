@@ -3181,6 +3181,22 @@ test_local_with_nothing_to_review_says_so() (
   teardown
 )
 
+test_local_fails_loudly_when_the_verifier_fails() (
+  setup; _local_fixture || return 1
+  jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
+    structured_output:{schema_version:1,summary:"s",suggested_verdict:"comment",intent_note:null,findings:[
+      {severity:"P1",kind:"bug",path:"c.txt",line:1,side:"RIGHT",title:"t",body:"b"}]}}' > "$SIFT_HOME/review.json"
+  jq -nc '{type:"result",is_error:true,result:"quota hit"}' > "$SIFT_HOME/verify.json"
+  export FAKE_CLAUDE_REVIEW_OUT="$SIFT_HOME/review.json" FAKE_CLAUDE_VERIFY_OUT="$SIFT_HOME/verify.json"
+  _local_brief
+  local err rc=0
+  err="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1 >/dev/null)" || rc=$?
+  [ "$rc" != 0 ] || { echo "exit 0 after the verifier failed"; return 1; }
+  grep -qF 'verifier failed' <<<"$err" || { echo "$err" | tail -3; return 1; }
+  [ ! -e "$SIFT_HOME/last-local.md" ] || { echo "an unverified review left a report"; return 1; }
+  teardown
+)
+
 test_local_fails_loudly_when_every_reviewer_fails() (
   setup; _local_fixture || return 1; _local_brief
   export FAKE_CLAUDE_REVIEW_FAIL=1
@@ -3419,6 +3435,7 @@ t "security: tests still registered"     test_security_tests_are_still_registere
 t "local: committed, uncommitted and untracked work is reviewed, nothing posted" test_local_reviews_committed_uncommitted_and_untracked_work
 t "local: nothing to review"             test_local_with_nothing_to_review_says_so
 t "local: every reviewer failing is an error" test_local_fails_loudly_when_every_reviewer_fails
+t "local: a failed verifier is an error" test_local_fails_loudly_when_the_verifier_fails
 t "local: a clean tree with a commit is reviewed" test_local_reviews_a_commit_with_a_clean_working_tree
 t "local: a force-added ignored file is kept" test_local_keeps_a_force_added_ignored_file
 t "local: an edited assume-unchanged file is reviewed" test_local_keeps_an_edited_assume_unchanged_file
