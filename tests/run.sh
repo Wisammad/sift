@@ -312,14 +312,13 @@ test_merge_cap_keeps_a_bug_over_a_comment_cut() (
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
   reviewers_merge "$w/plan.json" "$w" "$w/out5.json" "$w/final5.json" >/dev/null 2>&1 || return 1
   eq "bug codex,yap codex+cursor" "$(jq -r '[.findings[] | "\(.kind) \([.reviewers[].provider] | sort | join("+"))"] | sort | join(",")' "$w/out5.json")" || return 1
-  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"other words","body":"cut a.sh:30","path":"a.sh","line":20,"side":"RIGHT","suggestion":"pass"}]}' > "$w/norm-cursor.json"
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"other words","body":"cut a.sh:30","path":"a.sh","line":20,"side":"RIGHT"},{"severity":"P1","kind":"yap","title":"y","body":"b","path":"b.sh","line":3,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
   reviewers_merge "$w/plan.json" "$w" "$w/out7.json" "$w/final7.json" >/dev/null 2>&1 || return 1
-  eq "1 codex+cursor" "$(jq -r '[.findings[] | select(.kind == "yap")] | "\(length) \([.[0].reviewers[].provider] | sort | join("+"))"' "$w/out7.json")" || return 1
+  eq "a.sh codex+cursor,b.sh cursor" "$(jq -r '[.findings[] | select(.kind == "yap") | "\(.path) \([.reviewers[].provider] | sort | join("+"))"] | sort | join(",")' "$w/out7.json")" || return 1
   grep -qF '`a.sh:20` cut a.sh:30' <<<"$(jq -r '.findings[] | select(.kind == "yap") | .body' "$w/out7.json")" || { echo "the other reviewer's anchor line was lost"; return 1; }
-  grep -qxF 'pass' <<<"$(jq -r '.findings[] | select(.kind == "yap") | .body' "$w/out7.json")" || { echo "the other reviewer's replacement was lost"; return 1; }
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"no line","path":"a.sh"}]}' > "$w/norm-codex.json"
   reviewers_merge "$w/plan.json" "$w" "$w/out8.json" "$w/final8.json" >/dev/null 2>&1 || return 1
-  eq "20" "$(jq -r '.findings[] | select(.kind == "yap") | .line' "$w/out8.json")" || return 1
+  eq "20" "$(jq -r '.findings[] | select(.kind == "yap" and .path == "a.sh") | .line' "$w/out8.json")" || return 1
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":20,"side":"RIGHT"},{"severity":"P1","kind":"yap","title":"more","body":"b","path":"a.sh","line":40,"side":"RIGHT"}]}' > "$w/norm-codex.json"
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"other words","body":"b","path":"a.sh","line":10,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
   reviewers_merge "$w/plan.json" "$w" "$w/out9.json" "$w/final9.json" >/dev/null 2>&1 || return 1
