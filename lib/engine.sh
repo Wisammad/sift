@@ -199,7 +199,7 @@ engine_sweep_summary() {   # <repo> <pr> <passes> <max> <total> <started> <per-p
   # One line for the whole sweep: what was found, by severity, across its passes.
   log "   totals     $(jq '{findings: .}' "${SWEEP_FOUND:-/dev/null}" 2>/dev/null \
     | jq -r -f "$SHARE_DIR/jq/counts.jq" 2>/dev/null || echo 'no findings') across $passes pass(es)"
-  # The same findings as the badge files the review headline shows; the Mac pop-up draws them.
+  # The badge files the Mac pop-up draws.
   log "   badges     $(render_what <(jq '{findings: .}' "${SWEEP_FOUND:-/dev/null}") names)"
   rm -f "${SWEEP_FOUND:-}" 2>/dev/null
   log "   duration   ${mins}m$(printf '%02d' $(( secs % 60 )))s"
