@@ -3209,7 +3209,8 @@ test_local_keeps_a_force_added_ignored_file() (
   local out rc=0
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out"; return 1; }
-  grep -qF -- '--- FILE: f.log ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the force-added file was not reviewed"; return 1; }
+  grep -qF -- '--- FILE: f.log ' "$FAKE_CLAUDE_REVIEW_PROMPT" && grep -qE '^RIGHT +1 \+forced$' "$FAKE_CLAUDE_REVIEW_PROMPT" \
+    || { echo "the force-added file was not reviewed"; return 1; }
   teardown
 )
 
