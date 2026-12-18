@@ -3185,10 +3185,14 @@ test_local_with_nothing_to_review_says_so() (
 test_local_honours_an_explicit_base() (
   setup; _local_fixture || return 1; _local_brief
   local out rc=0
-  out="$(cd "$lrepo" && "$ROOT/bin/sift" local --base feat 2>&1)" || rc=$?
+  git -C "$lrepo" branch other feat~0 && git -C "$lrepo" worktree add -q "$SIFT_HOME/o" other \
+    && printf 'elsewhere\n' > "$SIFT_HOME/o/d.txt" && git -C "$SIFT_HOME/o" add d.txt \
+    && git -C "$SIFT_HOME/o" -c user.name=t -c user.email=t@t commit -qm other && git -C "$lrepo" worktree remove "$SIFT_HOME/o" || return 1
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local --base other 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
   grep -qF -- '+uncommitted' "$FAKE_CLAUDE_REVIEW_PROMPT" && ! grep -qF -- '+committed' "$FAKE_CLAUDE_REVIEW_PROMPT" \
-    || { echo "--base feat still reviewed the commit already on feat"; return 1; }
+    && ! grep -qF 'elsewhere' "$FAKE_CLAUDE_REVIEW_PROMPT" \
+    || { echo "--base other did not diff from the merge-base"; return 1; }
   teardown
 )
 
