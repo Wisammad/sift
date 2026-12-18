@@ -35,15 +35,16 @@ render_counts() {
 }
 
 # render_what <findings.json> [names] — the headline: a badge per kind of note, ×N when repeated;
-# bugs by their priority badge. `names`: the badge files' names, for the sweep summary.
+# bugs, and any P0, by their priority badge. `names`: the badge files' names, for the sweep summary.
 render_what() {
-  local img=sift_priority_img bimgs pimgs; [ "${2:-}" = names ] && img=sift_priority_badge
+  local img=sift_priority_img bimgs pimgs kbadge; [ "${2:-}" = names ] && img=sift_priority_badge
   pimgs="$(jq -nc --arg a "$($img P0)" --arg b "$($img P1)" --arg c "$($img P2)" '{P0:$a,P1:$b,P2:$c}')"
-  if [ "${2:-}" = names ]; then bimgs="$(sift_kind_imgs names | jq -c 'with_entries({key: .value, value})')"; else bimgs="$(sift_kind_imgs badges)"; fi
-  jq -r --arg kinds "$SIFT_KINDS" --argjson kbadge "$(sift_kind_imgs names)" --argjson bimgs "$bimgs" --argjson pimgs "$pimgs" '
+  kbadge="$(sift_kind_imgs names)"
+  if [ "${2:-}" = names ]; then bimgs="$(jq -c 'with_entries({key: .value, value})' <<<"$kbadge")"; else bimgs="$(sift_kind_imgs badges)"; fi
+  jq -r --arg kinds "$SIFT_KINDS" --argjson kbadge "$kbadge" --argjson bimgs "$bimgs" --argjson pimgs "$pimgs" '
     def times($n): if $n > 1 then " ×\($n)" else "" end;
     [.findings[]?] as $f
-    | [ (("P0","P1","P2") as $s | ([$f[] | select((.kind // "bug") == "bug" and .severity == $s)] | length) as $n
+    | [ (("P0","P1","P2") as $s | ([$f[] | select(.severity == $s and ($s == "P0" or (.kind // "bug") == "bug"))] | length) as $n
           | select($n > 0) | $pimgs[$s] + times($n)),
         (($kinds | split(" ") | map($kbadge[.]) | reduce .[] as $b ([]; if index([$b]) then . else . + [$b] end))[] as $b
           | ([$f[] | select($kbadge[.kind // "bug"] == $b)] | length) as $n
