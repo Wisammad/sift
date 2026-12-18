@@ -282,7 +282,7 @@ JSON
 }
 
 test_merge_cap_keeps_a_bug_over_a_comment_cut() (
-  setup
+  setup; trap teardown EXIT
   . "$ROOT/lib/reviewers.sh"
   local w="$SIFT_HOME/w"; mkdir -p "$w"; cfg_set '.maxFindings = 1'
   echo '{"independent":true,"reviewers":[{"provider":"codex"},{"provider":"cursor"}]}' > "$w/plan.json"
@@ -297,6 +297,10 @@ test_merge_cap_keeps_a_bug_over_a_comment_cut() (
   cfg_set '.maxFindings = 25'
   reviewers_merge "$w/plan.json" "$w" "$w/out3.json" "$w/final3.json" >/dev/null 2>&1 || return 1
   eq "bug x,yap y" "$(jq -r '[.findings[] | "\(.kind) \(.title)"] | sort | join(",")' "$w/out3.json")" || return 1
+  cfg_set '.maxFindings = 1'
+  echo '{"summary":"s","findings":[{"severity":"P2","kind":"bug","title":"x","body":"b","path":"z.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out4.json" "$w/final4.json" >/dev/null 2>&1 || return 1
+  eq "yap" "$(jq -r '[.findings[].kind] | join(",")' "$w/out4.json")" || return 1
 )
 
 test_normalize_drops_inverted_range() {
