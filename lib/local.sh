@@ -6,12 +6,15 @@
 # ignored) on top of HEAD, checked out in <dest>; the caller's files and index stay untouched.
 local_snapshot() {
   local root="$1" dest="$2" idx="$ACTIVE_WORK/index" tree commit g=(git -c core.hooksPath=/dev/null -C "$1")
-  # Seeded from the caller's index so a file added with `git add -f` stays in; assume-unchanged is
-  # cleared there (not in the caller's index) or `add -A` would skip an edited file.
+  # Seeded from the caller's index so a file added with `git add -f` stays in; assume-unchanged and,
+  # for a file on disk, skip-worktree are cleared there (not in the caller's) or `add -A` skips edits.
   (cd "$root" && cp "$(git rev-parse --git-path index)" "$idx") \
     && (set -o pipefail; export GIT_INDEX_FILE="$idx"
-        "${g[@]}" ls-files -v -z | while IFS= read -r -d '' l; do case "$l" in [a-z]" "*) printf '%s\0' "${l#? }" ;; esac; done \
-          | "${g[@]}" update-index --no-assume-unchanged -z --stdin) \
+        for f in assume-unchanged skip-worktree; do
+          "${g[@]}" ls-files -v -z | while IFS= read -r -d '' l; do p="${l#? }"
+            case "$f:$l" in assume-unchanged:[a-z]" "*) ;; skip-worktree:[Ss]" "*) [ -e "$root/$p" ] || [ -L "$root/$p" ] || continue ;; *) continue ;; esac
+            printf '%s\0' "$p"; done | "${g[@]}" update-index --no-"$f" -z --stdin || exit 1
+        done) \
     && GIT_INDEX_FILE="$idx" "${g[@]}" add -A \
     && tree="$(GIT_INDEX_FILE="$idx" "${g[@]}" write-tree)" \
     && commit="$("${g[@]}" -c user.name=sift -c user.email=sift@localhost commit-tree "$tree" -p HEAD -m "sift local snapshot")" \
@@ -22,7 +25,7 @@ local_snapshot() {
 # local_files <root> <from> <to> <out.json> — the changed files in the shape GitHub's
 # /pulls/{n}/files gives (filename, status, additions, deletions, patch), which diff.sh reads.
 local_files() {
-  local root="$1" st p raw="$4.raw" patch="$4.patch" gd=(git --literal-pathspecs -C "$1" diff --no-ext-diff --no-color --no-textconv --no-renames)
+  local root="$1" st p raw="$4.raw" patch="$4.patch" gd=(git --literal-pathspecs -C "$1" diff --no-ext-diff --no-color --no-textconv --no-renames --ignore-submodules=none)
   # Files, not arguments or process substitution: a patch past 128 KiB does not fit in an argv
   # on Linux, and a failing git diff must not read as "nothing changed".
   "${gd[@]}" -z --name-status "$2" "$3" > "$4.list" || return 1

@@ -3139,6 +3139,17 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   teardown
 )
 
+test_local_reviews_skip_worktree_edits() (
+  setup; _local_fixture || return 1; _local_brief
+  git -C "$lrepo" update-index --skip-worktree b.txt || return 1
+  local out rc=0
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
+  eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
+  grep -qF -- '+uncommitted' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the skip-worktree edit was not reviewed"; return 1; }
+  git -C "$lrepo" ls-files -v b.txt | grep -q '^S ' || { echo "the caller's skip-worktree bit changed"; return 1; }
+  teardown
+)
+
 test_local_reviews_a_type_change_and_names_a_dirty_submodule() (
   setup; _local_fixture || return 1; _local_brief
   rm "$lrepo/a.txt" && ln -s b.txt "$lrepo/a.txt"
@@ -3146,11 +3157,13 @@ test_local_reviews_a_type_change_and_names_a_dirty_submodule() (
   git -C "$SIFT_HOME" init -q -b main sub && printf 's\n' > "$sub/s.txt" && git -C "$sub" add -A \
     && git -C "$sub" -c user.name=t -c user.email=t@t commit -qm s \
     && git -C "$lrepo" -c protocol.file.allow=always submodule --quiet add "$sub" sub \
-    && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qm 'add sub' && printf 'dirty\n' >> "$lrepo/sub/s.txt" || return 1
+    && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qm 'add sub' && printf 'dirty\n' >> "$lrepo/sub/s.txt" \
+    && git -C "$lrepo" config diff.ignoreSubmodules all || return 1
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out" | tail -5; return 1; }
   grep -qF -- '--- FILE: a.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the type change was not reviewed"; return 1; }
   grep -qE '(RIGHT|LEFT) +[0-9]+ (diff --git|new file mode|deleted file mode)' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "a patch header reached the reviewers as a line"; return 1; }
+  grep -qF -- '--- FILE: sub ' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "diff.ignoreSubmodules hid the new submodule"; return 1; }
   grep -qF 'uncommitted changes inside submodule(s) sub' <<<"$out" || { echo "the dirty submodule was not named"; echo "$out" | tail -5; return 1; }
   teardown
 )
@@ -3215,6 +3228,8 @@ test_local_file_replaced_by_a_directory_is_not_double_counted() (
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out"; return 1; }
   eq 1 "$(grep -cF 'childcontent' "$FAKE_CLAUDE_REVIEW_PROMPT")" "the child's lines were also put under the deleted file" || return 1
+  grep -qF -- '--- FILE: a.txt/in.txt ' "$FAKE_CLAUDE_REVIEW_PROMPT" && grep -qE '^LEFT +[0-9]+ -one$' "$FAKE_CLAUDE_REVIEW_PROMPT" \
+    || { echo "the deleted file or the new child is missing"; return 1; }
   teardown
 )
 
@@ -3404,6 +3419,7 @@ t "local: a clean tree with a commit is reviewed" test_local_reviews_a_commit_wi
 t "local: a force-added ignored file is kept" test_local_keeps_a_force_added_ignored_file
 t "local: an edited assume-unchanged file is reviewed" test_local_keeps_an_edited_assume_unchanged_file
 t "local: a file replaced by a directory" test_local_file_replaced_by_a_directory_is_not_double_counted
+t "local: skip-worktree edits are reviewed" test_local_reviews_skip_worktree_edits
 t "local: a type change, a dirty submodule" test_local_reviews_a_type_change_and_names_a_dirty_submodule
 t "local: the branch's agent is excluded" test_local_excludes_the_agent_that_wrote_the_branch
 t "local: a patch past the argv limit" test_local_reviews_a_patch_past_the_argument_limit
