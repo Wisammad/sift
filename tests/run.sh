@@ -2944,6 +2944,19 @@ test_brief_prompt_only_gets_scoped_rules_for_changed_files() (
   teardown
 )
 
+test_brief_mistyped_citations_get_one_correction() (
+  setup; _brief_fixture all
+  _brief_answer "$(jq -c '.rules[2].source = "agents/rules/native/ui.md:6" | .core[0].source = "AGENTS.md:99"' <<<"$_brief_ok")"
+  jq -nc --argjson b "$_brief_ok" '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},structured_output:$b}' > "$SIFT_HOME/fixed.json"
+  export FAKE_CLAUDE_BRIEF_FIXED="$SIFT_HOME/fixed.json"
+  _brief_build >/dev/null || { echo "the corrected answer was refused: $BRIEF_ERR"; return 1; }
+  eq 2 "$(wc -l < "$FAKE_CLAUDE_BRIEF_CALLS" | tr -d ' ')" "model calls" || return 1
+  grep -qF "citation 'AGENTS.md:99' is not a line of a base-branch source; citation 'agents/rules/native/ui.md:6' is not a line" "$FAKE_CLAUDE_BRIEF_PROMPT" \
+    && grep -qF '"agents/rules/native/ui.md:6"' "$FAKE_CLAUDE_BRIEF_PROMPT" || { echo "the correction prompt lacks the reasons or the first answer"; return 1; }
+  eq '.agents/rules/native/ui.md:6' "$(jq -r '.rules[2].source' "$w/brief.json")" || return 1
+  teardown
+)
+
 test_brief_bad_citation_fails_loudly() (
   setup; _brief_fixture all
   local bad
@@ -2951,7 +2964,7 @@ test_brief_bad_citation_fails_loudly() (
     _brief_answer "$(jq -c --arg s "$bad" '.core[0].source = $s' <<<"$_brief_ok")"
     rm -f "$w/brief.json"
     _brief_build && { echo "'$bad' passed"; return 1; }
-    case "$BRIEF_ERR" in "citation '$bad' is not a line of a base-branch source") ;; *) echo "reason: $BRIEF_ERR"; return 1 ;; esac
+    case "$BRIEF_ERR" in "citation '$bad' is not a line of a base-branch source (still wrong after one correction)") ;; *) echo "reason: $BRIEF_ERR"; return 1 ;; esac
     [ -e "$w/brief.json" ] && { echo "a brief was written anyway"; return 1; }
   done
   _brief_answer "$(jq -c '.observed[0].evidence = "src/a.ts:50"' <<<"$_brief_ok")"
@@ -2966,7 +2979,7 @@ test_brief_bad_citation_fails_loudly() (
   _brief_build && { echo "an empty evidence passed"; return 1; }
   _brief_answer "$(jq -c '.rules[1].source = ".cursor/rules/ts.mdc:5\nAGENTS.md:2"' <<<"$_brief_ok")"
   _brief_build && { echo "two citations in one source passed"; return 1; }
-  eq 'a citation holds more than one line' "$BRIEF_ERR" || return 1
+  eq 'a citation holds more than one line (still wrong after one correction)' "$BRIEF_ERR" || return 1
   _brief_answer "$(jq -c '.rules[0].scope = "src/{foo"' <<<"$_brief_ok")"
   _brief_build && { echo "a scope that cannot compile passed"; return 1; }
   _brief_answer "$(jq -c '.rules[0].scope = "?,src/{foo"' <<<"$_brief_ok")"
@@ -3399,6 +3412,7 @@ t "brief: rule files, globs, vendored skipped" test_brief_sources_rule_files_com
 t "brief: no rule files, observed only" test_brief_with_no_rule_files_has_only_observed
 t "brief: scope from the rule file, base not PR" test_brief_scope_comes_from_the_rule_file_and_the_pr_cannot_change_the_base
 t "brief: scoped rules follow the changed files" test_brief_prompt_only_gets_scoped_rules_for_changed_files
+t "brief: mistyped citations get one correction" test_brief_mistyped_citations_get_one_correction
 t "brief: a bad citation fails the pass" test_brief_bad_citation_fails_loudly
 t "brief: built once per sweep" test_brief_is_built_once_per_sweep_and_read_by_the_later_passes
 t "brief: the next sweep builds again" test_brief_is_rebuilt_by_the_next_sweep

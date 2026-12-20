@@ -15,4 +15,4 @@ Fill the object like this. Quote or closely paraphrase; never invent.
 - `docs`: for each doc worth knowing, its `path` and the globs of code it describes in `covers`.
 - `observed`: conventions you see in the code that no file writes down, each with `evidence` as `path:line` in the code. Give them only when they are clear and consistent across files, at most 10. When the project has no written rules, this is all you give.
 
-Every `source` and `evidence` is checked: the file must exist and the line must be inside it. One wrong citation fails everything, so cite only lines you have read.
+Every `source` and `evidence` is checked: the file must exist and the line must be inside it. A wrong citation sends the answer back once with the reason; a second wrong answer fails everything, so cite only lines you have read.

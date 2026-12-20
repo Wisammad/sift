@@ -11,6 +11,7 @@ case "${1:-}" in
     if grep -q 'You are learning a software project' <<<"$prompt"; then
       echo x >> "${FAKE_CLAUDE_BRIEF_CALLS:-/dev/null}"; printf '%s' "$prompt" > "${FAKE_CLAUDE_BRIEF_PROMPT:-/dev/null}"
       [ -z "${FAKE_CLAUDE_BRIEF_AGENTS:-}" ] || cat AGENTS.md > "$FAKE_CLAUDE_BRIEF_AGENTS"
+      if [ -n "${FAKE_CLAUDE_BRIEF_FIXED:-}" ] && grep -q 'Your first answer was rejected' <<<"$prompt"; then cat "$FAKE_CLAUDE_BRIEF_FIXED"; exit 0; fi
       cat "$FAKE_CLAUDE_BRIEF_OUT"; exit 0
     fi
     # A verifier prompt gets the canned answer in $FAKE_CLAUDE_VERIFY_OUT (a whole envelope).
