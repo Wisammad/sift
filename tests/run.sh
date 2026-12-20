@@ -2962,8 +2962,9 @@ test_brief_bad_citation_fails_loudly() (
   local bad
   for bad in 'AGENTS.md:99' 'NOPE.md:1' 'AGENTS.md:0' '../etc/passwd:1' 'AGENTS.md'; do
     _brief_answer "$(jq -c --arg s "$bad" '.core[0].source = $s' <<<"$_brief_ok")"
-    rm -f "$w/brief.json"
+    rm -f "$w/brief.json"; : > "$FAKE_CLAUDE_BRIEF_CALLS"
     _brief_build && { echo "'$bad' passed"; return 1; }
+    eq 2 "$(wc -l < "$FAKE_CLAUDE_BRIEF_CALLS" | tr -d ' ')" "model calls" || return 1
     case "$BRIEF_ERR" in "citation '$bad' is not a line of a base-branch source (still wrong after one correction)") ;; *) echo "reason: $BRIEF_ERR"; return 1 ;; esac
     [ -e "$w/brief.json" ] && { echo "a brief was written anyway"; return 1; }
   done
@@ -2977,9 +2978,9 @@ test_brief_bad_citation_fails_loudly() (
   _brief_build && { echo "an empty source passed"; return 1; }
   _brief_answer "$(jq -c '.observed[0].evidence = ""' <<<"$_brief_ok")"
   _brief_build && { echo "an empty evidence passed"; return 1; }
-  _brief_answer "$(jq -c '.rules[1].source = ".cursor/rules/ts.mdc:5\nAGENTS.md:2"' <<<"$_brief_ok")"
+  _brief_answer "$(jq -c '.rules[1].source = ".cursor/rules/ts.mdc:5\nAGENTS.md:2" | .core[0].source = "NOPE.md:1"' <<<"$_brief_ok")"
   _brief_build && { echo "two citations in one source passed"; return 1; }
-  eq 'a citation holds more than one line (still wrong after one correction)' "$BRIEF_ERR" || return 1
+  eq "citation \".cursor/rules/ts.mdc:5\\nAGENTS.md:2\" holds more than one line; citation 'NOPE.md:1' is not a line of a base-branch source (still wrong after one correction)" "$BRIEF_ERR" || return 1
   _brief_answer "$(jq -c '.rules[0].scope = "src/{foo"' <<<"$_brief_ok")"
   _brief_build && { echo "a scope that cannot compile passed"; return 1; }
   _brief_answer "$(jq -c '.rules[0].scope = "?,src/{foo"' <<<"$_brief_ok")"

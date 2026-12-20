@@ -62,16 +62,17 @@ brief_check() {
     and (.observed | type == "array" and all(.[]; (.text | type == "string") and (.evidence | type == "string" and length > 0)))' \
     "$f" >/dev/null 2>&1 || { BRIEF_ERR="the answer does not have the shape of the brief schema"; return 1; }
   # The loops below read one citation per line, so a field holding two would pass as two.
-  jq -e '[.core[].source, .rules[].source, .observed[].evidence] | all(contains("\n") | not)' "$f" >/dev/null \
-    || { BRIEF_ERR="a citation holds more than one line"; return 1; }
+  while IFS= read -r c; do
+    [ -n "$c" ] && bad="$bad; citation $c holds more than one line"
+  done <<<"$(jq -r '[.core[].source, .rules[].source, .observed[].evidence][] | select(contains("\n")) | @json' "$f")"
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     brief_cite_ok "$src" "$c" || bad="$bad; citation '$c' is not a line of a base-branch source"
-  done <<<"$(jq -r '(.core[].source), (.rules[].source)' "$f")"
+  done <<<"$(jq -r '(.core[].source), (.rules[].source) | select(contains("\n") | not)' "$f")"
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     brief_cite_ok "$code" "$c" || bad="$bad; evidence '$c' is not a line of the PR's code"
-  done <<<"$(jq -r '.observed[].evidence' "$f")"
+  done <<<"$(jq -r '.observed[].evidence | select(contains("\n") | not)' "$f")"
   [ -z "$bad" ] || { BRIEF_ERR="${bad#; }"; return 1; }
 }
 
