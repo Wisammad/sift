@@ -2702,9 +2702,9 @@ test_idea_note_renders_a_bulb_and_the_merge_keeps_the_worst() {
     && { echo "rendered with the idea lens off"; return 1; }
   local r=(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT)
   grep -qF 'Code graph' <<<"$("${r[@]}")" && { echo "graph shown when it is off"; return 1; }
-  printf '## Where\n\n### `a` 1 use\n\n### `b` 2 uses\n' > "$SIFT_HOME/graph.md"
+  printf '## Where\n\n### `a` 1 use\n\n### `b` 2 uses\n\n1 more symbol left out (graph.maxBytes).\n' > "$SIFT_HOME/graph.md"
   body="$("${r[@]}")"
-  grep -qF 'badges/graph.svg' <<<"$body" && grep -qF '**Code graph:** 2 changed symbols are used outside this PR' <<<"$body" || { echo "no graph line"; return 1; }
+  grep -qF 'badges/graph.svg' <<<"$body" && grep -qF '**Code graph:** changed symbols used outside this PR: 3' <<<"$body" || { echo "no graph line"; return 1; }
   echo '{"reviewers":[{"provider":"codex","label":"c"},{"provider":"cursor","label":"u"}]}' > "$work/plan.json"
   echo '{"summary":"a","findings":[],"idea_note":{"verdict":"aligned","body":"fine"}}' > "$work/norm-codex.json"
   echo '{"summary":"b","findings":[],"idea_note":{"verdict":"against","body":"breaks it"}}' > "$work/norm-cursor.json"

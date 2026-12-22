@@ -156,13 +156,10 @@ render_review_body() {
     printf '%s **Core idea:** %s\n\n' "$(sift_kind_img "idea-$idea")" "$ilabel"
     printf '<details><summary>Why</summary>\n\n%s\n\n</details>\n\n' "$(jq -r '.idea_note.body // ""' "$norm")"
   fi
-  # Beside norm.json, where the engine writes it when the graph is on.
-  local graph uses; graph="$(dirname "$norm")/graph.md"
+  local graph left; graph="$(dirname "$norm")/graph.md"
   if [ -s "$graph" ]; then
-    uses="$(grep -c '^### ' "$graph")"
-    case "$uses" in 0) uses="nothing this PR changes is used outside it" ;; 1) uses="1 changed symbol is used outside this PR" ;;
-      *) uses="$uses changed symbols are used outside this PR" ;; esac
-    printf '%s **Code graph:** %s\n\n' "$(sift_kind_img graph)" "$uses"
+    left="$(sed -n 's/^\([0-9]*\) more symbols\{0,1\} left out (graph\.maxBytes)\.$/\1/p' "$graph")"
+    printf '%s **Code graph:** changed symbols used outside this PR: %s\n\n' "$(sift_kind_img graph)" "$(( $(grep -c '^### ' "$graph") + ${left:-0} ))"
   fi
 
   # The list a reader scans first: the line comments, P0 then P1, each linking to its line in
