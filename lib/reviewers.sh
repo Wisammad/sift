@@ -28,7 +28,7 @@ reviewers_plan() {
       codex)  pattern='co-authored-by:.*(codex|openai)|noreply@openai\.com|generated (with|by).*codex|written by codex' ;;
       cursor) pattern='co-authored-by:.*cursor|cursor(agent)?@|generated (with|by).*cursor|made with cursor' ;;
       opencode) pattern='co-authored-by:.*opencode|generated (with|by).*opencode|opencode\.ai' ;;
-      agy)      pattern='co-authored-by:.*((^|[^[:alpha:]])agy([^[:alpha:]]|$)|antigravity|antigravity\.google|gemini)|generated (with|by).*((^|[^[:alpha:]])agy([^[:alpha:]]|$)|antigravity|gemini)' ;;
+      agy)      pattern='co-authored-by:.*((^|[^[:alpha:]])(agy|gemini)([^[:alpha:]]|$)|antigravity|antigravity\.google)|generated (with|by).*((^|[^[:alpha:]])(agy|gemini)([^[:alpha:]]|$)|antigravity)' ;;
     esac
     n="$(grep -Eic "$pattern" "$evidence" 2>/dev/null || true)"; n="${n:-0}"
     counts="$(printf '%s' "$counts" | jq -c --arg p "$p" --argjson n "$n" '. + {($p):$n}')"
@@ -187,7 +187,8 @@ reviewer_scrub() {
   for d in .agents .agent _agents _agent; do
     # Unlink symlinks directly so rm -rf never traverses outside the checkout.
     if [ -L "${1:?}/$d" ]; then rm -f "${1:?}/$d" || return 1; continue; fi
-    rm -rf "${1:?}/$d/hooks.json" "${1:?}/$d/mcp_config.json" "${1:?}/$d/agents" "${1:?}/$d/agents.json" "${1:?}/$d"/plugins* || return 1
+    [ -d "${1:?}/$d" ] || continue
+    rm -rf "${1:?}/$d/hooks.json" "${1:?}/$d/mcp_config.json" "${1:?}/$d/agents" "${1:?}/$d/agents.json" "${1:?}/$d"/[Pp][Ll][Uu][Gg][Ii][Nn][Ss]* || return 1
   done
 }
 

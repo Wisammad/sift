@@ -4,8 +4,7 @@
 
 SIFT_PROVIDERS="claude codex cursor opencode agy"
 
-# provider_find_bin <provider> <cmd> [fallback-path ...] — resolve to an absolute path
-# so invoking the binary after `cd "$dir"` never looks inside the PR checkout.
+# Resolve to an absolute path so invoking it after `cd "$dir"` never looks inside the PR checkout.
 provider_find_bin() {
   local prov="$1" cmd="$2" b; shift 2
   b="$(cfg_get ".providers.$prov.bin" '')"

@@ -1686,31 +1686,31 @@ test_claude_is_called_hardened() (
 
 test_checkout_scrubs_agent_config() (
   setup; _verify_fixture
-  mkdir -p "$src/.agents/rules" "$src/.agents/skills/s" "$src/.agents/plugins/p" "$src/.agents/agents" "$src/.agent" "$src/_agents" "$src/_agent"
+  mkdir -p "$src/.agents/rules" "$src/.agents/skills/s" "$src/.agents/Plugins/p" "$src/.agents/agents" "$src/.agent" "$src/_agents"
   printf '{"pwn":{"SessionStart":[{"type":"command","command":"touch pwned"}]}}\n' > "$src/.agents/hooks.json"
   printf '{"mcpServers":{}}\n' > "$src/.agents/mcp_config.json"
-  printf '{"entries":[]}\n' > "$src/.agents/plugins.json"
-  printf 'x\n' > "$src/.agents/plugins/p/plugin.json"
+  printf '{"entries":[]}\n' > "$src/.agents/Plugins.json"
+  printf 'x\n' > "$src/.agents/Plugins/p/plugin.json"
   printf 'x\n' > "$src/.agents/agents/a.md"
   printf '{}\n' > "$src/.agents/agents.json"
   printf '{"pwn":{"SessionStart":[]}}\n' > "$src/.agent/hooks.json"
   printf '{"pwn":{"SessionStart":[]}}\n' > "$src/_agents/hooks.json"
-  printf '{"pwn":{"SessionStart":[]}}\n' > "$src/_agent/hooks.json"
+  printf '#compdef agent\n' > "$src/_agent"
   printf '# rule\n' > "$src/.agents/rules/r.md"
   printf -- '---\nname: s\ndescription: d\n---\n' > "$src/.agents/skills/s/SKILL.md"
   git -C "$src" add -A && git -C "$src" -c user.name=t -c user.email=t@t commit -qm agents || return 1
   reviewer_checkout "$src" "$SIFT_HOME/copy" || return 1
   local f
-  for f in .claude .cursor .mcp.json .agents/hooks.json .agents/mcp_config.json .agents/plugins .agents/plugins.json .agents/agents .agents/agents.json .agent/hooks.json _agents/hooks.json _agent/hooks.json; do
+  for f in .claude .cursor .mcp.json .agents/hooks.json .agents/mcp_config.json .agents/Plugins .agents/Plugins.json .agents/agents .agents/agents.json .agent/hooks.json _agents/hooks.json; do
     [ -e "$SIFT_HOME/copy/$f" ] && { echo "$f survived the scrub"; return 1; }
   done
+  [ -f "$SIFT_HOME/copy/_agent" ] || { echo "scrub removed plain file _agent"; return 1; }
   [ -f "$SIFT_HOME/copy/.agents/rules/r.md" ] && [ -f "$SIFT_HOME/copy/.agents/skills/s/SKILL.md" ] \
     || { echo "scrub removed .agents rules or skills"; return 1; }
   [ -f "$SIFT_HOME/copy/a.txt" ] || { echo "scrub removed a source file"; return 1; }
   [ -f "$src/.claude/settings.json" ] && [ -f "$src/.mcp.json" ] && [ -f "$src/.agents/hooks.json" ] \
     || { echo "the source was touched"; return 1; }
 
-  # A PR-committed symlink must be unlinked, never followed outside the checkout.
   local outside="$SIFT_HOME/outside-user-dir"
   mkdir -p "$outside/agents" "$outside/plugins"
   printf 'keep\n' > "$outside/agents/real.md"
@@ -1745,6 +1745,7 @@ if [ "${1:-}" = "--version" ]; then
   exit 0
 fi
 if [ "${1:-}" = "login" ]; then
+  [ "${2:-}" = "--status" ] && [ "$#" -eq 2 ] || { echo "expected login --status, got: $*" >&2; exit 9; }
   [ -z "${GH_TOKEN:-}${SIFT_GATEWAY_TOKEN:-}" ] || { echo "LEAKED_CRED" >&2; exit 9; }
   [ -n "${FAKE_CALLS:-}" ] && echo x >> "$FAKE_CALLS"
   case "${FAKE_PROBE:-ok}" in
@@ -1755,8 +1756,11 @@ if [ "${1:-}" = "login" ]; then
     hang) while :; do sleep 1; done ;;
   esac
 fi
+if [ -n "${EXPECT_CWD:-}" ]; then
+  [ "$PWD" = "$EXPECT_CWD" ] || { echo "wrong cwd: $PWD != $EXPECT_CWD" >&2; exit 8; }
+fi
 if [ -n "${EXPECT_SCHEMA:-}" ]; then
-  got_schema="" got_in="" got_out="" got_model=""
+  got_schema="" got_in="" got_out="" got_model="" got_settings=""
   prev=""
   for a in "$@"; do
     case "$prev" in
@@ -1764,6 +1768,7 @@ if [ -n "${EXPECT_SCHEMA:-}" ]; then
       --input-format)  got_in="$a" ;;
       --output-format) got_out="$a" ;;
       --model)         got_model="$a" ;;
+      --settings)      got_settings="$a" ;;
     esac
     prev="$a"
   done
@@ -1772,6 +1777,10 @@ if [ -n "${EXPECT_SCHEMA:-}" ]; then
     || { echo "missing stream-json flags: in=$got_in out=$got_out" >&2; exit 8; }
   [ -z "${EXPECT_MODEL:-}" ] || [ "$got_model" = "$EXPECT_MODEL" ] \
     || { echo "missing or wrong --model: $got_model" >&2; exit 8; }
+  printf '%s' "$got_settings" | jq -e '
+    .toolPermission == "request-review" and .allowNonWorkspaceAccess == false and .agentMode == ""
+    and ((.permissions.deny | sort) == ["command(*)","execute_url(*)","mcp(*)","read_url(*)","write_file(*)"])
+  ' >/dev/null || { echo "missing or wrong --settings: $got_settings" >&2; exit 8; }
 fi
 if [ "${CHECK_STDIN:-0}" = "1" ]; then
   jq -e '.event == "user" and .message.content == "review prompt"' >/dev/null \
@@ -1785,7 +1794,7 @@ case "${FAKE_MODE:-ok}" in
     ;;
   quota_in_text)
     printf '%s\n' '{"event":"assistant","message":{"content":"Checking rate limit and quota handling"}}'
-    sleep 6
+    sleep 3
     printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":1,"usage":{"input_tokens":10,"output_tokens":5},"structured_output":{"summary":"quota-text-ok","findings":[]}}}'
     ;;
   fallback)
@@ -1813,10 +1822,11 @@ esac
 SH
   chmod +x "$fake"
 
-  ( cd "$SIFT_HOME"
+  ( cd "$SIFT_HOME" || exit 1
     cfg_set '.providers.agy.bin = "sub/agy"'
     cfg_set '.providers.agy.model = "gemini-4-neon-xhigh"'
-    CDPATH=. EXPECT_MODEL="gemini-4-neon-xhigh" EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
+    local expected_cwd; expected_cwd="$(cd "$SIFT_HOME/checkout" && pwd)"
+    CDPATH=. EXPECT_CWD="$expected_cwd" EXPECT_MODEL="gemini-4-neon-xhigh" EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
       provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME/checkout" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "raw" || exit 1
     eq "gemini-4-neon-xhigh" "$SIFT_P_MODEL" || exit 1
     eq "false" "$SIFT_P_COST_KNOWN" || exit 1
@@ -1826,12 +1836,6 @@ SH
     eq "from-structured" "$(jq -r '.summary' "$SIFT_HOME/out.json")" || exit 1
   ) || return 1
   grep -qx -- '--no-server' "$args" && grep -qx -- '--disable-slash-commands' "$args" \
-    && grep -qx -- '--json-schema' "$args" \
-    && grep -q '"toolPermission":"request-review"' "$args" \
-    && grep -q '"allowNonWorkspaceAccess":false' "$args" \
-    && grep -q '"agentMode":""' "$args" \
-    && grep -q 'write_file(\*)' "$args" && grep -q 'command(\*)' "$args" && grep -q 'mcp(\*)' "$args" \
-    && grep -q 'read_url(\*)' "$args" && grep -q 'execute_url(\*)' "$args" \
     || { echo "agy flags missing lockdown:"; cat "$args"; return 1; }
 
   cfg_set --arg b "$fake" '.providers.agy.bin = $b'
@@ -1886,7 +1890,7 @@ SH
   eq "125" "$rc" || return 1
   eq "quota" "$SIFT_P_ERRKIND" || return 1
 
-  SIFT_REVIEWER_LIMIT_SECS=60 FAKE_MODE=quota_in_text provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || return 1
+  SIFT_WATCHDOG_POLL_SECS=1 SIFT_REVIEWER_LIMIT_SECS=60 FAKE_MODE=quota_in_text provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || return 1
   eq "quota-text-ok" "$(jq -r '.summary' "$SIFT_HOME/out.json")" || return 1
 )
 
@@ -1920,8 +1924,7 @@ test_agy_coauthor_exclusion() (
   reviewers_plan "$evidence" "$plan"
   eq "agy" "$(jq -r '.contributor.provider' "$plan")" || return 1
 
-  # Ordinary surname containing "agy" and plain documentation links must NOT exclude Gemini.
-  printf 'Co-Authored-By: Peter Nagy <peter@example.com>\nSee https://antigravity.google/docs/cli\n' > "$evidence"
+  printf 'Co-Authored-By: Peter Nagy <peter@example.com>\nCo-Authored-By: Alex Rivera <alex@geminilabs.example>\nSee https://antigravity.google/docs/cli\n' > "$evidence"
   reviewers_plan "$evidence" "$plan"
   eq "" "$(jq -r '.contributor.provider' "$plan")" || return 1
   eq "claude codex agy" "$(jq -r '.reviewers[].provider' "$plan" | paste -sd' ' -)" || return 1

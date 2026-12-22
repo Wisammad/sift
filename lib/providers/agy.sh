@@ -5,9 +5,7 @@ provider_agy_bin() {
 }
 
 _agy_run_bounded() {
-  local secs="$1" out="$2" tmpdir; shift 2
-  tmpdir="${RUNTMP:-/tmp}"
-  [ -d "$tmpdir" ] || tmpdir="${TMPDIR:-/tmp}"
+  local secs="$1" tmpdir="$2" out="$3"; shift 3
   ( unset $SIFT_SCRUB_VARS; "$@" ) > "$out" 2>&1 &
   RUNTMP="$tmpdir" SIFT_REVIEWER_LIMIT_SECS="$secs" sift_wait_limited $!
 }
@@ -29,12 +27,12 @@ provider_agy_probe() {
         costKnown:false,schemaMode:"native",bin:$bin,note:"could not create temp file for agy probe"}'
     return 0
   fi
-  if _agy_run_bounded "$to" "$tmp" "$bin" --version; then
+  if _agy_run_bounded "$to" "$tmpdir" "$tmp" "$bin" --version; then
     ver="$(head -1 "$tmp" 2>/dev/null)"
   fi
   while [ "$i" -lt 3 ]; do
     rc=0
-    _agy_run_bounded "$to" "$tmp" "$bin" login --status || rc=$?
+    _agy_run_bounded "$to" "$tmpdir" "$tmp" "$bin" login --status || rc=$?
     st="$(cat "$tmp" 2>/dev/null)"
     [ "$rc" = 0 ] || [ "$rc" = 124 ] || [ -n "$st" ] && break
     i=$((i + 1)); [ "$i" -lt 3 ] && sleep 1
@@ -70,7 +68,7 @@ provider_agy_review() {
   jq -Rsc '{event:"user",message:{content:.}}' "$pf" > "$raw/input.jsonl" \
     || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="could not encode prompt for agy"; return 1; }
 
-  ( cd "$dir" 2>/dev/null || exit 1
+  ( cd "$dir" || exit 1
     "$bin" --no-server \
       --input-format stream-json \
       --output-format stream-json \

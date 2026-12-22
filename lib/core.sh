@@ -33,7 +33,6 @@ sift_tree_pids() {   # <pid> and every process under it
   echo "$1"
 }
 
-# Credentials scrubbed before any provider CLI runs (review or probe).
 SIFT_SCRUB_VARS="GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 SIFT_GATEWAY_TOKEN"
 
 # sift_wait_limited <pid> [stderr-file] [stdout-jsonl] — wait for a backgrounded CLI run; 124 when it hit
@@ -52,16 +51,19 @@ sift_wait_limited() {
   local pid="$1" err="${2:-}" jout="${3:-}" flag="${RUNTMP:-/tmp}/.limit-$1" dog rc
   rm -f "$flag" "$flag.why"
   ( left="$SIFT_REVIEWER_LIMIT_SECS"
+    poll="${SIFT_WATCHDOG_POLL_SECS:-5}"
     while [ "$left" -gt 0 ]; do
-      step=5; [ "$left" -lt 5 ] && step="$left"
+      step="$poll"; [ "$left" -lt "$poll" ] && step="$left"
       sleep "$step" || exit 0
       left=$((left - step))
       [ -n "$err" ] && sift_quota_line "$err" > "$flag.why" && break
       if [ -n "$jout" ] && [ -s "$jout" ]; then
         jq -Rr 'fromjson? | objects | select(.event == "result") | .result | objects | select(.status != "SUCCESS") | .error // empty' \
-          "$jout" 2>/dev/null | sift_quota_line /dev/stdin > "$flag.why" && break
+          "$jout" > "$flag.jerr" 2>/dev/null || true
+        [ -s "$flag.jerr" ] && sift_quota_line "$flag.jerr" > "$flag.why" && break
       fi
     done
+    rm -f "$flag.jerr"
     # The flag says why: empty is the hour limit, a line is the usage limit.
     mv "$flag.why" "$flag" 2>/dev/null || : > "$flag"
     pids="$(sift_tree_pids "$pid")"
