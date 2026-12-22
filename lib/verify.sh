@@ -126,16 +126,18 @@ verify_run() {
     VERIFY_ERR="answer did not cover every candidate exactly once, with valid priorities and duplicates"; return 1
   fi
   verify_apply "$out" "$work" "$work/prior.json" || { VERIFY_ERR="could not apply the answer"; return 1; }
-  # The limit comes after the check, so a refuted candidate never takes a real finding's place.
-  max="$(cfg_get '.maxFindings' 25)"
-  over="$(jq --argjson max "$max" '[(.findings | length) - $max, 0] | max' "$work/norm.json")"
-  jq --argjson max "$max" '.findings |= (sort_by([.severity, (.kind == "yap")]) | .[0:$max])' "$work/norm.json" \
-    > "$work/norm-capped.json" && mv "$work/norm-capped.json" "$work/norm.json" \
-    || { VERIFY_ERR="could not apply maxFindings"; return 1; }
 
   kept="$(jq '.findings | length' "$work/norm.json")"
   unsure="$(jq '[.results[] | select(.verdict == "unsure")] | length' "$out")"
   dropped="$(jq -r 'map(.title | gsub("[\\n\\r]+"; " ")) | join("; ")' "$work/dropped.json")"
   log "  #$pr: verifier: kept $kept of $total, $unsure not confirmed${dropped:+ (dropped: $(trunc "$dropped" 200))}"
+
+  # The limit comes after the check, so a refuted candidate never takes a real finding's place;
+  # at the same priority a confirmed finding goes first.
+  max="$(cfg_get '.maxFindings' 25)"
+  over="$(jq --argjson max "$max" '[(.findings | length) - $max, 0] | max' "$work/norm.json")"
+  jq --argjson max "$max" '.findings |= (sort_by([.severity, (.kind == "yap"), (.body | contains("\n\n**Not confirmed:** "))]) | .[0:$max])' "$work/norm.json" \
+    > "$work/norm-capped.json" && mv "$work/norm-capped.json" "$work/norm.json" \
+    || { VERIFY_ERR="could not apply maxFindings"; return 1; }
   [ "$over" = 0 ] || log "  #$pr: maxFindings is $max: $over checked finding(s) not posted"
 }
