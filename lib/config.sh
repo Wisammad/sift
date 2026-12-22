@@ -11,7 +11,8 @@ sift_default_config() {
     "claude": { "model": "opus", "bin": "", "baseUrl": "" },
     "codex":  { "model": "", "reasoningEffort": "medium", "bin": "", "baseUrl": "" },
     "cursor": { "model": "", "bin": "" },
-    "opencode": { "model": "$SIFT_OPENCODE_DEFAULT_MODEL", "bin": "" }
+    "opencode": { "model": "$SIFT_OPENCODE_DEFAULT_MODEL", "bin": "" },
+    "agy": { "model": "$SIFT_AGY_DEFAULT_MODEL", "bin": "" }
   },
   "providerFallback": [],
   "verifier": { "model": "" },

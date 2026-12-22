@@ -5,14 +5,7 @@
 # dollar figure is reported; the engine falls back to counting reviews.
 
 provider_codex_bin() {
-  local b; b="$(cfg_get '.providers.codex.bin' '')"
-  [ -n "$b" ] && [ -x "$b" ] && { printf '%s' "$b"; return 0; }
-  b="$(command -v codex 2>/dev/null)"
-  [ -n "$b" ] && { printf '%s' "$b"; return 0; }
-  for b in "/opt/homebrew/bin/codex" "/usr/local/bin/codex" "$HOME/.local/bin/codex"; do
-    [ -x "$b" ] && { printf '%s' "$b"; return 0; }
-  done
-  return 1
+  provider_find_bin codex codex "/opt/homebrew/bin/codex" "/usr/local/bin/codex" "$HOME/.local/bin/codex"
 }
 
 provider_codex_probe() {
