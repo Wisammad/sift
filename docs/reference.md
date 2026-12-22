@@ -7,7 +7,7 @@ The details behind the [README](../README.md).
 An agent (or you) runs `sift <PR URL>` after a push. Sift then:
 
 - reviews the PR in passes. Every pass reads the findings already posted, only raises what is new, and the sweep stops when a pass finds nothing new (cap: `maxPassesPerPr`, default 5);
-- runs the reviewers `claude`, `codex`, `cursor` and `opencode` in parallel on every pass. It reads the commit trailers and PR text to find which coding agent wrote the PR and leaves that one out, so the author never grades its own work;
+- runs the reviewers `claude`, `codex`, `cursor`, `opencode` and `agy` in parallel on every pass. It reads the commit trailers and PR text to find which coding agent wrote the PR and leaves that one out, so the author never grades its own work;
 - follows the repo's own review guidelines when it has them (a review skill under `.agents/skills/`, a `.github` review file, `CONTRIBUTING.md`, or the `promptPath` named in the repo's `.sift/config.json`);
 - has a second model (the verifier) re-read the code for every candidate before it is posted: it confirms, refutes, marks one unsure (posted, labelled "Not confirmed") or drops it as a duplicate of another candidate or of a finding already posted on the PR (the reviewers it came from are credited on the one that stays);
 - posts ONE grouped GitHub review with inline comments, clearly marked as automated, and sets the `sift/review` commit status;
@@ -17,7 +17,7 @@ Nothing is sent anywhere except GitHub and the AI CLIs you already use.
 
 ## Install
 
-You need `gh` (logged in), `jq`, `git` and `claude`, which the verifier always runs on. `codex`, `cursor-agent` and `opencode` are optional extra reviewers.
+You need `gh` (logged in), `jq`, `git` and `claude`, which the verifier always runs on. `codex`, `cursor-agent`, `opencode` and `agy` are optional extra reviewers.
 
 ```bash
 git clone https://github.com/Wisammad/sift.git && cd sift
@@ -31,7 +31,7 @@ sift doctor
 sift https://github.com/OWNER/REPO/pull/123           # review until clean
 sift https://github.com/OWNER/REPO/pull/123 --plan    # dry run: posts nothing
 sift https://github.com/OWNER/REPO/pulls              # every open PR, fanoutWorkers at a time
-sift codex https://github.com/OWNER/REPO/pull/123     # only that reviewer (claude|codex|cursor|opencode)
+sift codex https://github.com/OWNER/REPO/pull/123     # only that reviewer (claude|codex|cursor|opencode|agy)
 sift local [--base REF]                               # this repo's unpushed work (committed, uncommitted, untracked) against the merge-base with REF (default origin/HEAD): one pass, findings printed and saved to ~/.sift/last-local.md, nothing posted (needs `graph.enabled` false)
 sift run --repo OWNER/REPO --pr 123                   # one pass (a sweep runs this per pass)
 sift doctor                                           # gh, jq, git, and which reviewers are ready
@@ -62,7 +62,7 @@ The kind is `bug`, `rule` (breaks a required repo standard), `question` (needs t
 | key | what it does |
 |---|---|
 | `identity.githubLogin` | the GitHub account to review as; empty means the account `gh` is using |
-| `providers.<name>` | `model` (and `reasoningEffort` for codex, `bin` to point at a CLI) for claude, codex, cursor, opencode |
+| `providers.<name>` | `model` (and `reasoningEffort` for codex, `bin` to point at a CLI) for claude, codex, cursor, opencode, agy |
 | `providers.<name>.enabled` | `false` takes that reviewer out: it never reviews, and is never a fallback. `sift <name> <url>` refuses it |
 | `providers.claude.baseUrl`, `providers.codex.baseUrl` | a gateway that serves that reviewer's model instead of this machine's own login, for example a [txkn](https://github.com/Wisammad/txkn) gateway (`http://127.0.0.1:8770`) in front of another machine's Claude. `model` is then the gateway's name for the model. The reviewer counts as ready without a login here. `SIFT_GATEWAY_TOKEN` is sent as the token when the gateway asks for one, and only to a reviewer that has a gateway. The verifier runs on claude, so it goes the same way: set `verifier.model` to a model name that gateway serves too, or every pass with a finding to check fails |
 | `lenses.yap.enabled`, `lenses.cant-fail.enabled`, `lenses.flaky.enabled`, `lenses.stale-doc.enabled`, `lenses.idea.enabled`, `lenses.reuse.enabled` | each defaults to true. An extra check reviewers and the verifier look for, with its own finding kind, pixel badge and tag: `yap` (any comment on an added line that is not absolutely necessary, P1), `cant-fail` (a test that passes with a wrong implementation), `flaky` (a test that depends on clock, randomness, network, sleeps or shared state), `stale-doc` (a doc the diff makes wrong and the PR left alone; Sift lists the brief's docs that cover the changed files and are not in the PR), `idea` (the diff contradicts a core line of the brief, plus a lightbulb in the review body: in line, drifting or against), `reuse` (new code that repeats or should extend code that already exists, named as `path:line`; recycle badge). False removes that check's instructions from the prompt; `idea` false also stops the lightbulb. A repo's own written rule beats a check's default |

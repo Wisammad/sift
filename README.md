@@ -19,6 +19,7 @@ An AI code reviewer for GitHub pull requests that runs on the AI subscriptions y
 - **OpenAI Codex**: reviews
 - **Cursor**: reviews with the newest Grok
 - **OpenCode**: reviews
+- **Gemini (Antigravity `agy`)**: reviews with Gemini Neon
 - **[txkn](https://github.com/Wisammad/txkn)**: borrows another machine's Claude or Codex
 
 ## Start

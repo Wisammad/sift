@@ -2,7 +2,7 @@
 # providers.sh — the provider registry. The engine talks only to this file, so
 # adding a new AI CLI means dropping one adapter into lib/providers/.
 
-SIFT_PROVIDERS="claude codex cursor opencode"
+SIFT_PROVIDERS="claude codex cursor opencode agy"
 
 # A reviewer set to `providers.<name>.enabled: false` leaves the list, so nothing plans,
 # probes or falls back to it; doctor still names it as off. Its adapter stays loaded:
@@ -25,7 +25,7 @@ providers_load() {
 # "429" or "billing" can sit in an unrelated log line, and stays in the post-mortem below.
 # A spend cap is a quota too: Codex words it "You hit your spend cap set by the owner of
 # your workspace. Ask an owner to increase your spend cap".
-SIFT_QUOTA_WORDS='usage limit|rate limit|quota|too many requests|out of usage|spend cap|spending limit|credit balance|insufficient (account )?funds'
+SIFT_QUOTA_WORDS='usage limit|rate limit|quota|too many requests|out of usage|spend cap|spending limit|credit balance|insufficient (account )?funds|resource_exhausted|weekly limit|5-hour limit'
 
 # sift_quota_line <file> — the first out-of-usage message in a CLI's error output, trimmed.
 sift_quota_line() { grep -Eio -m1 ".{0,60}($SIFT_QUOTA_WORDS).{0,140}" "$1" 2>/dev/null; }

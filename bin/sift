@@ -3,7 +3,7 @@
 #   Sift — sifts every PR until nothing new turns up.
 #
 # Reviews a pull request with every AI CLI you are signed into (claude, codex,
-# cursor, opencode), in parallel, pass after pass until a pass finds nothing new,
+# cursor, opencode, agy), in parallel, pass after pass until a pass finds nothing new,
 # and posts ONE grouped GitHub review (a comment, never an approval or a block)
 # with inline comments, plus the sift/review commit status.
 #
@@ -37,7 +37,7 @@ usage() {
 $SIFT_EMOJI $SIFT_NAME v$SIFT_VERSION — $SIFT_TAGLINE
 
 Reviews a PR in passes until a pass finds nothing new. Each pass runs every
-installed reviewer (claude, codex, cursor, opencode) in parallel, skipping the
+installed reviewer (claude, codex, cursor, opencode, agy) in parallel, skipping the
 one that wrote the PR, and posts one comment review. It never approves or blocks.
 
   sift https://github.com/O/R/pull/N       review that PR until it is clean
@@ -45,7 +45,7 @@ one that wrote the PR, and posts one comment review. It never approves or blocks
   sift local [--base <ref>]                review this repo's unpushed work (committed,
                                            uncommitted, untracked) in the terminal; posts nothing
   sift https://github.com/O/R/pulls        every open PR, fanoutWorkers at a time
-  sift claude|codex|cursor|opencode <url>  review with only that reviewer
+  sift claude|codex|cursor|opencode|agy <url>  review with only that reviewer
   sift run --repo O/R --pr N               one pass (what a sweep runs per pass)
   sift close <PR URL> <comment-id> fixed <sha> | false-positive <why> | not-fixing <why>
                                            answer a finding and resolve its thread
@@ -92,7 +92,7 @@ cmd_doctor() {
 cmd="${1:-help}"; shift 2>/dev/null || true
 
 case "$cmd" in
-  claude|codex|cursor|opencode)
+  claude|codex|cursor|opencode|agy)
     [ $# -gt 0 ] || { echo "$SIFT_SLUG $cmd: needs a command, e.g. '$SIFT_SLUG $cmd <PR_URL>'" >&2; exit 2; }
     [ "$(cfg_get ".providers.$cmd.enabled" true)" = false ] \
       && { echo "$SIFT_SLUG $cmd: this reviewer is off (providers.$cmd.enabled)" >&2; exit 2; }
