@@ -126,7 +126,7 @@ reviewers_plan() {
     override=""
     [ "$p" = claude ] && [ "$overrides" = 'claude=opus' ] && override=opus
     label="$(reviewer_label "$p")"
-    [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus 5'
+    [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus'
     list="$(printf '%s' "$list" | jq -c --arg p "$p" --arg l "$label" --arg o "$override" \
       '. + [{provider:$p,label:$l,modelOverride:$o}]')"
   done
@@ -242,7 +242,7 @@ reviewers_spare_list() {
 reviewers_plan_append() {
   local plan="$1" p="$2" override="${3:-}" label
   label="$(reviewer_label "$p")"
-  [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus 5'
+  [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus'
   jq --arg p "$p" --arg l "$label" --arg o "$override" \
     '.reviewers += [{provider:$p,label:$l,modelOverride:$o,spare:true}]' \
     "$plan" > "$plan.tmp" 2>/dev/null && mv "$plan.tmp" "$plan"
@@ -367,8 +367,7 @@ reviewers_merge() {
 
   [ "$ok_any" = true ] || { log "  no reviewer produced a usable review"; return 1; }
 
-  local max; max="$(cfg_get '.maxFindings' 25)"
-  jq --argjson max "$max" '
+  jq '
     def rank: {P0:0,P1:1,P2:2}[.] // 9;
     # Two reviewers describing the SAME defect must collapse into one comment.
     # Grouping by .id could never do that: the id is a hash of path + title, and
@@ -416,7 +415,7 @@ reviewers_merge() {
                    else ($g | map("**" + (.reviewer|ascii_upcase) + ":** " + .body) | join("\n\n")) end)
           }
         | del(.reviewer,.reviewerModel,._slot)
-      ) | sort_by([(.severity | rank), (.kind == "yap")]) | .[0:$max]
+      ) | sort_by([(.severity | rank), (.kind == "yap")])
     )
     | .intent_note = (
         if (.intent_notes|length) == 0 then null else
