@@ -1289,7 +1289,7 @@ test_verifier_drops_only_refuted() (
   eq '["fix1",null]' "$(jq -c '[.findings[].suggestion]' "$w/norm.json")" || return 1
   eq '["Second"]' "$(jq -c 'map(.title)' "$w/dropped.json")" || return 1
   grep -q 'verifier: kept 2 of 3, 1 not confirmed (dropped: Second)' "$w/log" || { cat "$w/log"; return 1; }
-  grep -Eq 'verifier: claude-opus-5-5 [0-9]+s \$0\.41' "$w/log" || { cat "$w/log"; return 1; }
+  grep -Eq 'verifier: claude-opus-5-6 [0-9]+s \$0\.41' "$w/log" || { cat "$w/log"; return 1; }
   # Dropped candidates are listed in the body and carried by no marker or id.
   . "$ROOT/lib/render.sh"
   echo '{"findings":[],"demoted":[],"inline":[]}' > "$w/split.json"; echo '[]' > "$w/files.json"
@@ -1787,7 +1787,7 @@ JSON
   echo '{"contributors":[{"provider":"claude","label":"Claude"}],"independent":false,"note":"only Claude was left","reviewers":[{"provider":"claude","label":"Claude","model":"opus","ok":true}]}' > "$SIFT_HOME/plan1.json"
   body="$(render_review_body "$SIFT_HOME/norm1.json" "$SIFT_HOME/split.json" 7 abc main \
     claude claude/opus me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan1.json")"
-  grep -qxF '> **Checked by** `claude-opus-5-5`' <<<"$body" || { printf '%s\n' "$body" | grep -i checked; return 1; }
+  grep -qxF '> **Checked by** `claude-opus-5-6`' <<<"$body" || { printf '%s\n' "$body" | grep -i checked; return 1; }
   grep -q 'did not review' <<<"$body" && { echo "said the reviewer did not review"; return 1; }
   # one line for the commit, without the provider/model soup
   grep -qxF '`abc` · 1 files, +1 −0 against `main`' <<<"$body" || { printf '%s\n' "$body" | grep files; return 1; }
@@ -1822,7 +1822,7 @@ JSON
   grep -qxF '> **Reviewers:** OpenAI Codex `codex` · Cursor `cursor`' <<<"$body" || return 1
 
   # When the plan DID take the Claude+Opus branch, the banner must still say so.
-  jq '.reviewers = [{provider:"claude",label:"Claude Opus 5",modelOverride:"opus",model:"claude",ok:true},
+  jq '.reviewers = [{provider:"claude",label:"Claude Opus",modelOverride:"opus",model:"claude",ok:true},
                     {provider:"codex",label:"OpenAI Codex",modelOverride:"",model:"codex",ok:true}]' \
     "$SIFT_HOME/plan.json" > "$SIFT_HOME/plan2.json"
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
@@ -3349,12 +3349,12 @@ test_local_excludes_the_agent_that_wrote_the_branch() (
   setup; _local_fixture || return 1; _local_brief
   local out rc=0
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
-  grep -qF 'Claude Opus 5' <<<"$out" || { echo "no contributor: claude reviews as Opus"; echo "$out"; return 1; }
+  grep -qF 'Claude Opus' <<<"$out" || { echo "no contributor: claude reviews as Opus"; echo "$out"; return 1; }
   grep -qF 'Not an independent review' <<<"$out" && { echo "disclosure without a contributor"; return 1; }
   git -C "$lrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'c2' -m 'Co-Authored-By: Claude <noreply@anthropic.com>'
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out"; return 1; }
-  grep -qF 'Claude Opus 5' <<<"$out" && { echo "the plan ignored the Co-Authored-By trailer"; echo "$out"; return 1; }
+  grep -qF 'Claude Opus' <<<"$out" && { echo "the plan ignored the Co-Authored-By trailer"; echo "$out"; return 1; }
   grep -qF '**Not an independent review.**' <<<"$out" || { echo "no disclosure"; echo "$out"; return 1; }
   teardown
 )

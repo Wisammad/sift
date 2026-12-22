@@ -35,7 +35,7 @@ SIFT_MARKER_NS_LEGACY="goblin|bob"
 SIFT_OPENCODE_DEFAULT_MODEL="opencode/deepseek-v4.1-flash-free"
 
 # The model that checks every candidate finding when verifier.model is not set.
-SIFT_VERIFIER_DEFAULT_MODEL="claude-opus-5-5"
+SIFT_VERIFIER_DEFAULT_MODEL="claude-opus-5-6"
 
 # Priority vocabulary: P0 = must fix before merge, P1 = should fix, P2 = consider (never an
 # inline comment). The order here IS the display/sort order.

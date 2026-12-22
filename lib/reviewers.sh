@@ -126,7 +126,7 @@ reviewers_plan() {
     override=""
     [ "$p" = claude ] && [ "$overrides" = 'claude=opus' ] && override=opus
     label="$(reviewer_label "$p")"
-    [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus 5'
+    [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus'
     list="$(printf '%s' "$list" | jq -c --arg p "$p" --arg l "$label" --arg o "$override" \
       '. + [{provider:$p,label:$l,modelOverride:$o}]')"
   done
@@ -242,7 +242,7 @@ reviewers_spare_list() {
 reviewers_plan_append() {
   local plan="$1" p="$2" override="${3:-}" label
   label="$(reviewer_label "$p")"
-  [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus 5'
+  [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus'
   jq --arg p "$p" --arg l "$label" --arg o "$override" \
     '.reviewers += [{provider:$p,label:$l,modelOverride:$o,spare:true}]' \
     "$plan" > "$plan.tmp" 2>/dev/null && mv "$plan.tmp" "$plan"
