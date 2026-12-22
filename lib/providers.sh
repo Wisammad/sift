@@ -12,7 +12,7 @@ provider_find_bin() {
   if [ -n "$b" ] && [ -x "$b" ]; then
     case "$b" in
       /*) printf '%s' "$b" ;;
-      *)  dir="$(cd "$(dirname "$b")" 2>/dev/null && pwd)" && printf '%s/%s' "$dir" "$(basename "$b")" ;;
+      *)  dir="$(CDPATH= cd -- "$(dirname "$b")" >/dev/null 2>&1 && pwd)" && printf '%s/%s' "$dir" "$(basename "$b")" ;;
     esac
     return 0
   fi
@@ -20,7 +20,7 @@ provider_find_bin() {
   if [ -n "$b" ]; then
     case "$b" in
       /*) printf '%s' "$b" ;;
-      *)  dir="$(cd "$(dirname "$b")" 2>/dev/null && pwd)" && printf '%s/%s' "$dir" "$(basename "$b")" ;;
+      *)  dir="$(CDPATH= cd -- "$(dirname "$b")" >/dev/null 2>&1 && pwd)" && printf '%s/%s' "$dir" "$(basename "$b")" ;;
     esac
     return 0
   fi

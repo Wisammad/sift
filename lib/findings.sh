@@ -80,7 +80,7 @@ findings_normalize() {
 # SIFT_GATEWAY_TOKEN is scrubbed with them: it is the credential for a gateway one
 # reviewer may use (providers.<name>.baseUrl), and no other reviewer's process should
 # hold it. The adapter that has a gateway gets it back by name (sift_gateway_token).
-SIFT_SCRUB_VARS="GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 SIFT_GATEWAY_TOKEN"
+# SIFT_SCRUB_VARS lives in lib/core.sh so probes (e.g. sift doctor) share it too.
 
 findings_scrub_env() {
   local v

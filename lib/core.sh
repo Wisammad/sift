@@ -44,6 +44,9 @@ sift_tree_pids() {   # <pid> and every process under it
 # "Free usage limit reached" and waits. Given the run's stderr, the watchdog reads it every
 # 5 s and stops the run at the first out-of-usage line: 125, with that line as the reason,
 # so the reviewer is skipped in seconds instead of after the hour.
+# Credentials scrubbed before any provider CLI runs (review or probe).
+SIFT_SCRUB_VARS="GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 SIFT_GATEWAY_TOKEN"
+
 sift_wait_limited() {
   local pid="$1" err="${2:-}" jout="${3:-}" flag="${RUNTMP:-/tmp}/.limit-$1" dog rc
   rm -f "$flag" "$flag.why"

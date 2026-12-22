@@ -716,6 +716,10 @@ test_a_reviewer_set_off_never_reviews() (
 test_doctor_lists_reviewers_with_none_off() (
   setup
   trap teardown EXIT
+  local fake_agy="$SIFT_HOME/fake-agy"
+  printf '#!/usr/bin/env bash\n[ "$1" = "--version" ] && { echo 1.6.2; exit 0; }\necho "not signed in" >&2; exit 1\n' > "$fake_agy"
+  chmod +x "$fake_agy"
+  cfg_set --arg b "$fake_agy" '.providers.agy.bin = $b'
   . "$ROOT/lib/providers.sh"
   ( set -u; unset SIFT_PROVIDERS_OFF; providers_report >/dev/null ) || { echo "doctor failed with no reviewer off"; return 1; }
 )
@@ -1688,6 +1692,7 @@ test_checkout_scrubs_agent_config() (
   printf '{"entries":[]}\n' > "$src/.agents/plugins.json"
   printf 'x\n' > "$src/.agents/plugins/p/plugin.json"
   printf 'x\n' > "$src/.agents/agents/a.md"
+  printf '{}\n' > "$src/.agents/agents.json"
   printf '{"pwn":{"SessionStart":[]}}\n' > "$src/.agent/hooks.json"
   printf '{"pwn":{"SessionStart":[]}}\n' > "$src/_agents/hooks.json"
   printf '{"pwn":{"SessionStart":[]}}\n' > "$src/_agent/hooks.json"
@@ -1696,7 +1701,7 @@ test_checkout_scrubs_agent_config() (
   git -C "$src" add -A && git -C "$src" -c user.name=t -c user.email=t@t commit -qm agents || return 1
   reviewer_checkout "$src" "$SIFT_HOME/copy" || return 1
   local f
-  for f in .claude .cursor .mcp.json .agents/hooks.json .agents/mcp_config.json .agents/plugins .agents/plugins.json .agents/agents .agent/hooks.json _agents/hooks.json _agent/hooks.json; do
+  for f in .claude .cursor .mcp.json .agents/hooks.json .agents/mcp_config.json .agents/plugins .agents/plugins.json .agents/agents .agents/agents.json .agent/hooks.json _agents/hooks.json _agent/hooks.json; do
     [ -e "$SIFT_HOME/copy/$f" ] && { echo "$f survived the scrub"; return 1; }
   done
   [ -f "$SIFT_HOME/copy/.agents/rules/r.md" ] && [ -f "$SIFT_HOME/copy/.agents/skills/s/SKILL.md" ] \
@@ -1751,13 +1756,19 @@ if [ "${1:-}" = "login" ]; then
   esac
 fi
 if [ -n "${EXPECT_SCHEMA:-}" ]; then
-  got_schema=""
+  got_schema="" got_in="" got_out=""
   prev=""
   for a in "$@"; do
-    [ "$prev" = "--json-schema" ] && got_schema="$a"
+    case "$prev" in
+      --json-schema)   got_schema="$a" ;;
+      --input-format)  got_in="$a" ;;
+      --output-format) got_out="$a" ;;
+    esac
     prev="$a"
   done
   [ "$got_schema" = "$EXPECT_SCHEMA" ] || { echo "missing or wrong --json-schema: $got_schema" >&2; exit 8; }
+  [ "$got_in" = "stream-json" ] && [ "$got_out" = "stream-json" ] \
+    || { echo "missing stream-json flags: in=$got_in out=$got_out" >&2; exit 8; }
 fi
 if [ "${CHECK_STDIN:-0}" = "1" ]; then
   jq -e '.event == "user" and .message.content == "review prompt"' >/dev/null \
@@ -1765,8 +1776,14 @@ if [ "${CHECK_STDIN:-0}" = "1" ]; then
 fi
 case "${FAKE_MODE:-ok}" in
   ok)
+    printf 'stray warning line before json\n'
     printf '%s\n' '{"event":"init","init":{"model":"gemini-4-neon-high"}}'
     printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":2,"usage":{"input_tokens":120,"output_tokens":45},"structured_output":{"summary":"from-structured","findings":[]},"response":"NOT_JSON_IGNORED"}}'
+    ;;
+  quota_in_text)
+    printf '%s\n' '{"event":"assistant","message":{"content":"Checking rate limit and quota handling"}}'
+    sleep 6
+    printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":1,"usage":{"input_tokens":10,"output_tokens":5},"structured_output":{"summary":"quota-text-ok","findings":[]}}}'
     ;;
   fallback)
     printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":1,"usage":{"input_tokens":10,"output_tokens":5},"response":"Here:\n```json\n{\"summary\":\"fb\",\"findings\":[]}\n```"}}'
@@ -1792,11 +1809,11 @@ esac
 SH
   chmod +x "$fake"
 
-  # Relative configured bin must resolve before cd into the checkout.
+  # Relative configured bin (without leading ./) must resolve even with CDPATH=. before cd into checkout.
   ( cd "$SIFT_HOME"
-    cfg_set '.providers.agy.bin = "./sub/agy"'
-    EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
-      provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME/checkout" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || exit 1
+    cfg_set '.providers.agy.bin = "sub/agy"'
+    CDPATH=. EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
+      provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME/checkout" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "raw" || exit 1
     eq "$SIFT_AGY_DEFAULT_MODEL" "$SIFT_P_MODEL" || exit 1
     eq "false" "$SIFT_P_COST_KNOWN" || exit 1
     eq "120" "$SIFT_P_TOKENS_IN" || exit 1
@@ -1814,9 +1831,9 @@ SH
 
   cfg_set --arg b "$fake" '.providers.agy.bin = $b'
 
-  # Probe cases: authed, signed-out, diagnostic preserved, silent 3x retry, timeout, credential scrub.
+  # Probe cases: authed (including fresh install without RUNTMP), signed-out, diagnostic preserved, silent 3x retry, timeout, credential scrub.
   local pjson
-  pjson="$(GH_TOKEN=secret SIFT_GATEWAY_TOKEN=gw FAKE_PROBE=ok provider_agy_probe)"
+  pjson="$(RUNTMP="$SIFT_HOME/missing-tmp" GH_TOKEN=secret SIFT_GATEWAY_TOKEN=gw FAKE_PROBE=ok provider_agy_probe)"
   eq "true" "$(jq -r '.authed' <<<"$pjson")" || return 1
   eq "1.6.2" "$(jq -r '.version' <<<"$pjson")" || return 1
 
@@ -1864,6 +1881,9 @@ SH
   SIFT_REVIEWER_LIMIT_SECS=60 FAKE_MODE=quota_hang_stdout findings_run agy "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/out.json" "$raw" || rc=$?
   eq "125" "$rc" || return 1
   eq "quota" "$SIFT_P_ERRKIND" || return 1
+
+  SIFT_REVIEWER_LIMIT_SECS=60 FAKE_MODE=quota_in_text provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || return 1
+  eq "quota-text-ok" "$(jq -r '.summary' "$SIFT_HOME/out.json")" || return 1
 )
 
 test_agy_coauthor_exclusion() (

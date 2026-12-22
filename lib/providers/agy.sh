@@ -5,36 +5,30 @@ provider_agy_bin() {
 }
 
 _agy_run_bounded() {
-  local secs="$1" out="$2"; shift 2
-  local pid dog flag="$out.to" rc=0 p
-  rm -f "$flag"
-  (
-    unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN \
-      GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 SIFT_GATEWAY_TOKEN
-    "$@" > "$out" 2>&1
-  ) &
-  pid=$!
-  ( sleep "$secs" || exit 0
-    : > "$flag"
-    for p in $(sift_tree_pids "$pid"); do kill -TERM "$p" 2>/dev/null; done
-    sleep 1
-    for p in $(sift_tree_pids "$pid"); do kill -KILL "$p" 2>/dev/null; done ) &
-  dog=$!
-  wait "$pid" || rc=$?
-  if [ -e "$flag" ]; then wait "$dog" 2>/dev/null; rm -f "$flag"; return 124; fi
-  sift_kill_tree "$dog"; wait "$dog" 2>/dev/null
-  return "$rc"
+  local secs="$1" out="$2" tmpdir; shift 2
+  tmpdir="${RUNTMP:-/tmp}"
+  [ -d "$tmpdir" ] || tmpdir="${TMPDIR:-/tmp}"
+  ( unset $SIFT_SCRUB_VARS; "$@" ) > "$out" 2>&1 &
+  RUNTMP="$tmpdir" SIFT_REVIEWER_LIMIT_SECS="$secs" sift_wait_limited $!
 }
 
 provider_agy_probe() {
-  local bin ver="" st="" rc=1 i=0 authed=false note="" tmp to="${SIFT_AGY_PROBE_TIMEOUT_SECS:-10}"
+  local bin ver="" st="" rc=1 i=0 authed=false note="" tmp tmpdir to="${SIFT_AGY_PROBE_TIMEOUT_SECS:-10}"
   bin="$(provider_agy_bin || true)"
   if [ -z "$bin" ]; then
     jq -nc '{name:"agy",available:false,authed:false,
              note:"not installed — curl -fsSL https://antigravity.google/cli/install.sh | bash"}'
     return 0
   fi
-  tmp="$(mktemp "${RUNTMP:-/tmp}/sift-agy-probe.XXXXXX")"
+  tmpdir="${RUNTMP:-/tmp}"
+  [ -d "$tmpdir" ] || tmpdir="${TMPDIR:-/tmp}"
+  tmp="$(mktemp "$tmpdir/sift-agy-probe.XXXXXX" 2>/dev/null || true)"
+  if [ -z "$tmp" ]; then
+    jq -nc --arg bin "$bin" \
+      '{name:"agy",available:true,authed:false,authMode:"google",version:"",
+        costKnown:false,schemaMode:"native",bin:$bin,note:"could not create temp file for agy probe"}'
+    return 0
+  fi
   if _agy_run_bounded "$to" "$tmp" "$bin" --version; then
     ver="$(head -1 "$tmp" 2>/dev/null)"
   fi
@@ -45,7 +39,7 @@ provider_agy_probe() {
     [ "$rc" = 0 ] || [ "$rc" = 124 ] || [ -n "$st" ] && break
     i=$((i + 1)); [ "$i" -lt 3 ] && sleep 1
   done
-  rm -f "$tmp" "$tmp.to"
+  rm -f "$tmp"
   if [ "$rc" = 0 ]; then
     authed=true
   elif [ "$rc" = 124 ]; then
@@ -64,7 +58,7 @@ provider_agy_probe() {
 
 provider_agy_review() {
   local pf="$1" dir="$2" schema="$3" out="$4" raw="$5"
-  local bin model t0 rc=0 deny parsed=1
+  local bin model t0 rc=0 deny
   bin="$(provider_agy_bin)" || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="agy not found"; return 1; }
   model="${SIFT_MODEL_OVERRIDE:-$(cfg_get '.providers.agy.model' '')}"
   model="${model:-$SIFT_AGY_DEFAULT_MODEL}"
@@ -84,9 +78,9 @@ provider_agy_review() {
       --disable-slash-commands \
       --model "$model" \
       --settings "$deny" \
-      --print-timeout "${SIFT_REVIEWER_LIMIT_SECS}s" \
-      > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$raw/input.jsonl"
-  ) & sift_wait_limited $! "$raw/stderr.txt" "$raw/stdout.jsonl" || rc=$?
+      --print-timeout "${SIFT_REVIEWER_LIMIT_SECS}s"
+  ) > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$raw/input.jsonl" &
+  sift_wait_limited $! "$raw/stderr.txt" "$raw/stdout.jsonl" || rc=$?
 
   SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
   case "$rc" in 124|125) return "$rc" ;; esac
@@ -94,8 +88,8 @@ provider_agy_review() {
   SIFT_P_COST_KNOWN=false
   SIFT_P_COST_USD=0
 
-  jq -cs '([.[]? | select(.event == "result") | .result] | last) // (last // {})' \
-    "$raw/stdout.jsonl" > "$raw/result.json" 2>/dev/null || { parsed=0; printf '{}' > "$raw/result.json"; }
+  jq -Rsc 'split("\n") | map(fromjson? | select(type == "object")) | ([.[] | select(.event == "result") | .result | select(type == "object")] | last) // (last // {})' \
+    "$raw/stdout.jsonl" > "$raw/result.json" 2>/dev/null || printf '{}' > "$raw/result.json"
 
   SIFT_P_TOKENS_IN="$(jq -r '.usage.input_tokens // 0' "$raw/result.json" 2>/dev/null)"
   SIFT_P_TOKENS_OUT="$(jq -r '.usage.output_tokens // 0' "$raw/result.json" 2>/dev/null)"
@@ -103,7 +97,7 @@ provider_agy_review() {
 
   local status agy_msg
   status="$(jq -r '.status // ""' "$raw/result.json" 2>/dev/null)"
-  if [ "$rc" = "0" ] && { [ "$parsed" = "0" ] || [ -z "$status" ]; }; then
+  if [ "$rc" = "0" ] && [ -z "$status" ]; then
     SIFT_P_ERRKIND=bad_output; SIFT_P_ERRMSG="malformed JSON from agy"
     return 2
   fi
