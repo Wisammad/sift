@@ -1257,7 +1257,7 @@ test_max_findings_counts_only_checked_findings() (
   cp "$w/norm.json" "$w/merged.json"
   _verify_answer '[{"id":"c1","verdict":"refuted","severity":"P0","evidence":"a.txt:1 guards it"},
     {"id":"c2","verdict":"unsure","severity":"P1","evidence":"a.txt:1"},
-    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"a.txt:1\\n\\n**Not confirmed:** quoted"}]'
+    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"a.txt:1\n\n**Not confirmed:** quoted"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
   eq '["Third"]' "$(jq -c '[.findings[].title]' "$w/norm.json")" || return 1
   grep -q 'kept 2 of 3, 1 not confirmed' "$w/log" || { cat "$w/log"; return 1; }
