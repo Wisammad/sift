@@ -388,6 +388,7 @@ reviewers_merge() {
         (.side // "RIGHT"),
         (if (.line // 0) > 0 then (.line | tostring)
          else "t/" + (.title | ascii_downcase) end) ];
+    def key: if .kind == "yap" then [(.path // "repo"), "yap"] else posn + ["-"] end;
     # Position alone is not a safe merge key: it also collapsed two DISTINCT
     # findings from the SAME reviewer at the same line into one, keeping only
     # the title, severity and suggestion of the FIRST while burying the body
@@ -397,13 +398,15 @@ reviewers_merge() {
     # slot 0), while two distinct findings from one reviewer at that same
     # line stay two findings (slot 0 and slot 1) instead of one.
     ( [ .findings
-        | group_by([.reviewer] + posn)
+        | group_by([.reviewer] + key)
         | .[]
         | to_entries[] | .value + {_slot: .key} ]
     ) as $slotted
     | .findings = (
-      $slotted | group_by(posn + [._slot]) | map(
-        sort_by(.severity | rank) as $g
+      $slotted | group_by(key + (if .kind == "yap" then [] else [._slot] end)) | map(
+        sort_by([(.severity | rank), ((.line // 0) == 0), (.line // 0)])
+        | (.[0].line // 0) as $at
+        | map(if .kind == "yap" and (.line // 0) > 0 and .line != $at then .body = "`\(.path):\(if (.start_line // .line) < .line then "\(.start_line)-" else "" end)\(.line)` " + .body else . end) as $g
         | ($g | map(.reviewer) | unique) as $who
         | $g[0] + {
             reviewers: ($g | map({provider:.reviewer,model:.reviewerModel}) | unique_by(.provider)),
@@ -413,7 +416,7 @@ reviewers_merge() {
                    else ($g | map("**" + (.reviewer|ascii_upcase) + ":** " + .body) | join("\n\n")) end)
           }
         | del(.reviewer,.reviewerModel,._slot)
-      ) | sort_by(.severity | rank) | .[0:$max]
+      ) | sort_by([(.severity | rank), (.kind == "yap")]) | .[0:$max]
     )
     | .intent_note = (
         if (.intent_notes|length) == 0 then null else

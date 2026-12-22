@@ -272,8 +272,60 @@ JSON
   # P0 first, and the case-insensitive duplicate title collapses
   eq "P0" "$(printf '%s' "$out" | jq -r '.findings[0].severity')" || return 1
   eq "2"       "$(printf '%s' "$out" | jq -r '.findings | length')"    || return 1
+  out="$(jq -nc '{summary:"s",findings:[{severity:"P1",kind:"yap",title:"y",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"bug",title:"x",body:"b",path:"z.sh",line:1}]}')"
+  eq '["bug"]' "$(printf '%s' "$out" | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq" | jq -c '[.findings[].kind]')" || return 1
+  eq '["bug","yap"]' "$(printf '%s' "$out" | jq --argjson max 2 -f "$ROOT/share/jq/normalize.jq" | jq -c '[.findings[].kind]')" || return 1
+  out="$(jq -nc '{summary:"s",findings:[{severity:"P2",kind:"bug",title:"x",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"yap",title:"y",body:"b",path:"z.sh",line:1}]}' \
+    | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
+  eq '["yap"]' "$(printf '%s' "$out" | jq -c '[.findings[].kind]')" || return 1
+  out="$(jq -nc '{summary:"s",findings:[{severity:"P1",kind:"yap",title:"y",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"rule",title:"r",body:"b",path:"z.sh",line:1}]}' \
+    | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
+  eq '["rule"]' "$(printf '%s' "$out" | jq -c '[.findings[].kind]')" || return 1
   teardown
 }
+
+test_merge_cap_keeps_a_bug_over_a_comment_cut() (
+  setup; trap teardown EXIT
+  . "$ROOT/lib/reviewers.sh"
+  local w="$SIFT_HOME/w"; mkdir -p "$w"; cfg_set '.maxFindings = 1'
+  echo '{"independent":true,"reviewers":[{"provider":"codex"},{"provider":"cursor"}]}' > "$w/plan.json"
+  echo '{"ok":true}' > "$w/meta-codex.json"; echo '{"ok":true}' > "$w/meta-cursor.json"
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-codex.json"
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"z.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out.json" "$w/final.json" >/dev/null 2>&1
+  eq "bug z.sh" "$(jq -r '.findings[] | "\(.kind) \(.path)"' "$w/out.json")" || return 1
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out2.json" "$w/final2.json" >/dev/null 2>&1 || return 1
+  eq "bug a.sh x" "$(jq -r '.findings[] | "\(.kind) \(.path) \(.title)"' "$w/out2.json")" || return 1
+  cfg_set '.maxFindings = 25'
+  reviewers_merge "$w/plan.json" "$w" "$w/out3.json" "$w/final3.json" >/dev/null 2>&1 || return 1
+  eq "bug x,yap y" "$(jq -r '[.findings[] | "\(.kind) \(.title)"] | sort | join(",")' "$w/out3.json")" || return 1
+  cfg_set '.maxFindings = 1'
+  echo '{"summary":"s","findings":[{"severity":"P2","kind":"bug","title":"x","body":"b","path":"z.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out4.json" "$w/final4.json" >/dev/null 2>&1 || return 1
+  eq "yap" "$(jq -r '[.findings[].kind] | join(",")' "$w/out4.json")" || return 1
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"rule","title":"r","body":"b","path":"z.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out6.json" "$w/final6.json" >/dev/null 2>&1 || return 1
+  eq "rule" "$(jq -r '[.findings[].kind] | join(",")' "$w/out6.json")" || return 1
+  cfg_set '.maxFindings = 25'
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"a.sh","line":1,"side":"RIGHT"},{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-codex.json"
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out5.json" "$w/final5.json" >/dev/null 2>&1 || return 1
+  eq "bug codex,yap codex+cursor" "$(jq -r '[.findings[] | "\(.kind) \([.reviewers[].provider] | sort | join("+"))"] | sort | join(",")' "$w/out5.json")" || return 1
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"other words","body":"cut a.sh:30","path":"a.sh","line":20,"side":"RIGHT"},{"severity":"P1","kind":"yap","title":"y","body":"b","path":"b.sh","line":3,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out7.json" "$w/final7.json" >/dev/null 2>&1 || return 1
+  eq "a.sh codex+cursor,b.sh cursor" "$(jq -r '[.findings[] | select(.kind == "yap") | "\(.path) \([.reviewers[].provider] | sort | join("+"))"] | sort | join(",")' "$w/out7.json")" || return 1
+  grep -qF '`a.sh:20` cut a.sh:30' <<<"$(jq -r '.findings[] | select(.kind == "yap") | .body' "$w/out7.json")" || { echo "the other reviewer's anchor line was lost"; return 1; }
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"no line","path":"a.sh"}]}' > "$w/norm-codex.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out8.json" "$w/final8.json" >/dev/null 2>&1 || return 1
+  eq "20" "$(jq -r '.findings[] | select(.kind == "yap" and .path == "a.sh") | .line' "$w/out8.json")" || return 1
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":20,"side":"RIGHT"},{"severity":"P1","kind":"yap","title":"more","body":"block","path":"a.sh","start_line":36,"line":40,"side":"RIGHT"}]}' > "$w/norm-codex.json"
+  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"other words","body":"b","path":"a.sh","line":10,"side":"RIGHT","suggestion":"x=1"}]}' > "$w/norm-cursor.json"
+  reviewers_merge "$w/plan.json" "$w" "$w/out9.json" "$w/final9.json" >/dev/null 2>&1 || return 1
+  eq "1 10 x=1" "$(jq -r '[.findings[] | select(.kind == "yap")] | "\(length) \(.[0].line) \(.[0].suggestion)"' "$w/out9.json")" || return 1
+  grep -qF '`a.sh:36-40` block' <<<"$(jq -r '.findings[] | select(.kind == "yap") | .body' "$w/out9.json")" || { echo "a same-reviewer cut or its start line was lost"; return 1; }
+  ! grep -qF ':null' <<<"$(jq -r '.findings[].body' "$w/out8.json")" || { echo "a lineless cut got a null anchor"; return 1; }
+)
 
 test_normalize_drops_inverted_range() {
   setup
@@ -3337,6 +3389,7 @@ t "findings: validate allows verdict words" test_validate_no_longer_gates_verdic
 t "findings: drop inverted range"        test_normalize_drops_inverted_range
 t "prior findings: decline phrases"      test_prior_findings_declines
 t "fixed: kept, merged across reviewers" test_fixed_prior_is_kept_and_merged
+t "merge: the cap keeps a bug over a comment cut" test_merge_cap_keeps_a_bug_over_a_comment_cut
 t "fixed: reply only for listed ids"     test_fixed_replies_only_for_listed_ids
 t "findings: extract from prose"         test_findings_extract_from_fenced_prose
 t "findings: prose on the same line"     test_findings_extract_prose_on_same_line
