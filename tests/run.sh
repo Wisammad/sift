@@ -1250,12 +1250,21 @@ _verify_answer() { # _verify_answer <results-json>
 test_max_findings_counts_only_checked_findings() (
   setup; _verify_fixture; trap teardown EXIT
   cfg_set '.maxFindings = 1'
+  . "$ROOT/lib/reviewers.sh"
+  echo '{"independent":true,"reviewers":[{"provider":"codex"}]}' > "$w/plan.json"; echo '{"ok":true}' > "$w/meta-codex.json"
+  findings_normalize "$w/norm.json" "$w/norm-codex.json" || return 1
+  reviewers_merge "$w/plan.json" "$w" "$w/norm.json" "$w/final.json" >/dev/null || return 1
   _verify_answer '[{"id":"c1","verdict":"refuted","severity":"P0","evidence":"a.txt:1 guards it"},
     {"id":"c2","verdict":"confirmed","severity":"P2","evidence":"a.txt:1"},
     {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"a.txt:1"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
-  eq '["cc"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
+  eq '["Third"]' "$(jq -c '[.findings[].title]' "$w/norm.json")" || return 1
   grep -q 'maxFindings is 1: 1 checked finding(s) not posted' "$w/log" || { cat "$w/log"; return 1; }
+  jq '. + .' "$w/dropped.json" > "$w/dropped2.json"
+  . "$ROOT/lib/render.sh"
+  echo '{"inline":[],"demoted":[]}' > "$w/split.json"; echo '[]' > "$w/files.json"
+  render_review_body "$w/norm.json" "$w/split.json" 7 abc main claude m me "$w/files.json" COMMENT '' "$w/dropped2.json" > "$w/body.md"
+  grep -qxF -- '- and 1 more, not listed' "$w/body.md" || { cat "$w/body.md"; return 1; }
 )
 
 test_verifier_drops_only_refuted() (
@@ -1611,6 +1620,7 @@ test_graph_off_by_default_and_not_in_the_prompt() (
   # an older config gains the keys without losing its own values
   jq -c '. + {maxFindings: 3} | del(.graph)' "$CONFIG" > "$CONFIG.old" && mv "$CONFIG.old" "$CONFIG"
   cfg_backfill_defaults
+  eq "" "$(jq -r '.verifier.model' "$CONFIG")" || return 1
   eq "false 20000 3" "$(jq -r '"\(.graph.enabled) \(.graph.maxBytes) \(.maxFindings)"' "$CONFIG")" || return 1
   # the engine only builds it when enabled; off means codegraph is never called
   grep -qF "graph_on=\"\$(cfg_get '.graph.enabled' false)\"" "$ROOT/lib/engine.sh" \

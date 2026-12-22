@@ -14,7 +14,7 @@ sift_default_config() {
     "opencode": { "model": "$SIFT_OPENCODE_DEFAULT_MODEL", "bin": "" }
   },
   "providerFallback": [],
-  "verifier": { "model": "$SIFT_VERIFIER_DEFAULT_MODEL" },
+  "verifier": { "model": "" },
   "timeoutSecs": 900,
   "maxFindings": 25,
   "maxDiffBytes": 400000,

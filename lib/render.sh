@@ -197,7 +197,8 @@ render_review_body() {
   # What the verifier refuted or could not confirm: disclosed, never posted as a finding.
   if [ -s "$dropped" ] && [ "$(jq 'length' "$dropped")" -gt 0 ]; then
     printf '<details><summary>%s candidate(s) the verifier dropped</summary>\n\n' "$(jq 'length' "$dropped")"
-    jq -r '.[] | "- **\(.title | gsub("[\n\r]+"; " "))** — \(.verdict): \(.evidence | gsub("[\n\r]+"; " "))"' "$dropped"
+    jq -r --argjson max "$(cfg_get '.maxFindings' 25)" '(.[0:$max][] | "- **\(.title | gsub("[\n\r]+"; " "))** — \(.verdict): \(.evidence | gsub("[\n\r]+"; " "))"),
+      (if length > $max then "- and \(length - $max) more, not listed" else empty end)' "$dropped"
     printf '\n</details>\n\n'
   fi
 
