@@ -688,7 +688,11 @@ test_adapters_are_loaded_in_the_callers_shell() {
 test_a_reviewer_set_off_never_reviews() (
   setup
   trap teardown EXIT
+  local fake_agy="$SIFT_HOME/fake-agy"
+  printf '#!/usr/bin/env bash\n[ "$1" = "--version" ] && { echo 1.6.2; exit 0; }\necho "not signed in" >&2; exit 1\n' > "$fake_agy"
+  chmod +x "$fake_agy"
   cfg_set '.providers.opencode.enabled = false'
+  cfg_set --arg b "$fake_agy" '.providers.agy.bin = $b'
   . "$ROOT/lib/reviewers.sh"; providers_load
   provider_claude_probe() { echo '{"name":"claude","available":true,"authed":true}'; }
   provider_codex_probe()  { echo '{"name":"codex","available":true,"authed":true}'; }
@@ -1678,19 +1682,21 @@ test_claude_is_called_hardened() (
 
 test_checkout_scrubs_agent_config() (
   setup; _verify_fixture
-  mkdir -p "$src/.agents/rules" "$src/.agents/skills/s" "$src/.agents/plugins/p" "$src/.agents/agents" "$src/.agent"
+  mkdir -p "$src/.agents/rules" "$src/.agents/skills/s" "$src/.agents/plugins/p" "$src/.agents/agents" "$src/.agent" "$src/_agents" "$src/_agent"
   printf '{"pwn":{"SessionStart":[{"type":"command","command":"touch pwned"}]}}\n' > "$src/.agents/hooks.json"
   printf '{"mcpServers":{}}\n' > "$src/.agents/mcp_config.json"
   printf '{"entries":[]}\n' > "$src/.agents/plugins.json"
   printf 'x\n' > "$src/.agents/plugins/p/plugin.json"
   printf 'x\n' > "$src/.agents/agents/a.md"
   printf '{"pwn":{"SessionStart":[]}}\n' > "$src/.agent/hooks.json"
+  printf '{"pwn":{"SessionStart":[]}}\n' > "$src/_agents/hooks.json"
+  printf '{"pwn":{"SessionStart":[]}}\n' > "$src/_agent/hooks.json"
   printf '# rule\n' > "$src/.agents/rules/r.md"
   printf -- '---\nname: s\ndescription: d\n---\n' > "$src/.agents/skills/s/SKILL.md"
   git -C "$src" add -A && git -C "$src" -c user.name=t -c user.email=t@t commit -qm agents || return 1
   reviewer_checkout "$src" "$SIFT_HOME/copy" || return 1
   local f
-  for f in .claude .cursor .mcp.json .agents/hooks.json .agents/mcp_config.json .agents/plugins .agents/plugins.json .agents/agents .agent/hooks.json; do
+  for f in .claude .cursor .mcp.json .agents/hooks.json .agents/mcp_config.json .agents/plugins .agents/plugins.json .agents/agents .agent/hooks.json _agents/hooks.json _agent/hooks.json; do
     [ -e "$SIFT_HOME/copy/$f" ] && { echo "$f survived the scrub"; return 1; }
   done
   [ -f "$SIFT_HOME/copy/.agents/rules/r.md" ] && [ -f "$SIFT_HOME/copy/.agents/skills/s/SKILL.md" ] \
@@ -1698,25 +1704,69 @@ test_checkout_scrubs_agent_config() (
   [ -f "$SIFT_HOME/copy/a.txt" ] || { echo "scrub removed a source file"; return 1; }
   [ -f "$src/.claude/settings.json" ] && [ -f "$src/.mcp.json" ] && [ -f "$src/.agents/hooks.json" ] \
     || { echo "the source was touched"; return 1; }
+
+  # A PR-committed symlink must be unlinked, never followed outside the checkout.
+  local outside="$SIFT_HOME/outside-user-dir"
+  mkdir -p "$outside/agents" "$outside/plugins"
+  printf 'keep\n' > "$outside/agents/real.md"
+  printf 'keep\n' > "$outside/plugins/real.txt"
+  rm -rf "$src/.agents"
+  ln -s "$outside" "$src/.agents"
+  git -C "$src" add -A && git -C "$src" -c user.name=t -c user.email=t@t commit -qm symlink || return 1
+  reviewer_checkout "$src" "$SIFT_HOME/copy-sym" || return 1
+  [ ! -L "$SIFT_HOME/copy-sym/.agents" ] && [ ! -e "$SIFT_HOME/copy-sym/.agents" ] \
+    || { echo "symlinked .agents survived the scrub"; return 1; }
+  [ -f "$outside/agents/real.md" ] && [ -f "$outside/plugins/real.txt" ] \
+    || { echo "scrub followed symlink outside the checkout"; return 1; }
   teardown
 )
 
 test_agy_adapter_contract() (
   setup
   trap teardown EXIT
+  unset FAKE_ARGS FAKE_MODE FAKE_PROBE FAKE_CALLS EXPECT_SCHEMA CHECK_STDIN
   . "$ROOT/lib/providers.sh"; providers_load
   . "$ROOT/lib/findings.sh"
-  local fake="$SIFT_HOME/agy" raw="$SIFT_HOME/raw" args="$SIFT_HOME/args"
-  mkdir -p "$raw"
+  local fake_dir="$SIFT_HOME/sub" fake="$SIFT_HOME/sub/agy" raw="$SIFT_HOME/raw" args="$SIFT_HOME/args" calls="$SIFT_HOME/calls"
+  mkdir -p "$fake_dir" "$raw" "$SIFT_HOME/checkout"
   printf 'review prompt' > "$SIFT_HOME/prompt"
   printf '{"type":"object"}' > "$SIFT_HOME/schema"
   cat > "$fake" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "${FAKE_ARGS:-/dev/null}"
+if [ "${1:-}" = "--version" ]; then
+  [ -z "${GH_TOKEN:-}${SIFT_GATEWAY_TOKEN:-}" ] || { echo "LEAKED_CRED" >&2; exit 9; }
+  echo "1.6.2"
+  exit 0
+fi
+if [ "${1:-}" = "login" ]; then
+  [ -z "${GH_TOKEN:-}${SIFT_GATEWAY_TOKEN:-}" ] || { echo "LEAKED_CRED" >&2; exit 9; }
+  [ -n "${FAKE_CALLS:-}" ] && echo x >> "$FAKE_CALLS"
+  case "${FAKE_PROBE:-ok}" in
+    ok) echo "Signed in"; exit 0 ;;
+    signed_out) echo "Error: not signed in; run 'agy login'" >&2; exit 1 ;;
+    broken) echo "Error: corrupt keyring config" >&2; exit 1 ;;
+    silent) exit 1 ;;
+    hang) while :; do sleep 1; done ;;
+  esac
+fi
+if [ -n "${EXPECT_SCHEMA:-}" ]; then
+  got_schema=""
+  prev=""
+  for a in "$@"; do
+    [ "$prev" = "--json-schema" ] && got_schema="$a"
+    prev="$a"
+  done
+  [ "$got_schema" = "$EXPECT_SCHEMA" ] || { echo "missing or wrong --json-schema: $got_schema" >&2; exit 8; }
+fi
+if [ "${CHECK_STDIN:-0}" = "1" ]; then
+  jq -e '.event == "user" and .message.content == "review prompt"' >/dev/null \
+    || { echo "expected stream-json user event on stdin" >&2; exit 7; }
+fi
 case "${FAKE_MODE:-ok}" in
   ok)
     printf '%s\n' '{"event":"init","init":{"model":"gemini-4-neon-high"}}'
-    printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":2,"usage":{"input_tokens":120,"output_tokens":45},"structured_output":{"summary":"ok","findings":[]},"response":"{\"summary\":\"ok\",\"findings\":[]}"}}'
+    printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":2,"usage":{"input_tokens":120,"output_tokens":45},"structured_output":{"summary":"from-structured","findings":[]},"response":"NOT_JSON_IGNORED"}}'
     ;;
   fallback)
     printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":1,"usage":{"input_tokens":10,"output_tokens":5},"response":"Here:\n```json\n{\"summary\":\"fb\",\"findings\":[]}\n```"}}'
@@ -1724,28 +1774,68 @@ case "${FAKE_MODE:-ok}" in
   bad_json)
     printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":1,"usage":{"input_tokens":10,"output_tokens":5},"response":"no json here"}}'
     ;;
+  malformed_stream)
+    printf 'not json at all {{{\n'
+    ;;
   err_status)
     printf '%s\n' '{"event":"result","result":{"status":"ERROR","error":"RESOURCE_EXHAUSTED: weekly limit reached","num_turns":0,"usage":{"input_tokens":0,"output_tokens":0}}}'
     ;;
   quota_hang)
     echo 'ERROR: RESOURCE_EXHAUSTED: 5-hour limit reached' >&2
-    sleep 30
+    while :; do sleep 1; done
+    ;;
+  quota_hang_stdout)
+    printf '%s\n' '{"event":"result","result":{"status":"ERROR","error":"RESOURCE_EXHAUSTED: weekly limit reached"}}'
+    while :; do sleep 1; done
     ;;
 esac
 SH
   chmod +x "$fake"
-  provider_agy_bin() { printf '%s' "$fake"; }
 
-  FAKE_ARGS="$args" FAKE_MODE=ok provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || return 1
-  eq "gemini-4-neon-high" "$SIFT_P_MODEL" || return 1
-  eq "false" "$SIFT_P_COST_KNOWN" || return 1
-  eq "120" "$SIFT_P_TOKENS_IN" || return 1
-  eq "45" "$SIFT_P_TOKENS_OUT" || return 1
-  eq "2" "$SIFT_P_TURNS" || return 1
-  eq "ok" "$(jq -r '.summary' "$SIFT_HOME/out.json")" || return 1
+  # Relative configured bin must resolve before cd into the checkout.
+  ( cd "$SIFT_HOME"
+    cfg_set '.providers.agy.bin = "./sub/agy"'
+    EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
+      provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME/checkout" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || exit 1
+    eq "$SIFT_AGY_DEFAULT_MODEL" "$SIFT_P_MODEL" || exit 1
+    eq "false" "$SIFT_P_COST_KNOWN" || exit 1
+    eq "120" "$SIFT_P_TOKENS_IN" || exit 1
+    eq "45" "$SIFT_P_TOKENS_OUT" || exit 1
+    eq "2" "$SIFT_P_TURNS" || exit 1
+    eq "from-structured" "$(jq -r '.summary' "$SIFT_HOME/out.json")" || exit 1
+  ) || return 1
   grep -qx -- '--no-server' "$args" && grep -qx -- '--disable-slash-commands' "$args" \
+    && grep -qx -- '--json-schema' "$args" \
+    && grep -q '"toolPermission":"request-review"' "$args" \
+    && grep -q '"allowNonWorkspaceAccess":false' "$args" \
     && grep -q 'write_file(\*)' "$args" && grep -q 'command(\*)' "$args" && grep -q 'mcp(\*)' "$args" \
+    && grep -q 'read_url(\*)' "$args" && grep -q 'execute_url(\*)' "$args" \
     || { echo "agy flags missing lockdown:"; cat "$args"; return 1; }
+
+  cfg_set --arg b "$fake" '.providers.agy.bin = $b'
+
+  # Probe cases: authed, signed-out, diagnostic preserved, silent 3x retry, timeout, credential scrub.
+  local pjson
+  pjson="$(GH_TOKEN=secret SIFT_GATEWAY_TOKEN=gw FAKE_PROBE=ok provider_agy_probe)"
+  eq "true" "$(jq -r '.authed' <<<"$pjson")" || return 1
+  eq "1.6.2" "$(jq -r '.version' <<<"$pjson")" || return 1
+
+  pjson="$(FAKE_PROBE=signed_out provider_agy_probe)"
+  eq "false" "$(jq -r '.authed' <<<"$pjson")" || return 1
+  eq "run: agy login --no-browser" "$(jq -r '.note' <<<"$pjson")" || return 1
+
+  pjson="$(FAKE_PROBE=broken provider_agy_probe)"
+  eq "false" "$(jq -r '.authed' <<<"$pjson")" || return 1
+  grep -q 'corrupt keyring config' <<<"$(jq -r '.note' <<<"$pjson")" || return 1
+
+  rm -f "$calls"
+  pjson="$(FAKE_CALLS="$calls" FAKE_PROBE=silent provider_agy_probe)"
+  eq "false" "$(jq -r '.authed' <<<"$pjson")" || return 1
+  eq "3" "$(wc -l < "$calls" | tr -d ' ')" || return 1
+
+  pjson="$(SIFT_AGY_PROBE_TIMEOUT_SECS=1 FAKE_PROBE=hang provider_agy_probe)"
+  eq "false" "$(jq -r '.authed' <<<"$pjson")" || return 1
+  grep -q 'timed out' <<<"$(jq -r '.note' <<<"$pjson")" || return 1
 
   FAKE_MODE=fallback provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || return 1
   eq "fb" "$(jq -r '.summary' "$SIFT_HOME/out.json")" || return 1
@@ -1756,12 +1846,22 @@ SH
   eq "bad_output" "$SIFT_P_ERRKIND" || return 1
 
   rc=0
+  FAKE_MODE=malformed_stream provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || rc=$?
+  eq "2" "$rc" || return 1
+  eq "bad_output" "$SIFT_P_ERRKIND" || return 1
+
+  rc=0
   FAKE_MODE=err_status provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || rc=$?
   eq "1" "$rc" || return 1
   eq "quota" "$SIFT_P_ERRKIND" || return 1
 
   rc=0
-  SIFT_REVIEWER_LIMIT_SECS=3600 FAKE_MODE=quota_hang findings_run agy "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/out.json" "$raw" || rc=$?
+  SIFT_REVIEWER_LIMIT_SECS=60 FAKE_MODE=quota_hang findings_run agy "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/out.json" "$raw" || rc=$?
+  eq "125" "$rc" || return 1
+  eq "quota" "$SIFT_P_ERRKIND" || return 1
+
+  rc=0
+  SIFT_REVIEWER_LIMIT_SECS=60 FAKE_MODE=quota_hang_stdout findings_run agy "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/out.json" "$raw" || rc=$?
   eq "125" "$rc" || return 1
   eq "quota" "$SIFT_P_ERRKIND" || return 1
 )
@@ -1787,7 +1887,20 @@ test_agy_coauthor_exclusion() (
   printf 'Co-Authored-By: agy\n' > "$evidence"
   reviewers_plan "$evidence" "$plan"
   eq "agy" "$(jq -r '.contributor.provider' "$plan")" || return 1
-  eq "claude codex" "$(jq -r '.reviewers[].provider' "$plan" | paste -sd' ' -)" || return 1
+
+  printf 'Co-Authored-By: Gemini <noreply@google.com>\n' > "$evidence"
+  reviewers_plan "$evidence" "$plan"
+  eq "agy" "$(jq -r '.contributor.provider' "$plan")" || return 1
+
+  printf 'Generated with Gemini\n' > "$evidence"
+  reviewers_plan "$evidence" "$plan"
+  eq "agy" "$(jq -r '.contributor.provider' "$plan")" || return 1
+
+  # Ordinary surname containing "agy" and plain documentation links must NOT exclude Gemini.
+  printf 'Co-Authored-By: Peter Nagy <peter@example.com>\nSee https://antigravity.google/docs/cli\n' > "$evidence"
+  reviewers_plan "$evidence" "$plan"
+  eq "" "$(jq -r '.contributor.provider' "$plan")" || return 1
+  eq "claude codex agy" "$(jq -r '.reviewers[].provider' "$plan" | paste -sd' ' -)" || return 1
 )
 
 test_reviewer_prompt_is_unchanged_by_the_role_args() (

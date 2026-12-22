@@ -28,7 +28,7 @@ reviewers_plan() {
       codex)  pattern='co-authored-by:.*(codex|openai)|noreply@openai\.com|generated (with|by).*codex|written by codex' ;;
       cursor) pattern='co-authored-by:.*cursor|cursor(agent)?@|generated (with|by).*cursor|made with cursor' ;;
       opencode) pattern='co-authored-by:.*opencode|generated (with|by).*opencode|opencode\.ai' ;;
-      agy)      pattern='co-authored-by:.*(agy|antigravity)|generated (with|by).*(agy|antigravity)|antigravity\.google' ;;
+      agy)      pattern='co-authored-by:.*((^|[^[:alpha:]])agy([^[:alpha:]]|$)|antigravity|antigravity\.google|gemini)|generated (with|by).*((^|[^[:alpha:]])agy([^[:alpha:]]|$)|antigravity|gemini)' ;;
     esac
     n="$(grep -Eic "$pattern" "$evidence" 2>/dev/null || true)"; n="${n:-0}"
     counts="$(printf '%s' "$counts" | jq -c --arg p "$p" --argjson n "$n" '. + {($p):$n}')"
@@ -182,12 +182,12 @@ reviewers_timings() {
 reviewer_scrub() {
   local f d
   for f in .mcp.json .claude .cursor .codex .opencode opencode.json opencode.jsonc .gemini; do
-    rm -rf "${1:?}/$f"
+    rm -rf "${1:?}/$f" || return 1
   done
-  # Antigravity runs workspace hooks, MCP servers, plugins and agents from .agents/ (and legacy spellings)
-  # while .agents/rules and .agents/skills stay intact as review text.
   for d in .agents .agent _agents _agent; do
-    rm -rf "${1:?}/$d/hooks.json" "${1:?}/$d/mcp_config.json" "${1:?}/$d/agents" "${1:?}/$d/agents.json" "${1:?}/$d"/plugins*
+    # Unlink symlinks directly so rm -rf never traverses outside the checkout.
+    if [ -L "${1:?}/$d" ]; then rm -f "${1:?}/$d" || return 1; continue; fi
+    rm -rf "${1:?}/$d/hooks.json" "${1:?}/$d/mcp_config.json" "${1:?}/$d/agents" "${1:?}/$d/agents.json" "${1:?}/$d"/plugins* || return 1
   done
 }
 
@@ -199,7 +199,7 @@ reviewer_checkout() {
     rmdir "$dest" 2>/dev/null || true
     git clone --quiet --shared --no-checkout "$source" "$dest" >/dev/null 2>&1 \
       && git -C "$dest" checkout --quiet --detach "$sha" >/dev/null 2>&1 \
-      && { reviewer_scrub "$dest"; return 0; }
+      && reviewer_scrub "$dest" && return 0
     return 1   # a git source that will not clone is a failure: an empty copy would read as "no such code"
   fi
   # Diff-only fallback (the source is not a repo): the prompt holds the complete review input.

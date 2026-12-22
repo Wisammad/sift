@@ -45,7 +45,7 @@ sift_tree_pids() {   # <pid> and every process under it
 # 5 s and stops the run at the first out-of-usage line: 125, with that line as the reason,
 # so the reviewer is skipped in seconds instead of after the hour.
 sift_wait_limited() {
-  local pid="$1" err="${2:-}" flag="${RUNTMP:-/tmp}/.limit-$1" dog rc
+  local pid="$1" err="${2:-}" jout="${3:-}" flag="${RUNTMP:-/tmp}/.limit-$1" dog rc
   rm -f "$flag" "$flag.why"
   ( left="$SIFT_REVIEWER_LIMIT_SECS"
     while [ "$left" -gt 0 ]; do
@@ -53,6 +53,10 @@ sift_wait_limited() {
       sleep "$step" || exit 0
       left=$((left - step))
       [ -n "$err" ] && sift_quota_line "$err" > "$flag.why" && break
+      if [ -n "$jout" ] && [ -s "$jout" ]; then
+        jq -Rr 'fromjson? | select(.event == "result" and .result.status != "SUCCESS") | .result.error // empty' \
+          "$jout" 2>/dev/null | sift_quota_line /dev/stdin > "$flag.why" && break
+      fi
     done
     # The flag says why: empty is the hour limit, a line is the usage limit.
     mv "$flag.why" "$flag" 2>/dev/null || : > "$flag"
