@@ -66,20 +66,25 @@ while [ "$#" -gt 0 ]; do
   if [ "$1" = --output-last-message ]; then shift; last="$1"; fi
   shift
 done
-[ "$(cat)" = 'review input' ] || exit 9
+stdin_data="$(cat)"
+case "$stdin_data" in
+  'review input'|'{"event":"user","message":{"content":"review input"}}') ;;
+  *) exit 9 ;;
+esac
 [ -n "${FAKE_CALLS:-}" ] && echo x >> "$FAKE_CALLS"
 [ "${FAKE_IGNORE_TERM:-0}" = 1 ] && trap '' TERM
 [ "${FAKE_QUOTA_HANG:-0}" = 1 ] && echo 'level=ERROR error.error="AI_APICallError: Free usage limit reached. Subscribe to keep going"' >&2
 sleep "${FAKE_SLEEP:-2}"
 if [ "${FAKE_REVIEW_FAIL:-0}" = 1 ]; then echo 'quota exhausted' >&2; exit 1; fi
 [ -z "$last" ] || printf '{"findings":[]}' > "$last"
-printf '%s\n' '{"structured_output":{"findings":[]},"result":"{\"findings\":[]}"}'
+printf '%s\n' '{"status":"SUCCESS","structured_output":{"findings":[]},"result":"{\"findings\":[]}","response":"{\"findings\":[]}"}'
 SH
   chmod +x "$fake"
   provider_claude_bin() { printf '%s' "$fake"; }
   provider_codex_bin() { printf '%s' "$fake"; }
   provider_cursor_bin() { printf '%s' "$fake"; }
-  for p in claude codex cursor; do
+  provider_agy_bin() { printf '%s' "$fake"; }
+  for p in claude codex cursor agy; do
     "provider_${p}_review" "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out" "$raw" || return 1
     jq -e '.findings == []' "$SIFT_HOME/out" >/dev/null || return 1
   done
@@ -645,7 +650,7 @@ test_adapters_are_loaded_in_the_callers_shell() {
   . "$ROOT/lib/providers.sh"
   providers_load
   local p
-  for p in claude codex cursor; do
+  for p in claude codex cursor opencode agy; do
     command -v "provider_${p}_review" >/dev/null 2>&1 || { echo "provider_${p}_review not defined"; return 1; }
     command -v "provider_${p}_probe"  >/dev/null 2>&1 || { echo "provider_${p}_probe not defined"; return 1; }
   done
@@ -658,11 +663,16 @@ test_adapters_are_loaded_in_the_callers_shell() {
 test_a_reviewer_set_off_never_reviews() (
   setup
   trap teardown EXIT
+  local fake_agy="$SIFT_HOME/fake-agy"
+  printf '#!/usr/bin/env bash\n[ "$1" = "--version" ] && { echo 1.6.2; exit 0; }\necho "not signed in" >&2; exit 1\n' > "$fake_agy"
+  chmod +x "$fake_agy"
   cfg_set '.providers.opencode.enabled = false'
+  cfg_set --arg b "$fake_agy" '.providers.agy.bin = $b'
   . "$ROOT/lib/reviewers.sh"; providers_load
   provider_claude_probe() { echo '{"name":"claude","available":true,"authed":true}'; }
   provider_codex_probe()  { echo '{"name":"codex","available":true,"authed":true}'; }
   provider_cursor_probe() { echo '{"name":"cursor","available":true,"authed":true}'; }
+  provider_agy_probe()    { echo '{"name":"agy","available":false,"authed":false}'; }
   local evidence="$SIFT_HOME/evidence" plan="$SIFT_HOME/plan.json" out
   echo 'ordinary human commit' > "$evidence"
   reviewers_plan "$evidence" "$plan"
@@ -681,6 +691,10 @@ test_a_reviewer_set_off_never_reviews() (
 test_doctor_lists_reviewers_with_none_off() (
   setup
   trap teardown EXIT
+  local fake_agy="$SIFT_HOME/fake-agy"
+  printf '#!/usr/bin/env bash\n[ "$1" = "--version" ] && { echo 1.6.2; exit 0; }\necho "not signed in" >&2; exit 1\n' > "$fake_agy"
+  chmod +x "$fake_agy"
+  cfg_set --arg b "$fake_agy" '.providers.agy.bin = $b'
   . "$ROOT/lib/providers.sh"
   ( set -u; unset SIFT_PROVIDERS_OFF; providers_report >/dev/null ) || { echo "doctor failed with no reviewer off"; return 1; }
 )
@@ -695,6 +709,7 @@ test_reviewer_routing_from_contributor_signatures() (
   provider_codex_probe()  { echo '{"name":"codex","available":true,"authed":true}'; }
   provider_cursor_probe() { echo '{"name":"cursor","available":true,"authed":true}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
 
   echo 'Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>' > "$evidence"
   reviewers_plan "$evidence" "$plan"
@@ -753,6 +768,7 @@ test_reviewers_start_in_parallel() (
   provider_codex_probe()  { echo '{"available":true,"authed":true}'; }
   provider_cursor_probe() { echo '{"available":true,"authed":true}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
   findings_run() {
     local p="$1" out="$4" i=0
     printf '%s:%s\n' "$p" "$3" >> "$starts"
@@ -863,6 +879,7 @@ test_every_contributor_is_excluded() (
   provider_codex_probe()  { echo '{"name":"codex","available":true,"authed":true}'; }
   provider_cursor_probe() { echo '{"name":"cursor","available":true,"authed":true}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
 
   # Two agents co-authored this branch. Excluding only the top scorer sent the
   # review straight back to the other one — and on a tie the "top" scorer was
@@ -888,6 +905,7 @@ test_all_agents_contributed_is_disclosed() (
   provider_codex_probe()  { echo '{"name":"codex","available":true,"authed":true}'; }
   provider_cursor_probe() { echo '{"name":"cursor","available":true,"authed":true}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
 
   # Nothing independent is available. Reviewing anyway is right — silently
   # calling the result independent is not.
@@ -917,6 +935,7 @@ test_no_signature_plan_still_respects_availability() (
   provider_codex_probe()  { echo '{"name":"codex","available":true,"authed":true}'; }
   provider_cursor_probe() { echo '{"name":"cursor","available":false,"authed":false}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
 
   echo 'ordinary human commit' > "$evidence"
   reviewers_plan "$evidence" "$plan"
@@ -934,6 +953,7 @@ test_contributor_signal_strips_backticks() (
   provider_codex_probe()  { echo '{"name":"codex","available":true,"authed":true}'; }
   provider_cursor_probe() { echo '{"name":"cursor","available":true,"authed":true}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
   # The signal is the PR title/body/branch/commit text, which the PR author
   # controls. render.sh wraps it in one backtick span; an embedded backtick
   # closes that span early and lets the rest render as live Markdown inside a
@@ -957,6 +977,7 @@ test_independent_reviewer_must_be_installed() (
   provider_codex_probe()  { echo '{"name":"codex","available":false,"authed":false}'; }
   provider_cursor_probe() { echo '{"name":"cursor","available":false,"authed":false}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
 
   printf 'Co-Authored-By: Claude <noreply@anthropic.com>\n' > "$evidence"
   reviewers_plan "$evidence" "$plan"
@@ -980,6 +1001,7 @@ test_independent_and_available_reviewer_is_used() (
   provider_codex_probe()  { echo '{"name":"codex","available":true,"authed":true}'; }
   provider_cursor_probe() { echo '{"name":"cursor","available":false,"authed":false}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
 
   printf 'Co-Authored-By: Claude <noreply@anthropic.com>\n' > "$evidence"
   reviewers_plan "$evidence" "$plan"
@@ -997,6 +1019,7 @@ test_reviewers_survive_one_failure() (
   # cursor missing — exactly the two-CLI machine this feature ships onto.
   provider_cursor_probe() { echo '{"available":false,"authed":false,"note":"cursor-agent not installed"}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
   findings_run() {
     local p="$1" out="$4"
     printf '{"summary":"%s review","findings":[{"id":"x","severity":"P0","kind":"bug","title":"Real bug","body":"%s found it","path":"a.ts","line":3}],"intent_note":null}\n' "$p" "$p" > "$out"
@@ -1025,6 +1048,7 @@ test_zero_reviewers_is_still_a_failure() (
   provider_codex_probe()  { echo '{"available":false,"authed":false,"note":"no codex"}'; }
   provider_cursor_probe() { echo '{"available":false,"authed":false,"note":"no cursor"}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
   cat > "$work/plan.json" <<'JSON'
 {"reviewers":[{"provider":"codex","label":"OpenAI Codex","modelOverride":""},{"provider":"cursor","label":"Cursor","modelOverride":""}]}
 JSON
@@ -1046,6 +1070,7 @@ test_reviewers_fallback_to_spare_provider() (
   provider_codex_probe()   { echo '{"available":true,"authed":true}'; }
   provider_cursor_probe()  { echo '{"available":true,"authed":true}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
   findings_run() {
     local p="$1" out="$4"
     case "$p" in
@@ -1082,6 +1107,7 @@ test_only_reviewer_is_the_whole_plan() (
   provider_codex_probe()  { echo '{"name":"codex","available":true,"authed":true}'; }
   provider_cursor_probe() { echo '{"name":"cursor","available":true,"authed":true}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
 
   echo 'ordinary human commit' > "$evidence"
   SIFT_ONLY_REVIEWER=cursor reviewers_plan "$evidence" "$plan"
@@ -1109,6 +1135,7 @@ test_only_reviewer_gets_no_spare() (
   provider_codex_probe()   { echo '{"available":true,"authed":true}'; }
   provider_cursor_probe()  { echo '{"available":true,"authed":true}'; }
   provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe() { echo '{"name":"agy","available":false,"authed":false}'; }
   findings_run() { SIFT_P_ERRKIND=quota; SIFT_P_ERRMSG="out of usage"; return 1; }
   cat > "$work/plan.json" <<'JSON'
 {"contributor":{"detected":false,"provider":"","label":"","matches":0,"signal":""},"contributors":[],"independent":true,"note":"","reviewers":[{"provider":"codex","label":"OpenAI Codex","modelOverride":""}]}
@@ -1677,14 +1704,248 @@ test_claude_is_called_hardened() (
 
 test_checkout_scrubs_agent_config() (
   setup; _verify_fixture
+  mkdir -p "$src/.agents/rules" "$src/.agents/skills/s" "$src/.agents/Plugins/p" "$src/.agents/agents" "$src/.agent" "$src/_agents"
+  printf '{"pwn":{"SessionStart":[{"type":"command","command":"touch pwned"}]}}\n' > "$src/.agents/hooks.json"
+  printf '{"mcpServers":{}}\n' > "$src/.agents/mcp_config.json"
+  printf '{"entries":[]}\n' > "$src/.agents/Plugins.json"
+  printf 'x\n' > "$src/.agents/Plugins/p/plugin.json"
+  printf 'x\n' > "$src/.agents/agents/a.md"
+  printf '{}\n' > "$src/.agents/agents.json"
+  printf '{"pwn":{"SessionStart":[]}}\n' > "$src/.agent/hooks.json"
+  printf '{"pwn":{"SessionStart":[]}}\n' > "$src/_agents/hooks.json"
+  printf '#compdef agent\n' > "$src/_agent"
+  printf '# rule\n' > "$src/.agents/rules/r.md"
+  printf -- '---\nname: s\ndescription: d\n---\n' > "$src/.agents/skills/s/SKILL.md"
+  git -C "$src" add -A && git -C "$src" -c user.name=t -c user.email=t@t commit -qm agents || return 1
   reviewer_checkout "$src" "$SIFT_HOME/copy" || return 1
   local f
-  for f in .claude .cursor .mcp.json; do
+  for f in .claude .cursor .mcp.json .agents/hooks.json .agents/mcp_config.json .agents/Plugins .agents/Plugins.json .agents/agents .agents/agents.json .agent/hooks.json _agents/hooks.json; do
     [ -e "$SIFT_HOME/copy/$f" ] && { echo "$f survived the scrub"; return 1; }
   done
+  [ -f "$SIFT_HOME/copy/_agent" ] || { echo "scrub removed plain file _agent"; return 1; }
+  [ -f "$SIFT_HOME/copy/.agents/rules/r.md" ] && [ -f "$SIFT_HOME/copy/.agents/skills/s/SKILL.md" ] \
+    || { echo "scrub removed .agents rules or skills"; return 1; }
   [ -f "$SIFT_HOME/copy/a.txt" ] || { echo "scrub removed a source file"; return 1; }
-  [ -f "$src/.claude/settings.json" ] && [ -f "$src/.mcp.json" ] || { echo "the source was touched"; return 1; }
+  [ -f "$src/.claude/settings.json" ] && [ -f "$src/.mcp.json" ] && [ -f "$src/.agents/hooks.json" ] \
+    || { echo "the source was touched"; return 1; }
+
+  local outside="$SIFT_HOME/outside-user-dir"
+  mkdir -p "$outside/agents" "$outside/plugins"
+  printf 'keep\n' > "$outside/agents/real.md"
+  printf 'keep\n' > "$outside/plugins/real.txt"
+  rm -rf "$src/.agents"
+  ln -s "$outside" "$src/.agents"
+  git -C "$src" add -A && git -C "$src" -c user.name=t -c user.email=t@t commit -qm symlink || return 1
+  reviewer_checkout "$src" "$SIFT_HOME/copy-sym" || return 1
+  [ ! -L "$SIFT_HOME/copy-sym/.agents" ] && [ ! -e "$SIFT_HOME/copy-sym/.agents" ] \
+    || { echo "symlinked .agents survived the scrub"; return 1; }
+  [ -f "$outside/agents/real.md" ] && [ -f "$outside/plugins/real.txt" ] \
+    || { echo "scrub followed symlink outside the checkout"; return 1; }
   teardown
+)
+
+test_agy_adapter_contract() (
+  setup
+  trap teardown EXIT
+  unset FAKE_ARGS FAKE_MODE FAKE_PROBE FAKE_CALLS EXPECT_SCHEMA CHECK_STDIN
+  . "$ROOT/lib/providers.sh"; providers_load
+  . "$ROOT/lib/findings.sh"
+  local fake_dir="$SIFT_HOME/sub" fake="$SIFT_HOME/sub/agy" raw="$SIFT_HOME/raw" args="$SIFT_HOME/args" calls="$SIFT_HOME/calls"
+  mkdir -p "$fake_dir" "$raw" "$SIFT_HOME/checkout"
+  printf 'review prompt' > "$SIFT_HOME/prompt"
+  printf '{"type":"object"}' > "$SIFT_HOME/schema"
+  cat > "$fake" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "${FAKE_ARGS:-/dev/null}"
+if [ "${1:-}" = "--version" ]; then
+  [ -z "${GH_TOKEN:-}${SIFT_GATEWAY_TOKEN:-}" ] || { echo "LEAKED_CRED" >&2; exit 9; }
+  echo "1.6.2"
+  exit 0
+fi
+if [ "${1:-}" = "login" ]; then
+  [ "${2:-}" = "--status" ] && [ "$#" -eq 2 ] || { echo "expected login --status, got: $*" >&2; exit 9; }
+  [ -z "${GH_TOKEN:-}${SIFT_GATEWAY_TOKEN:-}" ] || { echo "LEAKED_CRED" >&2; exit 9; }
+  [ -n "${FAKE_CALLS:-}" ] && echo x >> "$FAKE_CALLS"
+  case "${FAKE_PROBE:-ok}" in
+    ok) echo "Signed in"; exit 0 ;;
+    signed_out) echo "Error: not signed in; run 'agy login'" >&2; exit 1 ;;
+    broken) echo "Error: corrupt keyring config" >&2; exit 1 ;;
+    silent) exit 1 ;;
+    hang) while :; do sleep 1; done ;;
+  esac
+fi
+if [ -n "${EXPECT_CWD:-}" ]; then
+  [ "$PWD" = "$EXPECT_CWD" ] || { echo "wrong cwd: $PWD != $EXPECT_CWD" >&2; exit 8; }
+fi
+if [ -n "${EXPECT_SCHEMA:-}" ]; then
+  got_schema="" got_in="" got_out="" got_model="" got_settings=""
+  prev=""
+  for a in "$@"; do
+    case "$prev" in
+      --json-schema)   got_schema="$a" ;;
+      --input-format)  got_in="$a" ;;
+      --output-format) got_out="$a" ;;
+      --model)         got_model="$a" ;;
+      --settings)      got_settings="$a" ;;
+    esac
+    prev="$a"
+  done
+  [ "$got_schema" = "$EXPECT_SCHEMA" ] || { echo "missing or wrong --json-schema: $got_schema" >&2; exit 8; }
+  [ "$got_in" = "stream-json" ] && [ "$got_out" = "stream-json" ] \
+    || { echo "missing stream-json flags: in=$got_in out=$got_out" >&2; exit 8; }
+  [ -z "${EXPECT_MODEL:-}" ] || [ "$got_model" = "$EXPECT_MODEL" ] \
+    || { echo "missing or wrong --model: $got_model" >&2; exit 8; }
+  printf '%s' "$got_settings" | jq -e '
+    .toolPermission == "request-review" and .allowNonWorkspaceAccess == false and .agentMode == ""
+    and ((.permissions.deny | sort) == ["command(*)","execute_url(*)","mcp(*)","read_url(*)","write_file(*)"])
+  ' >/dev/null || { echo "missing or wrong --settings: $got_settings" >&2; exit 8; }
+fi
+if [ "${CHECK_STDIN:-0}" = "1" ]; then
+  jq -e '.event == "user" and .message.content == "review prompt"' >/dev/null \
+    || { echo "expected stream-json user event on stdin" >&2; exit 7; }
+fi
+case "${FAKE_MODE:-ok}" in
+  ok)
+    printf 'stray warning line before json\n'
+    printf '%s\n' '{"event":"init","init":{"model":"gemini-4-neon-high"}}'
+    printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":2,"usage":{"input_tokens":120,"output_tokens":45},"structured_output":{"summary":"from-structured","findings":[]},"response":"NOT_JSON_IGNORED"}}'
+    ;;
+  quota_in_text)
+    printf '%s\n' '{"event":"assistant","message":{"content":"Checking rate limit and quota handling"}}'
+    sleep 3
+    printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":1,"usage":{"input_tokens":10,"output_tokens":5},"structured_output":{"summary":"quota-text-ok","findings":[]}}}'
+    ;;
+  fallback)
+    printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":1,"usage":{"input_tokens":10,"output_tokens":5},"response":"Here:\n```json\n{\"summary\":\"fb\",\"findings\":[]}\n```"}}'
+    ;;
+  bad_json)
+    printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":1,"usage":{"input_tokens":10,"output_tokens":5},"response":"no json here"}}'
+    ;;
+  malformed_stream)
+    printf 'not json at all {{{\n'
+    ;;
+  err_status)
+    printf '%s\n' '{"event":"result","result":{"status":"ERROR","error":"RESOURCE_EXHAUSTED: weekly limit reached","num_turns":0,"usage":{"input_tokens":0,"output_tokens":0}}}'
+    ;;
+  quota_hang)
+    echo 'ERROR: RESOURCE_EXHAUSTED: 5-hour limit reached' >&2
+    while :; do sleep 1; done
+    ;;
+  quota_hang_stdout)
+    printf '%s\n' '{"event":"result","result":{"status":"ERROR","error":"RESOURCE_EXHAUSTED: weekly limit reached"}}'
+    printf '42\n'
+    while :; do sleep 1; done
+    ;;
+esac
+SH
+  chmod +x "$fake"
+
+  ( cd "$SIFT_HOME" || exit 1
+    cfg_set '.providers.agy.bin = "sub/agy"'
+    cfg_set '.providers.agy.model = "gemini-4-neon-xhigh"'
+    local expected_cwd; expected_cwd="$(cd "$SIFT_HOME/checkout" && pwd)"
+    CDPATH=. EXPECT_CWD="$expected_cwd" EXPECT_MODEL="gemini-4-neon-xhigh" EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
+      provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME/checkout" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "raw" || exit 1
+    eq "gemini-4-neon-xhigh" "$SIFT_P_MODEL" || exit 1
+    eq "false" "$SIFT_P_COST_KNOWN" || exit 1
+    eq "120" "$SIFT_P_TOKENS_IN" || exit 1
+    eq "45" "$SIFT_P_TOKENS_OUT" || exit 1
+    eq "2" "$SIFT_P_TURNS" || exit 1
+    eq "from-structured" "$(jq -r '.summary' "$SIFT_HOME/out.json")" || exit 1
+  ) || return 1
+  grep -qx -- '--no-server' "$args" && grep -qx -- '--disable-slash-commands' "$args" \
+    || { echo "agy flags missing lockdown:"; cat "$args"; return 1; }
+
+  cfg_set --arg b "$fake" '.providers.agy.bin = $b'
+
+  local pjson
+  pjson="$(RUNTMP="$SIFT_HOME/missing-tmp" GH_TOKEN=secret SIFT_GATEWAY_TOKEN=gw FAKE_PROBE=ok provider_agy_probe)"
+  eq "true" "$(jq -r '.authed' <<<"$pjson")" || return 1
+  eq "1.6.2" "$(jq -r '.version' <<<"$pjson")" || return 1
+
+  pjson="$(FAKE_PROBE=signed_out provider_agy_probe)"
+  eq "false" "$(jq -r '.authed' <<<"$pjson")" || return 1
+  eq "run: agy login --no-browser" "$(jq -r '.note' <<<"$pjson")" || return 1
+
+  pjson="$(FAKE_PROBE=broken provider_agy_probe)"
+  eq "false" "$(jq -r '.authed' <<<"$pjson")" || return 1
+  grep -q 'corrupt keyring config' <<<"$(jq -r '.note' <<<"$pjson")" || return 1
+
+  rm -f "$calls"
+  pjson="$(FAKE_CALLS="$calls" FAKE_PROBE=silent provider_agy_probe)"
+  eq "false" "$(jq -r '.authed' <<<"$pjson")" || return 1
+  eq "3" "$(wc -l < "$calls" | tr -d ' ')" || return 1
+
+  pjson="$(SIFT_AGY_PROBE_TIMEOUT_SECS=1 FAKE_PROBE=hang provider_agy_probe)"
+  eq "false" "$(jq -r '.authed' <<<"$pjson")" || return 1
+  grep -q 'timed out' <<<"$(jq -r '.note' <<<"$pjson")" || return 1
+
+  FAKE_MODE=fallback provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || return 1
+  eq "fb" "$(jq -r '.summary' "$SIFT_HOME/out.json")" || return 1
+
+  local rc=0
+  FAKE_MODE=bad_json provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || rc=$?
+  eq "2" "$rc" || return 1
+  eq "bad_output" "$SIFT_P_ERRKIND" || return 1
+
+  rc=0
+  FAKE_MODE=malformed_stream provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || rc=$?
+  eq "2" "$rc" || return 1
+  eq "bad_output" "$SIFT_P_ERRKIND" || return 1
+
+  rc=0
+  FAKE_MODE=err_status provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || rc=$?
+  eq "1" "$rc" || return 1
+  eq "quota" "$SIFT_P_ERRKIND" || return 1
+
+  rc=0
+  SIFT_REVIEWER_LIMIT_SECS=60 FAKE_MODE=quota_hang findings_run agy "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/out.json" "$raw" || rc=$?
+  eq "125" "$rc" || return 1
+  eq "quota" "$SIFT_P_ERRKIND" || return 1
+
+  rc=0
+  SIFT_REVIEWER_LIMIT_SECS=60 FAKE_MODE=quota_hang_stdout findings_run agy "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/out.json" "$raw" || rc=$?
+  eq "125" "$rc" || return 1
+  eq "quota" "$SIFT_P_ERRKIND" || return 1
+
+  SIFT_WATCHDOG_POLL_SECS=1 SIFT_REVIEWER_LIMIT_SECS=60 FAKE_MODE=quota_in_text provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "$raw" || return 1
+  eq "quota-text-ok" "$(jq -r '.summary' "$SIFT_HOME/out.json")" || return 1
+)
+
+test_agy_coauthor_exclusion() (
+  setup
+  trap teardown EXIT
+  . "$ROOT/lib/reviewers.sh"
+  local evidence="$SIFT_HOME/evidence" plan="$SIFT_HOME/plan.json"
+  provider_claude_probe()   { echo '{"name":"claude","available":true,"authed":true}'; }
+  provider_codex_probe()    { echo '{"name":"codex","available":true,"authed":true}'; }
+  provider_cursor_probe()   { echo '{"name":"cursor","available":false,"authed":false}'; }
+  provider_opencode_probe() { echo '{"name":"opencode","available":false,"authed":false}'; }
+  provider_agy_probe()      { echo '{"name":"agy","available":true,"authed":true}'; }
+
+  eq "Gemini" "$(reviewer_label agy)" || return 1
+  printf 'Co-Authored-By: Antigravity <noreply@antigravity.google>\n' > "$evidence"
+  reviewers_plan "$evidence" "$plan"
+  eq "agy" "$(jq -r '.contributor.provider' "$plan")" || return 1
+  eq "Gemini" "$(jq -r '.contributor.label' "$plan")" || return 1
+  eq "claude codex" "$(jq -r '.reviewers[].provider' "$plan" | paste -sd' ' -)" || return 1
+
+  printf 'Co-Authored-By: agy\n' > "$evidence"
+  reviewers_plan "$evidence" "$plan"
+  eq "agy" "$(jq -r '.contributor.provider' "$plan")" || return 1
+
+  printf 'Co-Authored-By: Gemini <noreply@google.com>\n' > "$evidence"
+  reviewers_plan "$evidence" "$plan"
+  eq "agy" "$(jq -r '.contributor.provider' "$plan")" || return 1
+
+  printf 'Generated with Gemini\n' > "$evidence"
+  reviewers_plan "$evidence" "$plan"
+  eq "agy" "$(jq -r '.contributor.provider' "$plan")" || return 1
+
+  printf 'Co-Authored-By: Peter Nagy <peter@example.com>\nCo-Authored-By: Alex Rivera <alex@geminilabs.example>\nSee https://antigravity.google/docs/cli\n' > "$evidence"
+  reviewers_plan "$evidence" "$plan"
+  eq "" "$(jq -r '.contributor.provider' "$plan")" || return 1
+  eq "claude codex agy" "$(jq -r '.reviewers[].provider' "$plan" | paste -sd' ' -)" || return 1
 )
 
 test_reviewer_prompt_is_unchanged_by_the_role_args() (
@@ -3195,7 +3456,7 @@ _local_fixture() {
     && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qam c1 || return 1
   printf 'x\nuncommitted\n' > "$lrepo/b.txt"; printf 'new\n' > "$lrepo/c.txt"
   printf 'ignored\n' > "$lrepo/skip.log"; printf '*.log\n' > "$lrepo/.gitignore"
-  cfg_set ".providers.claude.bin = \"$ROOT/tests/fixtures/bin/claude\" | .providers.codex.enabled = false | .providers.cursor.enabled = false | .providers.opencode.enabled = false"
+  cfg_set ".providers.claude.bin = \"$ROOT/tests/fixtures/bin/claude\" | .providers.codex.enabled = false | .providers.cursor.enabled = false | .providers.opencode.enabled = false | .providers.agy.enabled = false"
   export GH_FAKE_LOG="$SIFT_HOME/gh.log"; : > "$GH_FAKE_LOG"
   export FAKE_CLAUDE_REVIEW_PROMPT="$SIFT_HOME/review-prompt"
 }
@@ -3537,6 +3798,8 @@ t "close: prior-findings prefixes"       test_prior_findings_close_prefixes
 t "cursor: default is the latest grok fast" test_cursor_defaults_to_the_latest_grok_fast
 t "cursor: composer only once grok is out of usage" test_cursor_falls_back_to_composer_when_grok_is_out_of_usage
 t "opencode: log level spelled as the CLI wants" test_opencode_log_level_matches_the_cli
+t "agy: adapter contract, quota stop and fallback" test_agy_adapter_contract
+t "agy: co-author exclusion and label" test_agy_coauthor_exclusion
 t "cursor: unknown model falls back"     test_cursor_falls_back_when_the_cli_rejects_the_model
 t "engine: exact audits isolate checkout" test_exact_audits_use_isolated_checkouts
 t "security: no token reaches the model" test_no_token_reaches_the_model

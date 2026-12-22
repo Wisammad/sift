@@ -33,7 +33,9 @@ sift_tree_pids() {   # <pid> and every process under it
   echo "$1"
 }
 
-# sift_wait_limited <pid> [stderr-file] — wait for a backgrounded CLI run; 124 when it hit
+SIFT_SCRUB_VARS="GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 SIFT_GATEWAY_TOKEN"
+
+# sift_wait_limited <pid> [stderr-file] [stdout-jsonl] — wait for a backgrounded CLI run; 124 when it hit
 # the hour limit, 125 when it said it is out of usage.
 # At the limit the whole tree, collected once, gets TERM, and KILL if still alive ten seconds later: a
 # CLI that ignores TERM outlives the subshell that started it, so it cannot be found
@@ -41,19 +43,27 @@ sift_tree_pids() {   # <pid> and every process under it
 # killing its sleep before the flag is written.
 #
 # A CLI can also run out of its plan and then hang instead of exiting: opencode 1.18 logs
-# "Free usage limit reached" and waits. Given the run's stderr, the watchdog reads it every
-# 5 s and stops the run at the first out-of-usage line: 125, with that line as the reason,
-# so the reviewer is skipped in seconds instead of after the hour.
+# "Free usage limit reached" and waits. Given the run's stderr (and optionally a JSONL stdout
+# stream for error result events), the watchdog polls every 5 s and stops the run at the first
+# out-of-usage line: 125, with that line as the reason, so the reviewer is skipped in seconds
+# instead of after the hour.
 sift_wait_limited() {
-  local pid="$1" err="${2:-}" flag="${RUNTMP:-/tmp}/.limit-$1" dog rc
+  local pid="$1" err="${2:-}" jout="${3:-}" flag="${RUNTMP:-/tmp}/.limit-$1" dog rc
   rm -f "$flag" "$flag.why"
   ( left="$SIFT_REVIEWER_LIMIT_SECS"
+    poll="${SIFT_WATCHDOG_POLL_SECS:-5}"
     while [ "$left" -gt 0 ]; do
-      step=5; [ "$left" -lt 5 ] && step="$left"
+      step="$poll"; [ "$left" -lt "$poll" ] && step="$left"
       sleep "$step" || exit 0
       left=$((left - step))
       [ -n "$err" ] && sift_quota_line "$err" > "$flag.why" && break
+      if [ -n "$jout" ] && [ -s "$jout" ]; then
+        jq -Rr 'fromjson? | objects | select(.event == "result") | .result | objects | select(.status != "SUCCESS") | .error // empty' \
+          "$jout" > "$flag.jerr" 2>/dev/null || true
+        [ -s "$flag.jerr" ] && sift_quota_line "$flag.jerr" > "$flag.why" && break
+      fi
     done
+    rm -f "$flag.jerr"
     # The flag says why: empty is the hour limit, a line is the usage limit.
     mv "$flag.why" "$flag" 2>/dev/null || : > "$flag"
     pids="$(sift_tree_pids "$pid")"
