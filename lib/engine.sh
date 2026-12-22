@@ -614,6 +614,11 @@ engine_review_pr() {
     engine_drop_posted "$work/norm.json" "$prior_json"
   fi
 
+  # One lint suggestion per PR, in its first review: repeated each pass, it is noise.
+  if [ -n "$last_sha" ]; then
+    jq '.lint_note = null' "$work/norm.json" > "$work/norm.t" && mv "$work/norm.t" "$work/norm.json"
+  fi
+
   # 7. a second model checks each candidate against the code; failure posts nothing
   if ! verify_run "$work" "$slug" "$pr" "$repo_dir"; then
     log "  #$pr: verifier failed ($VERIFY_ERR)"

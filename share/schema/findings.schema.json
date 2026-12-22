@@ -70,6 +70,17 @@
         "verdict": { "type": "string", "enum": ["aligned", "drifting", "against"] },
         "body": { "type": "string", "description": "Markdown: which core line, and how the PR fits or strays from it." }
       }
+    },
+    "lint_note": {
+      "type": ["object", "null"],
+      "description": "A lint rule or CI check an engineer could add. Null in most reviews.",
+      "additionalProperties": false,
+      "required": ["rule", "example", "checked"],
+      "properties": {
+        "rule": { "type": "string", "description": "What the check forbids, one plain sentence." },
+        "example": { "type": "string", "description": "path:line of the mistake, and the exact pattern the check would match." },
+        "checked": { "type": "string", "description": "The lint config and check scripts searched, as paths." }
+      }
     }
   }
 }

@@ -2716,6 +2716,26 @@ test_idea_note_renders_a_bulb_and_the_merge_keeps_the_worst() {
   teardown
 }
 
+test_a_lint_rule_suggestion_needs_proof_and_shows() {
+  setup
+  . "$ROOT/lib/render.sh"; . "$ROOT/lib/reviewers.sh"; . "$ROOT/lib/local.sh"
+  local work="$SIFT_HOME/work" note='{rule:"No bare collect.",example:"a.ts:3 `.collect()`",checked:"lint.json"}' p; mkdir -p "$work"
+  norm_note() { jq -n "{summary:\"s\",findings:[],lint_note:$1}" | jq -f "$ROOT/share/jq/normalize.jq"; }
+  eq null "$(norm_note '{rule:"r",example:" ",checked:"c"}' | jq -c .lint_note)" || return 1
+  for p in codex cursor; do echo "{\"provider\":\"$p\",\"ok\":true,\"model\":\"m\"}" > "$work/meta-$p.json"; done
+  echo '{"reviewers":[{"provider":"codex","label":"c"},{"provider":"cursor","label":"u"}]}' > "$work/plan.json"
+  norm_note null > "$work/norm-codex.json"; norm_note "$note" > "$work/norm-cursor.json"
+  reviewers_merge "$work/plan.json" "$work" "$work/norm.json" "$work/final.json" || return 1
+  echo '{"inline":[],"demoted":[],"minor":[]}' > "$work/split.json"; echo '[]' > "$work/files.json"
+  local r=(render_review_body "$work/norm.json" "$work/split.json" 7 abc main c m me "$work/files.json" COMMENT) line='**Could be a lint rule:** No bare collect. An engineer decides.'
+  "${r[@]}" > "$work/body.md"
+  grep -F 'badges/lint-rule.svg' "$work/body.md" | grep -qF "$line" && grep -qF '**Already checked:** lint.json' "$work/body.md" || { echo "not in the review"; return 1; }
+  local_report "$work/norm.json" "$work/final.json" "$work/none" t > "$work/local.md"; grep -qxF "$line" "$work/local.md" || { echo "not in sift local"; return 1; }
+  cfg_set '.lenses["lint-rule"].enabled = false'
+  "${r[@]}" > "$work/body.md"; grep -qF 'lint rule' "$work/body.md" && { echo "shown with the check off"; return 1; }
+  teardown
+}
+
 test_a_lens_switched_off_is_absent_from_the_prompt() (
   setup; _graph_fixture
   . "$ROOT/lib/prompt.sh"
@@ -3760,6 +3780,7 @@ t "brief: central files only with the graph on" test_brief_central_files_only_wh
 t "brief: unicode paths, cut sources, base copies" test_brief_reads_unicode_paths_marks_cut_sources_and_points_at_base_copies
 t "brief: no sources, links, the repo's own guide" test_brief_no_sources_links_and_custom_guide
 t "brief: doc globs count only with stale-doc on" test_brief_doc_globs_only_count_with_the_stale_doc_check
+t "lenses: a lint rule suggestion needs its proof, and shows" test_a_lint_rule_suggestion_needs_proof_and_shows
 t "lenses: an idea note with a non-text body is dropped" test_normalize_drops_an_idea_note_whose_body_is_not_text
 t "claude: hardened invocation"           test_claude_is_called_hardened
 t "reviewers: checkout scrubs agent config" test_checkout_scrubs_agent_config
