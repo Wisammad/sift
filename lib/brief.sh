@@ -51,9 +51,9 @@ brief_cite_ok() {
 }
 
 # brief_check <brief.json> <sources dir> <code dir> — shape, then every citation. A `source` is
-# checked against the base-branch copy, an `evidence` against the PR checkout. Reason in BRIEF_ERR.
+# checked against the base-branch copy, an `evidence` against the PR checkout. BRIEF_ERR names every bad one.
 brief_check() {
-  local f="$1" src="$2" code="$3" c
+  local f="$1" src="$2" code="$3" c bad=""
   jq -e '(.about | type == "string" and length > 0)
     and (.core | type == "array" and all(.[]; (.text | type == "string") and (.source | type == "string" and length > 0)))
     and (.rules | type == "array" and all(.[]; (.text | type == "string") and (.source | type == "string" and length > 0)
@@ -62,16 +62,18 @@ brief_check() {
     and (.observed | type == "array" and all(.[]; (.text | type == "string") and (.evidence | type == "string" and length > 0)))' \
     "$f" >/dev/null 2>&1 || { BRIEF_ERR="the answer does not have the shape of the brief schema"; return 1; }
   # The loops below read one citation per line, so a field holding two would pass as two.
-  jq -e '[.core[].source, .rules[].source, .observed[].evidence] | all(contains("\n") | not)' "$f" >/dev/null \
-    || { BRIEF_ERR="a citation holds more than one line"; return 1; }
+  while IFS= read -r c; do
+    [ -n "$c" ] && bad="$bad; citation $c holds more than one line"
+  done <<<"$(jq -r '[.core[].source, .rules[].source, .observed[].evidence][] | select(contains("\n")) | @json' "$f")"
   while IFS= read -r c; do
     [ -n "$c" ] || continue
-    brief_cite_ok "$src" "$c" || { BRIEF_ERR="citation '$c' is not a line of a base-branch source"; return 1; }
-  done <<<"$(jq -r '(.core[].source), (.rules[].source)' "$f")"
+    brief_cite_ok "$src" "$c" || bad="$bad; citation '$c' is not a line of a base-branch source"
+  done <<<"$(jq -r '(.core[].source), (.rules[].source) | select(contains("\n") | not)' "$f")"
   while IFS= read -r c; do
     [ -n "$c" ] || continue
-    brief_cite_ok "$code" "$c" || { BRIEF_ERR="evidence '$c' is not a line of the PR's code"; return 1; }
-  done <<<"$(jq -r '.observed[].evidence' "$f")"
+    brief_cite_ok "$code" "$c" || bad="$bad; evidence '$c' is not a line of the PR's code"
+  done <<<"$(jq -r '.observed[].evidence | select(contains("\n") | not)' "$f")"
+  [ -z "$bad" ] || { BRIEF_ERR="${bad#; }"; return 1; }
 }
 
 # brief_resolve <base clone> <ref> <path> — the in-repo file whose text <path> holds: a link is
@@ -180,7 +182,19 @@ brief_build() {
     "$work/raw-brief" "$model" "$eff" "Read,Grep,Glob" || rc=$?
   findings_restore_env
   [ "$rc" = 0 ] || { BRIEF_ERR="the model call failed: ${SIFT_P_ERRMSG:-failed}"; return 1; }
-  brief_check "$work/brief-out.json" "$ws/.brief-src" "$ws" || return 1
+  if ! brief_check "$work/brief-out.json" "$ws/.brief-src" "$ws"; then
+    # A model can mistype a path. It is told exactly what was wrong once; a second wrong answer stops the pass.
+    log "  #$2: brief: first answer rejected ($BRIEF_ERR), asking once more"
+    { cat "$work/brief-prompt.txt"
+      printf '\n## Your first answer was rejected\n\n%s\n\nCorrect only that. A `source` is a path as it is under `.brief-src/`, without that prefix; an `evidence` is a path in the code; each with a line you have read. Leave out an entry you cannot cite. Your first answer:\n\n```json\n' "$BRIEF_ERR"
+      cat "$work/brief-out.json"; printf '\n```\n'; } > "$work/brief-prompt-2.txt"
+    findings_scrub_env
+    provider_claude_run "$work/brief-prompt-2.txt" "$ws" "$SHARE_DIR/schema/brief.schema.json" "$work/brief-out.json" \
+      "$work/raw-brief" "$model" "$eff" "Read,Grep,Glob" || rc=$?
+    findings_restore_env
+    [ "$rc" = 0 ] || { BRIEF_ERR="the model call failed: ${SIFT_P_ERRMSG:-failed}"; return 1; }
+    brief_check "$work/brief-out.json" "$ws/.brief-src" "$ws" || { BRIEF_ERR="$BRIEF_ERR (still wrong after one correction)"; return 1; }
+  fi
 
   # A rule file's own globs win over the model's reading of its scope.
   overrides="$work/brief-scopes.txt"; : > "$overrides"
