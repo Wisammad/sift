@@ -1273,6 +1273,20 @@ test_max_findings_counts_only_checked_findings() (
     {"id":"c3","verdict":"unsure","severity":"P1","evidence":"a.txt:1"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
   eq '["Third"]' "$(jq -c '[.findings[].title]' "$w/norm.json")" || return 1
+  # At the same priority: a bug before a comment cut, a confirmed finding before one that may have come back.
+  jq '.findings[1].kind = "yap"' "$w/merged.json" > "$w/norm.json"
+  _verify_answer '[{"id":"c1","verdict":"refuted","severity":"P0","evidence":"a.txt:1 guards it"},
+    {"id":"c2","verdict":"confirmed","severity":"P1","evidence":"a.txt:1"},
+    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"a.txt:1"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '["Third"]' "$(jq -c '[.findings[].title]' "$w/norm.json")" "comment cut" || return 1
+  cp "$w/merged.json" "$w/norm.json"
+  echo '[{"id":"abcdef123456","fixed":true,"declined":false}]' > "$w/prior.json"
+  _verify_answer '[{"id":"c1","verdict":"refuted","severity":"P0","evidence":"a.txt:1 guards it"},
+    {"id":"c2","verdict":"duplicate","severity":"P1","same_as":"abcdef123456","evidence":"looks the same"},
+    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"a.txt:1"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '["Third"]' "$(jq -c '[.findings[].title]' "$w/norm.json")" "came back"
 )
 
 test_verifier_drops_only_refuted() (
