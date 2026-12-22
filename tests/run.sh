@@ -1292,7 +1292,7 @@ test_verifier_drops_only_refuted() (
   eq '["fix1",null]' "$(jq -c '[.findings[].suggestion]' "$w/norm.json")" || return 1
   eq '["Second"]' "$(jq -c 'map(.title)' "$w/dropped.json")" || return 1
   grep -q 'verifier: kept 2 of 3, 1 not confirmed (dropped: Second)' "$w/log" || { cat "$w/log"; return 1; }
-  grep -A1 -xF -- '--model' "$w/argv" | grep -qxF claude-opus-5-6 || { echo "wrong model asked"; return 1; }
+  grep -qxF claude-opus-5-6 <<<"$(grep -A1 -xF -- '--model' "$w/argv")" || { echo "wrong model asked"; return 1; }
   grep -Eq 'verifier: claude-opus-5-6 [0-9]+s \$0\.41' "$w/log" || { cat "$w/log"; return 1; }
   # Dropped candidates are listed in the body and carried by no marker or id.
   . "$ROOT/lib/render.sh"
