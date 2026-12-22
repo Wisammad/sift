@@ -57,7 +57,7 @@ in the diff below:
 | `rule` | breaks a required repo standard listed above |
 | `question` | genuinely needs the author's answer |
 | `yap` | a comment on an added line that is not absolutely necessary (extra check, if listed above) |
-| `cant-fail` | a test that proves nothing, or a PR whose main change no test would catch breaking (extra check, if listed above) |
+| `cant-fail` | a new or changed test that proves nothing, or that misses the PR's main change breaking (extra check, if listed above) |
 | `flaky` | a test whose result can vary between runs (extra check, if listed above) |
 | `stale-doc` | a doc the diff makes wrong and the PR did not update (extra check, if listed above) |
 | `idea` | the diff contradicts a core line of the project (extra check, if listed above) |

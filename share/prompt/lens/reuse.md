@@ -7,6 +7,6 @@ Look at everything the diff ADDS: a function, helper, component, type, validator
 - **nobody asked for**: an option with one value, an abstraction with one caller, a fallback, retry or default for a case that cannot happen or that hides an error.
 - **could be much shorter** with the same behaviour and still easy to read.
 
-Every finding shows the smaller version: what to delete, or the shorter code (as a `suggestion` when it applies cleanly). If you cannot show it, do not report it. Leave alone checks that guard money, security or outside data, and two pieces that only look alike but do different jobs. Never ask for a new shared abstraction that would have one caller.
+Every finding shows the smaller version in its `body`: what to delete, or the shorter code (a `P2` is posted without its `suggestion`). If you cannot show it, do not report it. Leave alone checks that guard money, security or outside data, and two pieces that only look alike but do different jobs. Never ask for a new shared abstraction that would have one caller.
 
 `P1` when two copies of the same job must now be kept in step, or when added code is never used; otherwise `P2`.
