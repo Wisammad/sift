@@ -41,11 +41,10 @@ findings_extract() {
 
 findings_validate() { jq -e -f "$SHARE_DIR/jq/validate.jq" "$1" >/dev/null 2>"$2"; }
 
-# findings_normalize <in> <out> — defaults, dedupe, severity sort, cap, stable ids.
+# findings_normalize <in> <out> — defaults, dedupe, severity sort, stable ids.
 findings_normalize() {
-  local in="$1" out="$2" max
-  max="$(cfg_get '.maxFindings' 25)"
-  jq --argjson max "$max" -f "$SHARE_DIR/jq/normalize.jq" "$in" > "$out.stage" 2>/dev/null || return 1
+  local in="$1" out="$2"
+  jq -f "$SHARE_DIR/jq/normalize.jq" "$in" > "$out.stage" 2>/dev/null || return 1
 
   # Hash idRaw -> short stable id (jq has no hash function).
   local n i raw id

@@ -1,5 +1,4 @@
-# normalize.jq — fill defaults, assign stable ids, dedupe, sort by severity, cap.
-#   --argjson max <n>   maximum findings to keep
+# normalize.jq — fill defaults, assign stable ids, dedupe, sort by severity.
 #
 # The finding id deliberately EXCLUDES the line number: sha256(path + title) so a
 # finding that merely shifts lines on a rebase is still recognised as one we
@@ -74,6 +73,5 @@ def canon_suggested:
     ]
     | unique_by(.idRaw)
     | sort_by([ (.severity | sevrank), (.kind == "yap"), (.path // ""), (.line // 0) ])
-    | .[0:$max]
   )
 }

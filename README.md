@@ -15,7 +15,7 @@ An AI code reviewer for GitHub pull requests that runs on the AI subscriptions y
 ## Connects to
 
 - **GitHub**: reviews pull requests with inline comments
-- **Claude Code**: reviews, and checks every finding
+- **Claude Code** 2.1.354 or later: reviews, and checks every finding
 - **OpenAI Codex**: reviews
 - **Cursor**: reviews with the newest Grok
 - **OpenCode**: reviews

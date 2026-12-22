@@ -259,7 +259,7 @@ test_validate_rejects_empty_body() {
   teardown
 }
 
-test_normalize_sorts_dedupes_caps() {
+test_normalize_sorts_dedupes() {
   setup
   cat > "$SIFT_HOME/f.json" <<'JSON'
 {"summary":"s","findings":[
@@ -268,46 +268,21 @@ test_normalize_sorts_dedupes_caps() {
  {"severity":"P2","kind":"bug","title":"Z","body":"b","path":"p.ts","line":5}
 ]}
 JSON
-  local out; out="$(jq --argjson max 25 -f "$ROOT/share/jq/normalize.jq" "$SIFT_HOME/f.json")"
+  local out; out="$(jq -f "$ROOT/share/jq/normalize.jq" "$SIFT_HOME/f.json")"
   # P0 first, and the case-insensitive duplicate title collapses
   eq "P0" "$(printf '%s' "$out" | jq -r '.findings[0].severity')" || return 1
   eq "2"       "$(printf '%s' "$out" | jq -r '.findings | length')"    || return 1
   out="$(jq -nc '{summary:"s",findings:[{severity:"P1",kind:"yap",title:"y",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"bug",title:"x",body:"b",path:"z.sh",line:1}]}')"
-  eq '["bug"]' "$(printf '%s' "$out" | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq" | jq -c '[.findings[].kind]')" || return 1
-  eq '["bug","yap"]' "$(printf '%s' "$out" | jq --argjson max 2 -f "$ROOT/share/jq/normalize.jq" | jq -c '[.findings[].kind]')" || return 1
-  out="$(jq -nc '{summary:"s",findings:[{severity:"P2",kind:"bug",title:"x",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"yap",title:"y",body:"b",path:"z.sh",line:1}]}' \
-    | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
-  eq '["yap"]' "$(printf '%s' "$out" | jq -c '[.findings[].kind]')" || return 1
-  out="$(jq -nc '{summary:"s",findings:[{severity:"P1",kind:"yap",title:"y",body:"b",path:"a.sh",line:1},{severity:"P1",kind:"rule",title:"r",body:"b",path:"z.sh",line:1}]}' \
-    | jq --argjson max 1 -f "$ROOT/share/jq/normalize.jq")"
-  eq '["rule"]' "$(printf '%s' "$out" | jq -c '[.findings[].kind]')" || return 1
+  eq '["bug","yap"]' "$(printf '%s' "$out" | jq -f "$ROOT/share/jq/normalize.jq" | jq -c '[.findings[].kind]')" || return 1
   teardown
 }
 
-test_merge_cap_keeps_a_bug_over_a_comment_cut() (
+test_merge_joins_comment_cuts_per_file() (
   setup; trap teardown EXIT
   . "$ROOT/lib/reviewers.sh"
-  local w="$SIFT_HOME/w"; mkdir -p "$w"; cfg_set '.maxFindings = 1'
+  local w="$SIFT_HOME/w"; mkdir -p "$w"
   echo '{"independent":true,"reviewers":[{"provider":"codex"},{"provider":"cursor"}]}' > "$w/plan.json"
   echo '{"ok":true}' > "$w/meta-codex.json"; echo '{"ok":true}' > "$w/meta-cursor.json"
-  echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-codex.json"
-  echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"z.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
-  reviewers_merge "$w/plan.json" "$w" "$w/out.json" "$w/final.json" >/dev/null 2>&1
-  eq "bug z.sh" "$(jq -r '.findings[] | "\(.kind) \(.path)"' "$w/out.json")" || return 1
-  echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
-  reviewers_merge "$w/plan.json" "$w" "$w/out2.json" "$w/final2.json" >/dev/null 2>&1 || return 1
-  eq "bug a.sh x" "$(jq -r '.findings[] | "\(.kind) \(.path) \(.title)"' "$w/out2.json")" || return 1
-  cfg_set '.maxFindings = 25'
-  reviewers_merge "$w/plan.json" "$w" "$w/out3.json" "$w/final3.json" >/dev/null 2>&1 || return 1
-  eq "bug x,yap y" "$(jq -r '[.findings[] | "\(.kind) \(.title)"] | sort | join(",")' "$w/out3.json")" || return 1
-  cfg_set '.maxFindings = 1'
-  echo '{"summary":"s","findings":[{"severity":"P2","kind":"bug","title":"x","body":"b","path":"z.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
-  reviewers_merge "$w/plan.json" "$w" "$w/out4.json" "$w/final4.json" >/dev/null 2>&1 || return 1
-  eq "yap" "$(jq -r '[.findings[].kind] | join(",")' "$w/out4.json")" || return 1
-  echo '{"summary":"s","findings":[{"severity":"P1","kind":"rule","title":"r","body":"b","path":"z.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
-  reviewers_merge "$w/plan.json" "$w" "$w/out6.json" "$w/final6.json" >/dev/null 2>&1 || return 1
-  eq "rule" "$(jq -r '[.findings[].kind] | join(",")' "$w/out6.json")" || return 1
-  cfg_set '.maxFindings = 25'
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"bug","title":"x","body":"b","path":"a.sh","line":1,"side":"RIGHT"},{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-codex.json"
   echo '{"summary":"s","findings":[{"severity":"P1","kind":"yap","title":"y","body":"b","path":"a.sh","line":1,"side":"RIGHT"}]}' > "$w/norm-cursor.json"
   reviewers_merge "$w/plan.json" "$w" "$w/out5.json" "$w/final5.json" >/dev/null 2>&1 || return 1
@@ -330,7 +305,7 @@ test_merge_cap_keeps_a_bug_over_a_comment_cut() (
 test_normalize_drops_inverted_range() {
   setup
   echo '{"summary":"s","findings":[{"severity":"P2","kind":"bug","title":"t","body":"b","path":"p","line":3,"start_line":9}]}' > "$SIFT_HOME/f.json"
-  local out; out="$(jq --argjson max 25 -f "$ROOT/share/jq/normalize.jq" "$SIFT_HOME/f.json")"
+  local out; out="$(jq -f "$ROOT/share/jq/normalize.jq" "$SIFT_HOME/f.json")"
   eq "null" "$(printf '%s' "$out" | jq -r '.findings[0].start_line')" || return 1
   teardown
 }
@@ -351,8 +326,8 @@ test_fixed_prior_is_kept_and_merged() (
   setup
   . "$ROOT/lib/reviewers.sh"
   eq '["a23f9e0f2eda"]' "$(echo '{"summary":"s","findings":[],"fixed_prior":["a23f9e0f2eda","bad id; rm",7,"a23f9e0f2eda"]}' \
-    | jq -c --argjson max 25 -f "$ROOT/share/jq/normalize.jq" | jq -c .fixed_prior)" || return 1
-  eq '[]' "$(echo '{"summary":"s","findings":[]}' | jq -c --argjson max 25 -f "$ROOT/share/jq/normalize.jq" | jq -c .fixed_prior)" || return 1
+    | jq -c -f "$ROOT/share/jq/normalize.jq" | jq -c .fixed_prior)" || return 1
+  eq '[]' "$(echo '{"summary":"s","findings":[]}' | jq -c -f "$ROOT/share/jq/normalize.jq" | jq -c .fixed_prior)" || return 1
   jq -e '.required | index("fixed_prior")' "$ROOT/share/schema/findings.strict.schema.json" >/dev/null || return 1
   local w="$SIFT_HOME/w"; mkdir -p "$w"
   echo '{"independent":true,"reviewers":[{"provider":"codex"},{"provider":"cursor"}]}' > "$w/plan.json"
@@ -526,7 +501,7 @@ test_normalize_coerces_verdict_synonyms() {
   # the whole review over the synonym, costing a retry and sometimes the review.
   # normalize.jq now coerces to the canonical vocabulary.
   setup
-  norm() { jq --argjson max 25 -f "$ROOT/share/jq/normalize.jq"; }
+  norm() { jq -f "$ROOT/share/jq/normalize.jq"; }
   eq "fulfils"   "$(echo '{"summary":"s","findings":[],"intent_note":{"verdict":"matches"}}'   | norm | jq -r '.intent_note.verdict')" || return 1
   eq "fulfils"   "$(echo '{"summary":"s","findings":[],"intent_note":{"verdict":"Fulfils"}}'   | norm | jq -r '.intent_note.verdict')" || return 1
   eq "diverges"  "$(echo '{"summary":"s","findings":[],"intent_note":{"verdict":"not fulfilled"}}' | norm | jq -r '.intent_note.verdict')" || return 1
@@ -1272,8 +1247,19 @@ _verify_answer() { # _verify_answer <results-json>
   export FAKE_CLAUDE_VERIFY_OUT="$w/answer.json"
 }
 
+test_max_findings_counts_only_checked_findings() (
+  setup; _verify_fixture; trap teardown EXIT
+  cfg_set '.maxFindings = 1'
+  _verify_answer '[{"id":"c1","verdict":"refuted","severity":"P0","evidence":"a.txt:1 guards it"},
+    {"id":"c2","verdict":"confirmed","severity":"P2","evidence":"a.txt:1"},
+    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"a.txt:1"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '["cc"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
+  grep -q 'maxFindings is 1: 1 checked finding(s) not posted' "$w/log" || { cat "$w/log"; return 1; }
+)
+
 test_verifier_drops_only_refuted() (
-  setup; _verify_fixture
+  setup; _verify_fixture; export FAKE_CLAUDE_ARGS="$w/argv"
   _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"P1","evidence":"a.txt:1 breaks the rule"},
     {"id":"c2","verdict":"refuted","severity":"P1","evidence":"a.txt:1 guards it"},
     {"id":"c3","verdict":"unsure","severity":"P2","evidence":"could not tell"}]'
@@ -1289,6 +1275,7 @@ test_verifier_drops_only_refuted() (
   eq '["fix1",null]' "$(jq -c '[.findings[].suggestion]' "$w/norm.json")" || return 1
   eq '["Second"]' "$(jq -c 'map(.title)' "$w/dropped.json")" || return 1
   grep -q 'verifier: kept 2 of 3, 1 not confirmed (dropped: Second)' "$w/log" || { cat "$w/log"; return 1; }
+  grep -A1 -xF -- '--model' "$w/argv" | grep -qxF claude-opus-5-6 || { echo "wrong model asked"; return 1; }
   grep -Eq 'verifier: claude-opus-5-6 [0-9]+s \$0\.41' "$w/log" || { cat "$w/log"; return 1; }
   # Dropped candidates are listed in the body and carried by no marker or id.
   . "$ROOT/lib/render.sh"
@@ -2907,7 +2894,7 @@ test_brief_doc_globs_only_count_with_the_stale_doc_check() (
 )
 
 test_normalize_drops_an_idea_note_whose_body_is_not_text() {
-  [ "$(jq -c '{summary:"s",findings:[],idea_note:{verdict:"against",body:3}}' -n | jq -c --argjson max 25 -f "$ROOT/share/jq/normalize.jq" | jq -c .idea_note)" = null ]
+  [ "$(jq -c '{summary:"s",findings:[],idea_note:{verdict:"against",body:3}}' -n | jq -c -f "$ROOT/share/jq/normalize.jq" | jq -c .idea_note)" = null ]
 }
 
 test_brief_sources_with_only_agents_md() (
@@ -3349,12 +3336,12 @@ test_local_excludes_the_agent_that_wrote_the_branch() (
   setup; _local_fixture || return 1; _local_brief
   local out rc=0
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
-  grep -qF 'Claude Opus' <<<"$out" || { echo "no contributor: claude reviews as Opus"; echo "$out"; return 1; }
+  grep -qF 'Claude Opus `' <<<"$out" || { echo "no contributor: claude reviews as Opus"; echo "$out"; return 1; }
   grep -qF 'Not an independent review' <<<"$out" && { echo "disclosure without a contributor"; return 1; }
   git -C "$lrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'c2' -m 'Co-Authored-By: Claude <noreply@anthropic.com>'
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   eq 0 "$rc" "exit" || { echo "$out"; return 1; }
-  grep -qF 'Claude Opus' <<<"$out" && { echo "the plan ignored the Co-Authored-By trailer"; echo "$out"; return 1; }
+  grep -qF 'Claude Opus `' <<<"$out" && { echo "the plan ignored the Co-Authored-By trailer"; echo "$out"; return 1; }
   grep -qF '**Not an independent review.**' <<<"$out" || { echo "no disclosure"; echo "$out"; return 1; }
   teardown
 )
@@ -3383,13 +3370,13 @@ t "state: state lock excludes holders"   test_state_lock_excludes_concurrent_hol
 t "findings: validate minimal"           test_validate_accepts_minimal
 t "findings: reject bad severity"        test_validate_rejects_bad_severity
 t "findings: reject empty body"          test_validate_rejects_empty_body
-t "findings: normalize sort/dedupe"      test_normalize_sorts_dedupes_caps
+t "findings: normalize sort/dedupe"      test_normalize_sorts_dedupes
 t "findings: verdict synonyms coerced"   test_normalize_coerces_verdict_synonyms
 t "findings: validate allows verdict words" test_validate_no_longer_gates_verdict_words
 t "findings: drop inverted range"        test_normalize_drops_inverted_range
 t "prior findings: decline phrases"      test_prior_findings_declines
 t "fixed: kept, merged across reviewers" test_fixed_prior_is_kept_and_merged
-t "merge: the cap keeps a bug over a comment cut" test_merge_cap_keeps_a_bug_over_a_comment_cut
+t "merge: comment cuts join per file" test_merge_joins_comment_cuts_per_file
 t "fixed: reply only for listed ids"     test_fixed_replies_only_for_listed_ids
 t "findings: extract from prose"         test_findings_extract_from_fenced_prose
 t "findings: prose on the same line"     test_findings_extract_prose_on_same_line
@@ -3426,6 +3413,7 @@ t "providers: classify quota and setup"    test_provider_classify_cursor_out_of_
 t "providers: claude effort only when set" test_claude_effort_is_passed_only_when_set
 t "providers: a gateway serves the claude and codex reviewers" test_a_gateway_serves_the_claude_and_codex_reviewers
 t "verifier: drops only what it refutes" test_verifier_drops_only_refuted
+t "verifier: maxFindings counts only checked findings" test_max_findings_counts_only_checked_findings
 t "verifier: one key per candidate"     test_verifier_keys_each_candidate
 t "verifier: duplicate of a candidate merges reviewers" test_verifier_duplicate_of_a_candidate_merges_reviewers
 t "verifier: duplicate of a posted finding is dropped" test_verifier_duplicate_of_a_posted_finding_is_dropped
