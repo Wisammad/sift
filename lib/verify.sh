@@ -136,7 +136,7 @@ verify_run() {
   # at the same priority a confirmed finding goes first.
   max="$(cfg_get '.maxFindings' 25)"
   over="$(jq --argjson max "$max" '[(.findings | length) - $max, 0] | max' "$work/norm.json")"
-  jq --argjson max "$max" '.findings |= (sort_by([.severity, (.kind == "yap"), (.verdict == "unsure")]) | .[0:$max])' "$work/norm.json" \
+  jq --argjson max "$max" '.findings |= (sort_by([.severity, (.kind == "yap"), (.verdict != "confirmed")]) | .[0:$max])' "$work/norm.json" \
     > "$work/norm-capped.json" && mv "$work/norm-capped.json" "$work/norm.json" \
     || { VERIFY_ERR="could not apply maxFindings"; return 1; }
   [ "$over" = 0 ] || log "  #$pr: maxFindings is $max: $over checked finding(s) not posted"

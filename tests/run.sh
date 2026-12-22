@@ -1626,9 +1626,9 @@ test_graph_off_by_default_and_not_in_the_prompt() (
   setup; _graph_fixture
   eq false "$(cfg_get '.graph.enabled' missing)" || return 1
   # an older config gains the keys without losing its own values
-  jq -c '. + {maxFindings: 3} | del(.graph)' "$CONFIG" > "$CONFIG.old" && mv "$CONFIG.old" "$CONFIG"
+  jq -c '. + {maxFindings: 3} | del(.graph, .verifier.model)' "$CONFIG" > "$CONFIG.old" && mv "$CONFIG.old" "$CONFIG"
   cfg_backfill_defaults
-  eq "" "$(jq -r '.verifier.model' "$CONFIG")" || return 1
+  eq '""' "$(jq -c '.verifier.model' "$CONFIG")" || return 1
   eq "false 20000 3" "$(jq -r '"\(.graph.enabled) \(.graph.maxBytes) \(.maxFindings)"' "$CONFIG")" || return 1
   # the engine only builds it when enabled; off means codegraph is never called
   grep -qF "graph_on=\"\$(cfg_get '.graph.enabled' false)\"" "$ROOT/lib/engine.sh" \
