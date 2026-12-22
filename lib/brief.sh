@@ -18,7 +18,7 @@ brief_sources() {
       || (/^\.agents\/skills\/.*SKILL\.md$/ && tolower($0) ~ /review/) { print "1\t" $0; next }
     /^(CONTRIBUTING|README)\.md$/ { print "2\t" $0; next }
     /^docs\/.*\.md$/ { print "3\t" $0 }
-  ' | sort -t "$(printf '\t')" -k1,1n -k2 | cut -f2
+  ' | LC_ALL=C sort -t "$(printf '\t')" -k1,1n -k2 | cut -f2
 }
 
 # brief_globs <file> — the globs a rule file scopes itself to (`paths:` or `globs:` in its front
