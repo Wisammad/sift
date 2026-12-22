@@ -131,7 +131,7 @@ prompt_build() {
     cfg_lens_on "$lens" && lenses="$lenses"$'\n'"$(cat "$SHARE_DIR/prompt/lens/$lens.md")"$'\n'
   done
   if [ -n "$lenses" ]; then
-    printf '## Extra checks\n\nAlso look for the following, each with its own `kind`. Where this repository'"'"'s own written rule says otherwise, the rule wins over a check'"'"'s default.\n%s\n' "$lenses" >> "$out"
+    printf '## Extra checks\n\nFind the bugs first: finish tracing what the change can break before you start on these checks, and never leave out a bug to make room for one. Something that breaks is a bug, even when a check below also fits.\n\nThen look for the following, each with its own `kind`. Where this repository'"'"'s own written rule says otherwise, the rule wins over a check'"'"'s default.\n%s\n' "$lenses" >> "$out"
   fi
 
   # --- the PR ---
