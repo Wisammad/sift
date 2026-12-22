@@ -67,7 +67,7 @@ verify_apply() {
     | ([$c[] | select(back(.k))] | group_by(term(.k))
         | map({key: .[0].k, value: (map(.f.reviewers // []) | add)}) | from_entries) as $back
     | .findings = [$c[] | select((kept(.k) and (back(.k) | not)) or ($back[.k] != null)) | .k as $k | $r[$k] as $x | .f
-        | .severity = $x.severity
+        | .severity = $x.severity | .verdict = $x.verdict
         | if $x.verdict == "confirmed" then . else del(.suggestion) end
         | .body += (if $x.verdict == "confirmed" then "\n\n**Checked:** " else "\n\n**Not confirmed:** " end)
           + (if back($k) then "repeats [\(term($k))], which was closed as fixed: it may have come back. " else "" end)
@@ -136,7 +136,7 @@ verify_run() {
   # at the same priority a confirmed finding goes first.
   max="$(cfg_get '.maxFindings' 25)"
   over="$(jq --argjson max "$max" '[(.findings | length) - $max, 0] | max' "$work/norm.json")"
-  jq --argjson max "$max" '.findings |= (sort_by([.severity, (.kind == "yap"), (.body | contains("\n\n**Not confirmed:** "))]) | .[0:$max])' "$work/norm.json" \
+  jq --argjson max "$max" '.findings |= (sort_by([.severity, (.kind == "yap"), (.verdict == "unsure")]) | .[0:$max])' "$work/norm.json" \
     > "$work/norm-capped.json" && mv "$work/norm-capped.json" "$work/norm.json" \
     || { VERIFY_ERR="could not apply maxFindings"; return 1; }
   [ "$over" = 0 ] || log "  #$pr: maxFindings is $max: $over checked finding(s) not posted"

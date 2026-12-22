@@ -1254,9 +1254,10 @@ test_max_findings_counts_only_checked_findings() (
   echo '{"independent":true,"reviewers":[{"provider":"codex"}]}' > "$w/plan.json"; echo '{"ok":true}' > "$w/meta-codex.json"
   findings_normalize "$w/norm.json" "$w/norm-codex.json" || return 1
   reviewers_merge "$w/plan.json" "$w" "$w/norm.json" "$w/final.json" >/dev/null || return 1
+  cp "$w/norm.json" "$w/merged.json"
   _verify_answer '[{"id":"c1","verdict":"refuted","severity":"P0","evidence":"a.txt:1 guards it"},
     {"id":"c2","verdict":"unsure","severity":"P1","evidence":"a.txt:1"},
-    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"a.txt:1"}]'
+    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"a.txt:1\\n\\n**Not confirmed:** quoted"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
   eq '["Third"]' "$(jq -c '[.findings[].title]' "$w/norm.json")" || return 1
   grep -q 'kept 2 of 3, 1 not confirmed' "$w/log" || { cat "$w/log"; return 1; }
@@ -1266,6 +1267,12 @@ test_max_findings_counts_only_checked_findings() (
   echo '{"inline":[],"demoted":[]}' > "$w/split.json"; echo '[]' > "$w/files.json"
   render_review_body "$w/norm.json" "$w/split.json" 7 abc main claude m me "$w/files.json" COMMENT '' "$w/dropped2.json" > "$w/body.md"
   grep -qxF -- '- and 1 more, not listed' "$w/body.md" && grep -qF -- '- **First**' "$w/body.md" && ! grep -qF -- '**Cut**' "$w/body.md" || { cat "$w/body.md"; return 1; }
+  cp "$w/merged.json" "$w/norm.json"
+  _verify_answer '[{"id":"c1","verdict":"refuted","severity":"P0","evidence":"a.txt:1 guards it"},
+    {"id":"c2","verdict":"confirmed","severity":"P2","evidence":"a.txt:1"},
+    {"id":"c3","verdict":"unsure","severity":"P1","evidence":"a.txt:1"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '["Third"]' "$(jq -c '[.findings[].title]' "$w/norm.json")" || return 1
 )
 
 test_verifier_drops_only_refuted() (
