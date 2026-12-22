@@ -57,11 +57,11 @@ in the diff below:
 | `rule` | breaks a required repo standard listed above |
 | `question` | genuinely needs the author's answer |
 | `yap` | a comment on an added line that is not absolutely necessary (extra check, if listed above) |
-| `cant-fail` | a test that would still pass with a wrong implementation (extra check, if listed above) |
+| `cant-fail` | a test that proves nothing, or a PR whose main change no test would catch breaking (extra check, if listed above) |
 | `flaky` | a test whose result can vary between runs (extra check, if listed above) |
 | `stale-doc` | a doc the diff makes wrong and the PR did not update (extra check, if listed above) |
 | `idea` | the diff contradicts a core line of the project (extra check, if listed above) |
-| `reuse` | new code that repeats, or should extend, code that already exists (extra check, if listed above) |
+| `reuse` | added code the PR does not need: it repeats what exists, nothing uses it, nobody asked for it, or it could be much shorter (extra check, if listed above) |
 
 **Writing a finding.** `title` is what goes wrong, in at most 8 words. `body` is at most
 about 70 words: the concrete trigger (the input or sequence of events) in 1-3 sentences,

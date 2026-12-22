@@ -2401,7 +2401,7 @@ test_each_extra_kind_renders_its_badge_and_tag() {
   . "$ROOT/lib/render.sh"
   local k kind svg tag body f line
   f='{"id":"aa","severity":"P2","title":"T","body":"Why."}'
-  for k in "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|reuse what exists"; do
+  for k in "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|less code"; do
     IFS='|' read -r kind svg tag <<<"$k"
     body="$(render_inline_body "$(printf '%s' "$f" | jq -c --arg k "$kind" '.kind = $k')" codex m 7 abc)"
     line="$(printf '%s\n' "$body" | sed -n 2p)"
@@ -3223,7 +3223,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   # The checkout the reviewers read is the snapshot: the uncommitted edit and the untracked file are in it.
   grep -qx 'uncommitted' "$FAKE_CLAUDE_REVIEW_FILES" && grep -qx 'new' "$FAKE_CLAUDE_REVIEW_FILES" || { echo "the reviewers' checkout lacks the working tree"; return 1; }
   grep -qF 'skip.log' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "an ignored file was reviewed"; return 1; }
-  grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'reuse what exists' <<<"$out" \
+  grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'less code' <<<"$out" \
     || { echo "$out"; return 1; }
   # The reviewer said P1; the verifier's P2 is what the terminal shows.
   grep -q '^## P2' <<<"$out" && ! grep -q '^## P1' <<<"$out" || { echo "$out"; return 1; }

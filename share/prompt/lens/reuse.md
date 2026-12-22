@@ -1,7 +1,12 @@
-### Check: reuse what exists (`kind: "reuse"`)
+### Check: less code (`kind: "reuse"`)
 
-Look at what the diff ADDS: a function, helper, component, type, validator, script or config block. Search the checkout for code that already does that job, by its name, its concept and its call shape. Report when the new code repeats it, or when the existing code could take this case with a small extension (a parameter, an option, one more branch) instead of a second near-copy.
+Look at everything the diff ADDS: a function, helper, component, type, validator, script, config block, parameter or branch. Ask whether the PR would do the same job without it, or with less. Report code that:
 
-Name the existing code as `path:line` in the body and say what to extend. Do not report two pieces that only look alike but do different jobs, or ask for a shared abstraction that would have one caller.
+- **repeats what exists**, or that existing code could cover with a small extension (a parameter, one more branch). Search the checkout by name, concept and call shape, and name the existing code as `path:line`.
+- **nothing uses**: search for its callers first, including string and generated references such as `api.module.fn`, and framework entry points.
+- **nobody asked for**: an option with one value, an abstraction with one caller, a fallback, retry or default for a case that cannot happen or that hides an error.
+- **could be much shorter** with the same behaviour and still easy to read.
 
-`P1` when two copies of the same job must now be kept in step, otherwise `P2`.
+Every finding shows the smaller version: what to delete, or the shorter code (as a `suggestion` when it applies cleanly). If you cannot show it, do not report it. Leave alone checks that guard money, security or outside data, and two pieces that only look alike but do different jobs. Never ask for a new shared abstraction that would have one caller.
+
+`P1` when two copies of the same job must now be kept in step, or when added code is never used; otherwise `P2`.

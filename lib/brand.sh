@@ -68,7 +68,7 @@ sift_kind_tag() {
   case "$1" in
     rule) echo "rules forbid" ;; question) echo "question" ;; yap) echo "too much yap" ;;
     cant-fail) echo "test can't fail" ;; flaky) echo "flaky test" ;; stale-doc) echo "stale doc" ;;
-    idea) echo "against the core idea" ;; reuse) echo "reuse what exists" ;;
+    idea) echo "against the core idea" ;; reuse) echo "less code" ;;
   esac
 }
 
