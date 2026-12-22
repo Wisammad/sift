@@ -7,21 +7,15 @@ SIFT_PROVIDERS="claude codex cursor opencode agy"
 # provider_find_bin <provider> <cmd> [fallback-path ...] — resolve to an absolute path
 # so invoking the binary after `cd "$dir"` never looks inside the PR checkout.
 provider_find_bin() {
-  local prov="$1" cmd="$2" b dir; shift 2
+  local prov="$1" cmd="$2" b; shift 2
   b="$(cfg_get ".providers.$prov.bin" '')"
   if [ -n "$b" ] && [ -x "$b" ]; then
-    case "$b" in
-      /*) printf '%s' "$b" ;;
-      *)  dir="$(CDPATH= cd -- "$(dirname "$b")" >/dev/null 2>&1 && pwd)" && printf '%s/%s' "$dir" "$(basename "$b")" ;;
-    esac
+    case "$b" in /*) printf '%s' "$b" ;; *) printf '%s/%s' "$PWD" "$b" ;; esac
     return 0
   fi
   b="$(command -v "$cmd" 2>/dev/null)"
   if [ -n "$b" ]; then
-    case "$b" in
-      /*) printf '%s' "$b" ;;
-      *)  dir="$(CDPATH= cd -- "$(dirname "$b")" >/dev/null 2>&1 && pwd)" && printf '%s/%s' "$dir" "$(basename "$b")" ;;
-    esac
+    case "$b" in /*) printf '%s' "$b" ;; *) printf '%s/%s' "$PWD" "$b" ;; esac
     return 0
   fi
   for b in "$@"; do

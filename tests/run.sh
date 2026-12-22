@@ -1756,19 +1756,22 @@ if [ "${1:-}" = "login" ]; then
   esac
 fi
 if [ -n "${EXPECT_SCHEMA:-}" ]; then
-  got_schema="" got_in="" got_out=""
+  got_schema="" got_in="" got_out="" got_model=""
   prev=""
   for a in "$@"; do
     case "$prev" in
       --json-schema)   got_schema="$a" ;;
       --input-format)  got_in="$a" ;;
       --output-format) got_out="$a" ;;
+      --model)         got_model="$a" ;;
     esac
     prev="$a"
   done
   [ "$got_schema" = "$EXPECT_SCHEMA" ] || { echo "missing or wrong --json-schema: $got_schema" >&2; exit 8; }
   [ "$got_in" = "stream-json" ] && [ "$got_out" = "stream-json" ] \
     || { echo "missing stream-json flags: in=$got_in out=$got_out" >&2; exit 8; }
+  [ -z "${EXPECT_MODEL:-}" ] || [ "$got_model" = "$EXPECT_MODEL" ] \
+    || { echo "missing or wrong --model: $got_model" >&2; exit 8; }
 fi
 if [ "${CHECK_STDIN:-0}" = "1" ]; then
   jq -e '.event == "user" and .message.content == "review prompt"' >/dev/null \
@@ -1803,18 +1806,19 @@ case "${FAKE_MODE:-ok}" in
     ;;
   quota_hang_stdout)
     printf '%s\n' '{"event":"result","result":{"status":"ERROR","error":"RESOURCE_EXHAUSTED: weekly limit reached"}}'
+    printf '42\n'
     while :; do sleep 1; done
     ;;
 esac
 SH
   chmod +x "$fake"
 
-  # Relative configured bin (without leading ./) must resolve even with CDPATH=. before cd into checkout.
   ( cd "$SIFT_HOME"
     cfg_set '.providers.agy.bin = "sub/agy"'
-    CDPATH=. EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
+    cfg_set '.providers.agy.model = "gemini-4-neon-xhigh"'
+    CDPATH=. EXPECT_MODEL="gemini-4-neon-xhigh" EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
       provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME/checkout" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "raw" || exit 1
-    eq "$SIFT_AGY_DEFAULT_MODEL" "$SIFT_P_MODEL" || exit 1
+    eq "gemini-4-neon-xhigh" "$SIFT_P_MODEL" || exit 1
     eq "false" "$SIFT_P_COST_KNOWN" || exit 1
     eq "120" "$SIFT_P_TOKENS_IN" || exit 1
     eq "45" "$SIFT_P_TOKENS_OUT" || exit 1
@@ -1825,13 +1829,13 @@ SH
     && grep -qx -- '--json-schema' "$args" \
     && grep -q '"toolPermission":"request-review"' "$args" \
     && grep -q '"allowNonWorkspaceAccess":false' "$args" \
+    && grep -q '"agentMode":""' "$args" \
     && grep -q 'write_file(\*)' "$args" && grep -q 'command(\*)' "$args" && grep -q 'mcp(\*)' "$args" \
     && grep -q 'read_url(\*)' "$args" && grep -q 'execute_url(\*)' "$args" \
     || { echo "agy flags missing lockdown:"; cat "$args"; return 1; }
 
   cfg_set --arg b "$fake" '.providers.agy.bin = $b'
 
-  # Probe cases: authed (including fresh install without RUNTMP), signed-out, diagnostic preserved, silent 3x retry, timeout, credential scrub.
   local pjson
   pjson="$(RUNTMP="$SIFT_HOME/missing-tmp" GH_TOKEN=secret SIFT_GATEWAY_TOKEN=gw FAKE_PROBE=ok provider_agy_probe)"
   eq "true" "$(jq -r '.authed' <<<"$pjson")" || return 1
