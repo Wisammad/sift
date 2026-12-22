@@ -52,9 +52,7 @@ sift_priority_img() {
 # sift_priority_badge <P0|P1|P2> — the badge file's name in share/ui/badges, without .svg.
 sift_priority_badge() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 
-# sift_kind_img <rule|question|yap|cant-fail|flaky|stale-doc|idea|reuse|idea-aligned|idea-drifting|idea-against>
-# — a finding kind's badge (a bug has none), and the core-idea bulb. Both test kinds share one
-# badge, and an idea finding shows the bulb that is off. No width: the rule badge is wider.
+# No width: the rule badge is wider.
 sift_kind_img() {
   printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/badges/%s.svg" alt="%s" height="20" align="top">' \
     "$SIFT_REPO_SLUG" "$(sift_kind_badge "$1")" "$1"

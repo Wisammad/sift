@@ -156,6 +156,11 @@ render_review_body() {
     printf '%s **Core idea:** %s\n\n' "$(sift_kind_img "idea-$idea")" "$ilabel"
     printf '<details><summary>Why</summary>\n\n%s\n\n</details>\n\n' "$(jq -r '.idea_note.body // ""' "$norm")"
   fi
+  local graph left; graph="$(dirname "$norm")/graph.md"
+  if [ -s "$graph" ]; then
+    left="$(sed -n 's/^\([0-9]*\) more symbols\{0,1\} left out (graph\.maxBytes)\.$/\1/p' "$graph")"
+    printf '%s **Code graph:** changed symbols used outside this PR: %s\n\n' "$(sift_kind_img graph)" "$(( $(grep -c '^### ' "$graph") + ${left:-0} ))"
+  fi
 
   # The list a reader scans first: the line comments, P0 then P1, each linking to its line in
   # the PR's diff (GitHub names a file's diff anchor by the sha256 of its path). Findings with
