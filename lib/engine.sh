@@ -614,8 +614,9 @@ engine_review_pr() {
     engine_drop_posted "$work/norm.json" "$prior_json"
   fi
 
-  # One lint suggestion per PR, in its first review: repeated each pass, it is noise.
-  if [ -n "$last_sha" ]; then
+  # One lint suggestion per PR: repeated each pass, it is noise.
+  if jq -e '.lint_note' "$work/norm.json" >/dev/null \
+     && [ "$(gh api --paginate "repos/$slug/pulls/$pr/reviews?per_page=100" --jq '.[].body' | grep -cF '**Could be a lint rule:**')" != 0 ]; then
     jq '.lint_note = null' "$work/norm.json" > "$work/norm.t" && mv "$work/norm.t" "$work/norm.json"
   fi
 
