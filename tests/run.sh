@@ -3240,6 +3240,14 @@ test_brief_sources_rule_files_come_before_docs_and_skip_vendored() (
   teardown
 )
 
+test_the_prompt_lists_every_finding_already_posted() (
+  setup; _brief_fixture none
+  local i; for i in $(seq 1 200); do echo "- [id$i] P1: src/a.ts:$i — A finding that was already posted on this PR, number $i"; done > "$w/prior.txt"
+  prompt_build "$bpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/prior.txt" "$w/p.txt"
+  eq 200 "$(grep -c '^- \[id' "$w/p.txt")" || return 1
+  teardown
+)
+
 test_brief_with_no_rule_files_has_only_observed() (
   setup; _brief_fixture none
   eq README.md "$(brief_sources "$bbase" origin/main)" || return 1
@@ -3783,6 +3791,7 @@ t "brief: a lone run keeps nothing" test_brief_lone_run_builds_its_own_and_write
 t "brief: central files only with the graph on" test_brief_central_files_only_when_the_graph_is_on
 t "brief: unicode paths, cut sources, base copies" test_brief_reads_unicode_paths_marks_cut_sources_and_points_at_base_copies
 t "brief: no sources, links, the repo's own guide" test_brief_no_sources_links_and_custom_guide
+t "prompt: lists every finding already posted" test_the_prompt_lists_every_finding_already_posted
 t "brief: doc globs count only with stale-doc on" test_brief_doc_globs_only_count_with_the_stale_doc_check
 t "lenses: an idea note with a non-text body is dropped" test_normalize_drops_an_idea_note_whose_body_is_not_text
 t "claude: hardened invocation"           test_claude_is_called_hardened
