@@ -1458,9 +1458,9 @@ test_verifier_duplicate_of_a_fixed_finding_is_kept_not_confirmed() (
     {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"e"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
   # the repeat of the fixed one is kept, unconfirmed and without its suggestion; the repeat of the open one is dropped
-  eq '["aa","cc"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
-  jq -e '.findings[0].body | endswith("\n\n**Not confirmed:** repeats [abcdef123456], which was closed as fixed: it may have come back. looks the same")' "$w/norm.json" >/dev/null \
-    || { jq -r '.findings[0].body' "$w/norm.json"; return 1; }
+  eq '["aa","cc"]' "$(jq -c '[.findings[].id] | sort' "$w/norm.json")" || return 1
+  jq -e '(.findings[] | select(.id == "aa")).body | endswith("\n\n**Not confirmed:** repeats [abcdef123456], which was closed as fixed: it may have come back. looks the same")' "$w/norm.json" >/dev/null \
+    || { jq -r '(.findings[] | select(.id == "aa")).body' "$w/norm.json"; return 1; }
   eq 'Second|already posted' "$(jq -r '.[] | "\(.title)|\(.verdict)"' "$w/dropped.json")" || return 1
   teardown
 )
