@@ -34,7 +34,7 @@ SIFT_MARKER_NS_LEGACY="goblin|bob"
 # Zen model (e.g. opencode/deepseek-v4.1-flash) needs credits on the account.
 SIFT_OPENCODE_DEFAULT_MODEL="opencode/deepseek-v4.1-flash-free"
 
-SIFT_AGY_DEFAULT_MODEL="gemini-4-neon-high"
+SIFT_AGY_DEFAULT_MODEL="gemini-4-neon-medium"
 
 # The model that checks every candidate finding when verifier.model is not set.
 SIFT_VERIFIER_DEFAULT_MODEL="claude-opus-5-6"
