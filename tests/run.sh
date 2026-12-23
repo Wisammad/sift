@@ -2778,6 +2778,24 @@ test_a_lint_rule_suggestion_shows_once_per_pr() (
   teardown
 )
 
+test_growth_since_the_first_review() (
+  setup; _graph_fixture; . "$ROOT/lib/diff.sh"; . "$ROOT/lib/prompt.sh"; . "$ROOT/lib/render.sh"
+  files() { jq -n --argjson n "$1" '[{filename:"src/blocks.ts",additions:$n},{filename:"tests/a.ts",additions:900},{filename:"src/a.test.ts",additions:900},{filename:"bun.lock",additions:900},{filename:"docs/x.md",additions:900}]' > "$w/files.json"; }
+  : > "$w/ticket.txt"; echo '{"number":1,"title":"t","body":"","base":"main","author":""}' > "$w/pr.json"; echo d > "$w/diff.txt"
+  body() { echo '{"findings":[]}' > "$w/norm.json"; echo '{"inline":[],"demoted":[],"minor":[]}' > "$w/split.json"; render_review_body "$w/norm.json" "$w/split.json" 7 abc main c m me "$w/files.json" COMMENT; }
+  files 100; diff_growth "$w" || return 1
+  eq '{"first":100,"now":100,"grew":false}' "$(jq -c . "$w/growth.json")" || return 1
+  grep -qF '"firstCode":100' <<<"$(body)" || { echo "the first count is not in the marker"; return 1; }
+  files 149; diff_growth "$w" 100; [ -e "$w/growth.md" ] && { echo "49 lines more counted as a lot"; return 1; }
+  files 1100; diff_growth "$w" 1000; [ -e "$w/growth.md" ] && { echo "a tenth more counted as a lot"; return 1; }
+  files 150; diff_growth "$w" 100; grep -qF '**Grew during review:** from 100 to 150 lines' <<<"$(body)" || { echo "not in the review"; return 1; }
+  prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/on.txt"
+  grep -qF 'It added 100 lines of code when it was first reviewed and adds 150 now' "$w/on.txt" || { echo "not in the prompt"; return 1; }
+  rm "$w/growth.md"; cfg_set '.lenses.reuse.enabled = false'; diff_growth "$w" 100
+  [ -e "$w/growth.md" ] && { echo "asked for with the less-code check off"; return 1; }
+  teardown
+)
+
 test_a_lens_switched_off_is_absent_from_the_prompt() (
   setup; _graph_fixture
   . "$ROOT/lib/prompt.sh"
@@ -3838,6 +3856,7 @@ t "lenses: each extra kind has its badge and tag" test_each_extra_kind_renders_i
 t "render: the headline names the notes"     test_headline_names_the_notes
 t "lenses: idea note bulb, worst verdict wins" test_idea_note_renders_a_bulb_and_the_merge_keeps_the_worst
 t "lenses: a switched-off lens is not in the prompt" test_a_lens_switched_off_is_absent_from_the_prompt
+t "growth: since the first review"        test_growth_since_the_first_review
 t "lenses: stale-doc list skips docs the PR edits" test_stale_doc_list_has_covering_docs_the_pr_did_not_edit
 t "lenses: validate takes the new kinds only" test_validate_accepts_the_extra_kinds_and_rejects_an_unknown_one
 t "lenses: outcomes break down by kind" test_outcomes_summary_breaks_down_by_kind

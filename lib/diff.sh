@@ -71,3 +71,11 @@ diff_annotated() {
 diff_split_findings() {
   jq --slurpfile ok "$2" -f "$SHARE_DIR/jq/split-findings.jq" "$1" > "$3"
 }
+
+# diff_growth <work> [code lines at the PR's first review] — growth.json {first, now}: code lines
+# added, without tests, docs, lock, data and generated files; growth.md, for the prompt, when they grew a lot.
+diff_growth() {
+  jq --arg first "${2:-}" -f "$SHARE_DIR/jq/growth.jq" "$1/files.json" > "$1/growth.json" || return 1
+  cfg_lens_on reuse && jq -e '.grew' "$1/growth.json" >/dev/null || return 0
+  sed "s/{{first}}/$(jq .first "$1/growth.json")/; s/{{now}}/$(jq .now "$1/growth.json")/" "$SHARE_DIR/prompt/growth.md" > "$1/growth.md"
+}

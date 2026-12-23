@@ -57,7 +57,7 @@ in the diff below:
 
 **Writing a finding.** `title` is what goes wrong, in at most 8 words. `body` is at most
 about 70 words: the concrete trigger (the input or sequence of events) in 1-3 sentences,
-then one sentence on the fix. Do not restate code the reader can see. Include `suggestion`
+then one sentence on the fix: the smallest that works, removing code before adding any. Do not restate code the reader can see. Include `suggestion`
 whenever the fix is a clean replacement of exactly the commented lines.
 
 **`fixed_prior`** lists the ids of findings from "Findings already posted" that the

@@ -186,6 +186,10 @@ prompt_build() {
     { cat "$(dirname "$diff_file")/graph.md"; printf '\n'; } >> "$out"
   fi
 
+  if [ -s "$(dirname "$diff_file")/growth.md" ]; then
+    { cat "$(dirname "$diff_file")/growth.md"; printf '\n'; } >> "$out"
+  fi
+
   # --- the diff ---
   {
     printf '## The diff to review\n\n'
