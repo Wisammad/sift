@@ -46,7 +46,7 @@ graph_build_locked() {
       git init --quiet --object-format="$(git -C "$repo_dir" rev-parse --show-object-format)" "$gdir" 2>"$cerr" \
         && git -C "$gdir" config core.logAllRefUpdates false && git -C "$gdir" config gc.autoDetach false \
         && git -C "$gdir" config gc.pruneExpire 1.day.ago
-    fi || { GRAPH_ERR="could not copy the base for the graph: $(graph_err "$cerr")"; return 1; }
+    fi || { rm -rf "$gdir"; GRAPH_ERR="could not copy the base for the graph: $(graph_err "$cerr")"; return 1; }
   fi
   # A local snapshot is on no branch, so the caller's git may prune it: keep a shallow copy here.
   [ -d "$base" ] || depth=(--depth 1)

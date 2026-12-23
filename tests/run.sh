@@ -3541,6 +3541,12 @@ _local_brief() {
   export FAKE_CLAUDE_BRIEF_OUT="$SIFT_HOME/brief.json"
 }
 
+_local_graph() {
+  cfg_set '.graph.enabled = true'
+  # core.sh puts Homebrew first on PATH; an exported function still wins over a real codegraph.
+  export ROOT; codegraph() { bash "$ROOT/tests/fixtures/bin/codegraph" "$@"; }; export -f codegraph
+}
+
 test_local_reviews_committed_uncommitted_and_untracked_work() (
   setup; _local_fixture || return 1
   jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
@@ -3574,9 +3580,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
 
 test_local_builds_the_graph_of_the_working_tree() (
   setup; _local_fixture || return 1; _local_brief
-  cfg_set '.graph.enabled = true'; export FAKE_CODEGRAPH_SQL="$SIFT_HOME/g.sql"
-  # core.sh puts Homebrew first on PATH; an exported function still wins over a real codegraph.
-  export ROOT; codegraph() { bash "$ROOT/tests/fixtures/bin/codegraph" "$@"; }; export -f codegraph
+  _local_graph; export FAKE_CODEGRAPH_SQL="$SIFT_HOME/g.sql"
   sed "s#lib/a\.ts#a.txt#g" "$ROOT/tests/fixtures/graph.sql" > "$FAKE_CODEGRAPH_SQL"
   printf 'one\ntwo\n3\n4\nuncommitted\n' > "$lrepo/a.txt"
   local out g before first; before="$(git -C "$lrepo" status --porcelain)"
@@ -3600,9 +3604,7 @@ test_local_builds_the_graph_of_the_working_tree() (
 )
 
 test_local_builds_the_graph_of_a_sha256_repo() (
-  setup; _local_fixture sha256 || return 1; _local_brief
-  cfg_set '.graph.enabled = true'
-  export ROOT; codegraph() { bash "$ROOT/tests/fixtures/bin/codegraph" "$@"; }; export -f codegraph
+  setup; _local_fixture sha256 || return 1; _local_brief; _local_graph
   (cd "$lrepo" && "$ROOT/bin/sift" local >/dev/null 2>"$SIFT_HOME/err") || { cat "$SIFT_HOME/err"; return 1; }
   teardown
 )
