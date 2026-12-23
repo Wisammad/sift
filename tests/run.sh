@@ -1408,6 +1408,16 @@ test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed() (
   teardown
 )
 
+test_verifier_an_unconfirmed_finding_never_blocks() (
+  setup; _verify_fixture; _verify_dup_fixture
+  jq '.findings[2].kind = "question"' "$w/norm.json" > "$w/n" && mv "$w/n" "$w/norm.json"
+  _verify_answer '[{"id":"c1","verdict":"unsure","severity":"P0","evidence":"e"},
+    {"id":"c2","verdict":"confirmed","severity":"P0","evidence":"e"},{"id":"c3","verdict":"confirmed","severity":"P0","evidence":"e"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '["aa:P1","bb:P0","cc:P1"]' "$(jq -c '[.findings[] | "\(.id):\(.severity)"] | sort' "$w/norm.json")" || return 1
+  teardown
+)
+
 test_verifier_rejects_a_bad_duplicate_answer() (
   setup; _verify_fixture; _verify_dup_fixture
   echo '[{"id":"abcdef123456"}]' > "$w/prior.json"
@@ -1449,9 +1459,9 @@ test_verifier_duplicate_of_a_fixed_finding_is_kept_not_confirmed() (
     {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"e"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
   # the repeat of the fixed one is kept, unconfirmed and without its suggestion; the repeat of the open one is dropped
-  eq '["aa","cc"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
-  jq -e '.findings[0].body | endswith("\n\n**Not confirmed:** repeats [abcdef123456], which was closed as fixed: it may have come back. looks the same")' "$w/norm.json" >/dev/null \
-    || { jq -r '.findings[0].body' "$w/norm.json"; return 1; }
+  eq '["aa","cc"]' "$(jq -c '[.findings[].id] | sort' "$w/norm.json")" || return 1
+  jq -e '(.findings[] | select(.id == "aa")).body | endswith("\n\n**Not confirmed:** repeats [abcdef123456], which was closed as fixed: it may have come back. looks the same")' "$w/norm.json" >/dev/null \
+    || { jq -r '(.findings[] | select(.id == "aa")).body' "$w/norm.json"; return 1; }
   eq 'Second|already posted' "$(jq -r '.[] | "\(.title)|\(.verdict)"' "$w/dropped.json")" || return 1
   teardown
 )
@@ -1960,6 +1970,7 @@ test_reviewer_prompt_is_unchanged_by_the_role_args() (
   cmp "$w/default.txt" "$w/explicit.txt" || return 1
   head -c "$(wc -c < "$SHARE_DIR/prompt/00-role.md")" "$w/default.txt" | cmp - "$SHARE_DIR/prompt/00-role.md" || return 1
   verify_prompt "$w" acme/repo "$src" "$w/verify.txt"
+  local f; for f in default verify; do eq 1 "$(grep -c '^## Priority$' "$w/$f.txt")" || return 1; done
   grep -q 'You are verifying candidate findings' "$w/verify.txt" || return 1
   grep -q '"id":"c2","severity":"P1","kind":"bug","path":"a.txt"' "$w/verify.txt" || return 1
   teardown
@@ -2674,7 +2685,7 @@ test_each_extra_kind_renders_its_badge_and_tag() {
   . "$ROOT/lib/render.sh"
   local k kind svg tag body f line
   f='{"id":"aa","severity":"P2","title":"T","body":"Why."}'
-  for k in "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|reuse what exists"; do
+  for k in "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|less code"; do
     IFS='|' read -r kind svg tag <<<"$k"
     body="$(render_inline_body "$(printf '%s' "$f" | jq -c --arg k "$kind" '.kind = $k')" codex m 7 abc)"
     line="$(printf '%s\n' "$body" | sed -n 2p)"
@@ -3501,7 +3512,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   # The checkout the reviewers read is the snapshot: the uncommitted edit and the untracked file are in it.
   grep -qx 'uncommitted' "$FAKE_CLAUDE_REVIEW_FILES" && grep -qx 'new' "$FAKE_CLAUDE_REVIEW_FILES" || { echo "the reviewers' checkout lacks the working tree"; return 1; }
   grep -qF 'skip.log' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "an ignored file was reviewed"; return 1; }
-  grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'reuse what exists' <<<"$out" \
+  grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'less code' <<<"$out" \
     || { echo "$out"; return 1; }
   # The reviewer said P1; the verifier's P2 is what the terminal shows.
   grep -q '^## P2' <<<"$out" && ! grep -q '^## P1' <<<"$out" || { echo "$out"; return 1; }
@@ -3727,6 +3738,7 @@ t "verifier: one key per candidate"     test_verifier_keys_each_candidate
 t "verifier: duplicate of a candidate merges reviewers" test_verifier_duplicate_of_a_candidate_merges_reviewers
 t "verifier: duplicate of a posted finding is dropped" test_verifier_duplicate_of_a_posted_finding_is_dropped
 t "verifier: duplicate of a refuted candidate is listed" test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed
+t "verifier: an unconfirmed finding never blocks" test_verifier_an_unconfirmed_finding_never_blocks
 t "verifier: bad duplicate answers are rejected" test_verifier_rejects_a_bad_duplicate_answer
 t "verifier: a fixed finding that returns is kept" test_verifier_duplicate_of_a_fixed_finding_is_kept_not_confirmed
 t "verifier: repeats of one returning fix become one" test_verifier_repeats_of_one_returning_fix_become_one

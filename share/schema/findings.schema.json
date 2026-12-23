@@ -32,7 +32,7 @@
           "severity": {
             "type": "string",
             "enum": ["P0", "P1", "P2"],
-            "description": "P0 = must fix before merge (breaks something users or the system rely on, loses or corrupts data or money, opens a security hole); P1 = should fix (a real bug in a narrower case, or a broken rule the repo marks as required); P2 = consider (minor or stylistic)."
+            "description": "P0 = blocks the merge; P1 = should fix; P2 = consider. The Priority table in the prompt says what each is for."
           },
           "kind": {
             "type": "string",
