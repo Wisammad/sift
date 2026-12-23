@@ -1408,6 +1408,15 @@ test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed() (
   teardown
 )
 
+test_verifier_an_unconfirmed_finding_never_blocks() (
+  setup; _verify_fixture; _verify_dup_fixture
+  _verify_answer '[{"id":"c1","verdict":"unsure","severity":"P0","evidence":"e"},
+    {"id":"c2","verdict":"confirmed","severity":"P0","evidence":"e"},{"id":"c3","verdict":"unsure","severity":"P2","evidence":"e"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '["P0","P1","P2"]' "$(jq -c '[.findings[].severity] | sort' "$w/norm.json")" || return 1
+  teardown
+)
+
 test_verifier_rejects_a_bad_duplicate_answer() (
   setup; _verify_fixture; _verify_dup_fixture
   echo '[{"id":"abcdef123456"}]' > "$w/prior.json"
@@ -3710,6 +3719,7 @@ t "verifier: one key per candidate"     test_verifier_keys_each_candidate
 t "verifier: duplicate of a candidate merges reviewers" test_verifier_duplicate_of_a_candidate_merges_reviewers
 t "verifier: duplicate of a posted finding is dropped" test_verifier_duplicate_of_a_posted_finding_is_dropped
 t "verifier: duplicate of a refuted candidate is listed" test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed
+t "verifier: an unconfirmed finding never blocks" test_verifier_an_unconfirmed_finding_never_blocks
 t "verifier: bad duplicate answers are rejected" test_verifier_rejects_a_bad_duplicate_answer
 t "verifier: a fixed finding that returns is kept" test_verifier_duplicate_of_a_fixed_finding_is_kept_not_confirmed
 t "verifier: repeats of one returning fix become one" test_verifier_repeats_of_one_returning_fix_become_one
