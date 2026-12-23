@@ -1841,6 +1841,7 @@ SH
   chmod +x "$fake"
 
   ( cd "$SIFT_HOME" || exit 1
+    eq "" "$(cfg_get '.providers.agy.model' '')" || exit 1
     cfg_set '.providers.agy.bin = "sub/agy"'
     local expected_cwd; expected_cwd="$(cd "$SIFT_HOME/checkout" && pwd)"
     CDPATH=. EXPECT_CWD="$expected_cwd" EXPECT_MODEL="gemini-4-neon-medium" EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
