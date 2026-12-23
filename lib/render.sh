@@ -84,7 +84,6 @@ render_inline_body() {
   fi
 }
 
-# render_lint_note <norm.json> — the suggested lint rule on its first line, then its proof.
 render_lint_note() {
   jq -r '.lint_note | map_values(gsub("\\s+"; " ")) | "**Could be a lint rule:** \(.rule | sub("[. ]+$"; "")). An engineer decides.\n\n**Example:** \(.example)\n\n**Already checked:** \(.checked)"' "$1"
 }

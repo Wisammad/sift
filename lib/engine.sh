@@ -484,6 +484,17 @@ engine_drop_posted() {
     "$1" > "$1.next" 2>/dev/null && mv "$1.next" "$1"
 }
 
+engine_lint_note_once() {
+  jq -e '.lint_note' "$1" >/dev/null || return 0
+  local posted
+  if ! posted="$(gh api --paginate "repos/$2/pulls/$3/reviews?per_page=100" --jq '.[].body')"; then
+    log "  #$3: lint suggestion left out: could not read the earlier reviews"
+  elif ! grep -qF '**Could be a lint rule:**' <<<"$posted"; then
+    return 0
+  fi
+  jq '.lint_note = null' "$1" > "$1.next" && mv "$1.next" "$1"
+}
+
 # --- the actual review ----------------------------------------------------
 engine_review_pr() {
   local slug="$1" pr="$2" head="$3" title="$4" url="$5" base="$6" provider="$7" last_sha="$8"
@@ -614,11 +625,7 @@ engine_review_pr() {
     engine_drop_posted "$work/norm.json" "$prior_json"
   fi
 
-  # One lint suggestion per PR: repeated each pass, it is noise.
-  if jq -e '.lint_note' "$work/norm.json" >/dev/null \
-     && [ "$(gh api --paginate "repos/$slug/pulls/$pr/reviews?per_page=100" --jq '.[].body' | grep -cF '**Could be a lint rule:**')" != 0 ]; then
-    jq '.lint_note = null' "$work/norm.json" > "$work/norm.t" && mv "$work/norm.t" "$work/norm.json"
-  fi
+  engine_lint_note_once "$work/norm.json" "$slug" "$pr"
 
   # 7. a second model checks each candidate against the code; failure posts nothing
   if ! verify_run "$work" "$slug" "$pr" "$repo_dir"; then

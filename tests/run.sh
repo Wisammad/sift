@@ -2722,6 +2722,7 @@ test_a_lint_rule_suggestion_needs_proof_and_shows() {
   local work="$SIFT_HOME/work" note='{rule:"No bare collect.",example:"a.ts:3 `.collect()`",checked:"lint.json"}' p; mkdir -p "$work"
   norm_note() { jq -n "{summary:\"s\",findings:[],lint_note:$1}" | jq -f "$ROOT/share/jq/normalize.jq"; }
   eq null "$(norm_note '{rule:"r",example:" ",checked:"c"}' | jq -c .lint_note)" || return 1
+  eq null "$(norm_note '{rule:"r",example:"none",checked:"c"}' | jq -c .lint_note)" || return 1
   for p in codex cursor; do echo "{\"provider\":\"$p\",\"ok\":true,\"model\":\"m\"}" > "$work/meta-$p.json"; done
   echo '{"reviewers":[{"provider":"codex","label":"c"},{"provider":"cursor","label":"u"}]}' > "$work/plan.json"
   norm_note null > "$work/norm-codex.json"; norm_note "$note" > "$work/norm-cursor.json"
@@ -2735,6 +2736,16 @@ test_a_lint_rule_suggestion_needs_proof_and_shows() {
   "${r[@]}" > "$work/body.md"; grep -qF 'lint rule' "$work/body.md" && { echo "shown with the check off"; return 1; }
   teardown
 }
+
+test_a_lint_rule_suggestion_shows_once_per_pr() (
+  setup; . "$ROOT/lib/engine.sh"
+  local n="$SIFT_HOME/n.json" out
+  once() { echo '{"lint_note":{"rule":"r"}}' > "$n"; out="$(engine_lint_note_once "$n" acme/repo 7 2>&1)"; jq -c '.lint_note != null' "$n"; }
+  gh() { echo 'an earlier review'; }; eq true "$(once)" || return 1
+  gh() { echo '**Could be a lint rule:** r'; }; eq false "$(once)" || return 1
+  gh() { return 1; }; eq false "$(once)" || return 1
+  teardown
+)
 
 test_a_lens_switched_off_is_absent_from_the_prompt() (
   setup; _graph_fixture
@@ -3781,6 +3792,7 @@ t "brief: unicode paths, cut sources, base copies" test_brief_reads_unicode_path
 t "brief: no sources, links, the repo's own guide" test_brief_no_sources_links_and_custom_guide
 t "brief: doc globs count only with stale-doc on" test_brief_doc_globs_only_count_with_the_stale_doc_check
 t "lenses: a lint rule suggestion needs its proof, and shows" test_a_lint_rule_suggestion_needs_proof_and_shows
+t "lenses: the lint rule suggestion shows once per PR" test_a_lint_rule_suggestion_shows_once_per_pr
 t "lenses: an idea note with a non-text body is dropped" test_normalize_drops_an_idea_note_whose_body_is_not_text
 t "claude: hardened invocation"           test_claude_is_called_hardened
 t "reviewers: checkout scrubs agent config" test_checkout_scrubs_agent_config
