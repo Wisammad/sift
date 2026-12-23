@@ -88,7 +88,6 @@ render_lint_note() {
   jq -r '.lint_note | map_values(gsub("\\s+"; " ")) | "**Could be a lint rule:** \(.rule | sub("[. ]+$"; "")). An engineer decides.\n\n**Example:** \(.example)\n\n**Already checked:** \(.checked)"' "$1"
 }
 
-# render_graph_line <graph.md> — how many files outside the change depend on it; nothing when none do.
 render_graph_line() {
   local deps at_least=""
   deps="$(sed -n 's/^- \(.*\):[0-9][0-9, ]*$/\1/p' "$1" 2>/dev/null | sort -u | wc -l | tr -d ' ')"

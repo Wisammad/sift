@@ -83,7 +83,6 @@ local_review() {
   diff_annotated "$work/files.json" "$work/diff.txt" "$(cfg_get '.maxDiffBytes' 400000)"
 
   if [ "$(cfg_get '.graph.enabled' false)" = true ]; then
-    # Keyed by the git directory: a repo's worktrees share one graph, two repos of one name do not.
     gitdir="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)" || return 1
     graph_build "local/$(sift_hash "$gitdir")" local "$snap" "$work/files.json" "$work/graph.md" \
       || { log "the code graph failed: $GRAPH_ERR"; return 1; }
