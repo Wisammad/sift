@@ -115,7 +115,7 @@ render_review_body() {
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
     local who sat checked note independent p m
     # A reviewer that failed or was skipped is only in the log's `reviewers:` line.
-    who="$(jq -r '.reviewers[] | select((has("ok") | not) or .ok) | [.provider, (.model // .provider)] | join("\u001f")' "$plan" \
+    who="$(jq -r '.reviewers[] | select((has("ok") | not) or .ok) | [.provider, (.model // .provider | gsub("[[:cntrl:]]"; ""))] | join("\u001f")' "$plan" \
       | while IFS=$'\037' read -r p m; do printf '%s ' "$(sift_reviewer_img "$p" "$m")"; done)"
     # The agents that wrote code in the PR and did not answer as a reviewer. One can still
     # review when it is the only one left; the "not independent" line then says so.
