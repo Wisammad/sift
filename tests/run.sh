@@ -2724,10 +2724,16 @@ test_idea_note_renders_a_bulb_and_the_merge_keeps_the_worst() {
   grep -qF 'Core idea' <<<"$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT)" \
     && { echo "rendered with the idea lens off"; return 1; }
   local r=(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT)
-  grep -qF 'Code graph' <<<"$("${r[@]}")" && { echo "graph shown when it is off"; return 1; }
-  printf '## Where\n\n### `a` 1 use\n\n### `b` 2 uses\n\n1 more symbol left out (graph.maxBytes).\n' > "$SIFT_HOME/graph.md"
-  body="$("${r[@]}")"
-  grep -qF 'badges/graph.svg' <<<"$body" && grep -qF '**Code graph:** changed symbols used outside this PR: 3' <<<"$body" || { echo "no graph line"; return 1; }
+  grep -qF 'badges/graph.svg' <<<"$("${r[@]}")" && { echo "graph shown when it is off"; return 1; }
+  local g="$SIFT_HOME/graph.md"
+  printf '## Where\n\nThe graph finds no use of the changed code outside this PR.\n' > "$g"
+  grep -qF 'badges/graph.svg' <<<"$("${r[@]}")" && { echo "graph line with nothing to say"; return 1; }
+  printf '## Where\n\n### `a`\n- app/x.ts:5, 9\n' > "$g"; body="$("${r[@]}")"
+  grep -qF '**1 other file depends on this change.** The reviewers know which one.' <<<"$body" || { echo "no line for one file"; return 1; }
+  printf '\n### `b`\n- app/x.ts:7\n- app/y.ts:1\n' >> "$g"; body="$("${r[@]}")"
+  grep -qF 'badges/graph.svg' <<<"$body" && grep -qF '**2 other files depend on this change.** The reviewers know which ones.' <<<"$body" || { echo "no graph line"; return 1; }
+  printf '\n1 more symbol left out (graph.maxBytes).\n' >> "$g"; body="$("${r[@]}")"
+  grep -qF '**At least 2 other files depend on this change.**' <<<"$body" || { echo "a shortened list read as the whole"; return 1; }
   echo '{"reviewers":[{"provider":"codex","label":"c"},{"provider":"cursor","label":"u"}]}' > "$work/plan.json"
   echo '{"summary":"a","findings":[],"idea_note":{"verdict":"aligned","body":"fine"}}' > "$work/norm-codex.json"
   echo '{"summary":"b","findings":[],"idea_note":{"verdict":"against","body":"breaks it"}}' > "$work/norm-cursor.json"

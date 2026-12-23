@@ -159,10 +159,13 @@ render_review_body() {
     printf '%s **Core idea:** %s\n\n' "$(sift_kind_img "idea-$idea")" "$ilabel"
     printf '<details><summary>Why</summary>\n\n%s\n\n</details>\n\n' "$(jq -r '.idea_note.body // ""' "$norm")"
   fi
-  local graph left; graph="$(dirname "$norm")/graph.md"
-  if [ -s "$graph" ]; then
-    left="$(sed -n 's/^\([0-9]*\) more symbols\{0,1\} left out (graph\.maxBytes)\.$/\1/p' "$graph")"
-    printf '%s **Code graph:** changed symbols used outside this PR: %s\n\n' "$(sift_kind_img graph)" "$(( $(grep -c '^### ' "$graph") + ${left:-0} ))"
+  local graph deps at_least=""; graph="$(dirname "$norm")/graph.md"
+  deps="$(sed -n 's/^- \(.*\):[0-9][0-9, ]*$/\1/p' "$graph" 2>/dev/null | sort -u | wc -l | tr -d ' ')"
+  if [ "$deps" -gt 0 ]; then
+    grep -qE '^- … and [0-9]+ more files$|left out \(graph\.maxBytes\)\.$' "$graph" && at_least="At least "
+    if [ "$deps" = 1 ]; then deps="1 other file depends on this change.** The reviewers know which one."
+    else deps="$deps other files depend on this change.** The reviewers know which ones."; fi
+    printf '%s **%s%s\n\n' "$(sift_kind_img graph)" "$at_least" "$deps"
   fi
 
   if cfg_lens_on lint-rule && jq -e '.lint_note' "$norm" >/dev/null; then
