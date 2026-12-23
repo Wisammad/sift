@@ -56,6 +56,7 @@ local_report() {
   if [ "$blockers" -gt 0 ]; then printf 'Sift blocks the merge. %s\n\n' "$(render_counts "$norm")"
   elif [ "$(jq '.findings | length' "$norm")" -gt 0 ]; then printf '%s\n\n' "$(render_counts "$norm")"
   else printf 'Clean: nothing found.\n\n'; fi
+  render_graph_line "$(dirname "$norm")/graph.md"
   jq -r --argjson ktags "$(sift_kind_tags)" '.findings | sort_by(.severity)[] | ($ktags[.kind // "bug"] // "") as $tag |
     "## \(.severity)\(if $tag == "" then "" else " · " + $tag end) · `\(.path // "repo")\(if .line then ":\(if .start_line and .start_line != .line then "\(.start_line)-" else "" end)\(.line)" else "" end)`\(if .side == "LEFT" then " (old file)" else "" end)\n\n**\(.title)**\n\n\(.body)\n"
     + (if (.suggestion // "") != "" then "\nSuggested change:\n\n```\n\(.suggestion)\n```\n" else "" end)
@@ -69,10 +70,9 @@ local_report() {
 # local_review <root> <base> <work> — steps 1-7 of engine_review_pr. 0 with <work>/report.md,
 # 1 when the review itself failed, 2 when there is nothing to review.
 local_review() {
-  local root="$1" base="$2" work="$3" mb snap commit slug branch dirty head
+  local root="$1" base="$2" work="$3" mb snap commit slug branch dirty head gitdir
   head="$(git -C "$root" rev-parse HEAD)" && branch="$(git -C "$root" rev-parse --abbrev-ref HEAD)" || return 1
   mb="$(git -C "$root" merge-base "$base" "$head")" || { log "no merge base between $base and HEAD"; return 1; }
-  [ "$(cfg_get '.graph.enabled' false)" = false ] || { log "sift local does not build the code graph: set graph.enabled to false"; return 1; }
   snap="$RUNTMP/checkout-local-$$"; ACTIVE_CHECKOUT="$snap"
   commit="$(local_snapshot "$root" "$snap" "$head")" || { log "could not snapshot the working tree"; return 1; }
   dirty="$(git -C "$root" submodule foreach --quiet --recursive 's="$(git --no-optional-locks status --porcelain)" || exit 1; test -z "$s" || echo "$displaypath"' | paste -sd, -)" \
@@ -81,6 +81,12 @@ local_review() {
   local_files "$root" "$mb" "$commit" "$work/files.json" || { log "could not read the changed files"; return 1; }
   [ "$(jq 'length' "$work/files.json")" -gt 0 ] || return 2
   diff_annotated "$work/files.json" "$work/diff.txt" "$(cfg_get '.maxDiffBytes' 400000)"
+
+  if [ "$(cfg_get '.graph.enabled' false)" = true ]; then
+    gitdir="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)" || return 1
+    graph_build "local/$(sift_hash "$gitdir")" local "$snap" "$work/files.json" "$work/graph.md" \
+      || { log "the code graph failed: $GRAPH_ERR"; return 1; }
+  fi
 
   slug="local/$(basename "$root")"
   brief_ensure "$slug" local "$base" "$snap" "$work" "$work/brief.json" "$root" "$mb" \

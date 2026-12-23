@@ -88,6 +88,16 @@ render_lint_note() {
   jq -r '.lint_note | map_values(gsub("\\s+"; " ")) | "**Could be a lint rule:** \(.rule | sub("[. ]+$"; "")). An engineer decides.\n\n**Example:** \(.example)\n\n**Already checked:** \(.checked)"' "$1"
 }
 
+render_graph_line() {
+  local deps at_least=""
+  deps="$(sed -n 's/^- \(.*\):[0-9][0-9, ]*$/\1/p' "$1" 2>/dev/null | sort -u | wc -l | tr -d ' ')"
+  [ "$deps" -gt 0 ] || return 0
+  grep -qE '^- … and [0-9]+ more files$|left out \(graph\.maxBytes\)\.$' "$1" && at_least="At least "
+  if [ "$deps" = 1 ]; then deps="1 other file depends on this change.** The reviewers know which one."
+  else deps="$deps other files depend on this change.** The reviewers know which ones."; fi
+  printf '**%s%s\n\n' "$at_least" "$deps"
+}
+
 # render_review_body <norm.json> <split.json> <pr> <head> <base> <provider> <model> <login> <files.json> <event> [plan] [dropped.json] [slug]
 render_review_body() {
   local norm="$1" split="$2" pr="$3" head="$4" base="$5" provider="$6" model="$7" login="$8" files="$9"
@@ -159,14 +169,8 @@ render_review_body() {
     printf '%s **Core idea:** %s\n\n' "$(sift_kind_img "idea-$idea")" "$ilabel"
     printf '<details><summary>Why</summary>\n\n%s\n\n</details>\n\n' "$(jq -r '.idea_note.body // ""' "$norm")"
   fi
-  local graph deps at_least=""; graph="$(dirname "$norm")/graph.md"
-  deps="$(sed -n 's/^- \(.*\):[0-9][0-9, ]*$/\1/p' "$graph" 2>/dev/null | sort -u | wc -l | tr -d ' ')"
-  if [ "$deps" -gt 0 ]; then
-    grep -qE '^- … and [0-9]+ more files$|left out \(graph\.maxBytes\)\.$' "$graph" && at_least="At least "
-    if [ "$deps" = 1 ]; then deps="1 other file depends on this change.** The reviewers know which one."
-    else deps="$deps other files depend on this change.** The reviewers know which ones."; fi
-    printf '%s **%s%s\n\n' "$(sift_kind_img graph)" "$at_least" "$deps"
-  fi
+  local deps; deps="$(render_graph_line "$(dirname "$norm")/graph.md")"
+  [ -z "$deps" ] || printf '%s %s\n\n' "$(sift_kind_img graph)" "$deps"
 
   if cfg_lens_on lint-rule && jq -e '.lint_note' "$norm" >/dev/null; then
     printf '%s %s\n\n<details><summary>Why</summary>\n\n%s\n\n</details>\n\n' "$(sift_kind_img lint-rule)" \

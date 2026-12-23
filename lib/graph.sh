@@ -30,7 +30,7 @@ graph_build() {
 
 graph_build_locked() {
   local slug="$1" pr="$2" repo_dir="$3" files="$4" out="$5"
-  local base gdir db t0 secs verb cerr
+  local base gdir db t0 secs verb cerr depth=()
   command -v codegraph >/dev/null 2>&1 || { GRAPH_ERR="codegraph is not installed"; return 1; }
   command -v sqlite3 >/dev/null 2>&1 || { GRAPH_ERR="sqlite3 is not installed"; return 1; }
   base="$(sift_repo_dir "$slug")"
@@ -40,12 +40,18 @@ graph_build_locked() {
 
   if [ ! -d "$gdir/.git" ]; then
     rm -rf "$gdir"
-    git clone --quiet --shared --no-checkout "$base" "$gdir" 2>"$cerr" \
-      || { GRAPH_ERR="could not copy the base for the graph: $(graph_err "$cerr")"; return 1; }
-    git -C "$gdir" config gc.auto 0 >/dev/null 2>&1 || true
+    if [ -d "$base" ]; then
+      git clone --quiet --shared --no-checkout "$base" "$gdir" 2>"$cerr" && git -C "$gdir" config gc.auto 0
+    else
+      git init --quiet --object-format="$(git -C "$repo_dir" rev-parse --show-object-format)" "$gdir" 2>"$cerr" \
+        && git -C "$gdir" config core.logAllRefUpdates false && git -C "$gdir" config gc.autoDetach false \
+        && git -C "$gdir" config gc.pruneExpire 1.day.ago
+    fi || { rm -rf "$gdir"; GRAPH_ERR="could not copy the base for the graph: $(graph_err "$cerr")"; return 1; }
   fi
+  # A local snapshot is on no branch, so the caller's git may prune it: keep a shallow copy here.
+  [ -d "$base" ] || depth=(--depth 1)
   # The PR checkout is already on disk at the head: fetch from it, not from GitHub.
-  if ! { git -C "$gdir" fetch --quiet "$repo_dir" HEAD 2>"$cerr" \
+  if ! { git -C "$gdir" fetch --quiet ${depth[@]+"${depth[@]}"} "$repo_dir" HEAD 2>"$cerr" \
          && git -C "$gdir" checkout --quiet --force --detach FETCH_HEAD 2>"$cerr"; }; then
     GRAPH_ERR="could not move the graph tree to the PR head: $(graph_err "$cerr")"; return 1
   fi

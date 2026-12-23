@@ -3524,7 +3524,7 @@ printf '\n  sift test suite\n\n'
 # A repo with a base branch, a pushed-nowhere commit, an uncommitted edit and an untracked file.
 _local_fixture() {
   lrepo="$SIFT_HOME/lrepo"; mkdir -p "$lrepo"
-  git -C "$lrepo" init -q -b main . && printf 'one\ntwo\n' > "$lrepo/a.txt" && printf 'x\n' > "$lrepo/b.txt" \
+  git -C "$lrepo" init -q -b main --object-format="${1:-sha1}" . && printf 'one\ntwo\n' > "$lrepo/a.txt" && printf 'x\n' > "$lrepo/b.txt" \
     && git -C "$lrepo" add -A && git -C "$lrepo" -c user.name=t -c user.email=t@t commit -qm base || return 1
   git -C "$lrepo" update-ref refs/remotes/origin/main HEAD && git -C "$lrepo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main || return 1
   git -C "$lrepo" checkout -q -b feat && printf 'one\ntwo\ncommitted\n' > "$lrepo/a.txt" \
@@ -3539,6 +3539,12 @@ _local_fixture() {
 _local_brief() {
   echo '{"about":"A repo.","core":[],"rules":[],"docs":[],"observed":[]}' | jq -c '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},structured_output:.}' > "$SIFT_HOME/brief.json"
   export FAKE_CLAUDE_BRIEF_OUT="$SIFT_HOME/brief.json"
+}
+
+_local_graph() {
+  cfg_set '.graph.enabled = true'
+  # core.sh puts Homebrew first on PATH; an exported function still wins over a real codegraph.
+  export ROOT; codegraph() { bash "$ROOT/tests/fixtures/bin/codegraph" "$@"; }; export -f codegraph
 }
 
 test_local_reviews_committed_uncommitted_and_untracked_work() (
@@ -3569,6 +3575,37 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   eq 0 "$(wc -l < "$GH_FAKE_LOG" | tr -d ' ')" "gh calls" || { cat "$GH_FAKE_LOG"; return 1; }
   eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
   grep -qF 'Use the helper' "$SIFT_HOME/last-local.md" || { echo "the report was not saved"; return 1; }
+  teardown
+)
+
+test_local_builds_the_graph_of_the_working_tree() (
+  setup; _local_fixture || return 1; _local_brief
+  _local_graph; export FAKE_CODEGRAPH_SQL="$SIFT_HOME/g.sql"
+  sed "s#lib/a\.ts#a.txt#g" "$ROOT/tests/fixtures/graph.sql" > "$FAKE_CODEGRAPH_SQL"
+  printf 'one\ntwo\n3\n4\nuncommitted\n' > "$lrepo/a.txt"
+  local out g before first; before="$(git -C "$lrepo" status --porcelain)"
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>"$SIFT_HOME/err")" || { cat "$SIFT_HOME/err"; return 1; }
+  grep -qxF -- '- app/x.ts:5, 9' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the reviewers did not get the uses"; return 1; }
+  grep -qE '^\*\*[0-9]+ other files depend on this change\.\*\*' <<<"$out" || { echo "$out"; return 1; }
+  g="$(ls -d "$REPOS_DIR"/local_*.graph)"
+  grep -qx uncommitted "$g/a.txt" && [ -f "$g/c.txt" ] || { echo "the graph is not of the working tree"; return 1; }
+  eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
+  git -C "$lrepo" -c user.name=t -c user.email=t@t worktree add -q -b other "$SIFT_HOME/wt" && echo second > "$SIFT_HOME/wt/a.txt" || return 1
+  git -C "$lrepo" gc -q --prune=now; first="$(git -C "$g" rev-parse HEAD)"
+  (cd "$SIFT_HOME/wt" && "$ROOT/bin/sift" local >/dev/null 2>"$SIFT_HOME/err") || { cat "$SIFT_HOME/err"; return 1; }
+  eq "$g" "$(ls -d "$REPOS_DIR"/local_*.graph)" && grep -qx second "$g/a.txt" || { echo "the second run did not reuse the graph"; return 1; }
+  git -C "$g" gc -q --prune=now
+  git -C "$g" cat-file -e "$first" 2>/dev/null && { echo "an old snapshot outlives git's cleanup"; return 1; }
+  eq "" "$(git -C "$g" config --local gc.auto)" "git's own cleanup is off" || return 1
+  FAKE_CODEGRAPH_FAIL=1; export FAKE_CODEGRAPH_FAIL
+  (cd "$lrepo" && "$ROOT/bin/sift" local >/dev/null 2>"$SIFT_HOME/err") && { echo "a failed graph passed"; return 1; }
+  grep -qF 'the code graph failed: codegraph sync failed' "$SIFT_HOME/err" || { cat "$SIFT_HOME/err"; return 1; }
+  teardown
+)
+
+test_local_builds_the_graph_of_a_sha256_repo() (
+  setup; _local_fixture sha256 || return 1; _local_brief; _local_graph
+  (cd "$lrepo" && "$ROOT/bin/sift" local >/dev/null 2>"$SIFT_HOME/err") || { cat "$SIFT_HOME/err"; return 1; }
   teardown
 )
 
@@ -3888,6 +3925,8 @@ t "security: retry is scrubbed too"      test_scrub_survives_the_repair_retry
 t "security: one scrubbed call site"     test_adapter_is_only_invoked_through_the_scrub
 t "security: tests still registered"     test_security_tests_are_still_registered
 t "local: committed, uncommitted and untracked work is reviewed, nothing posted" test_local_reviews_committed_uncommitted_and_untracked_work
+t "local: the graph is built from the working tree" test_local_builds_the_graph_of_the_working_tree
+t "local: the graph of a sha-256 repo" test_local_builds_the_graph_of_a_sha256_repo
 t "local: nothing to review"             test_local_with_nothing_to_review_says_so
 t "local: every reviewer failing is an error" test_local_fails_loudly_when_every_reviewer_fails
 t "local: a failed verifier is an error" test_local_fails_loudly_when_the_verifier_fails
