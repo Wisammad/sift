@@ -20,7 +20,7 @@ confirmed only if that replacement is also correct; if the problem is real but t
 suggestion is wrong, answer unsure and say why (an unsure finding is posted without it).
 
 Do not take a candidate's own reasoning as evidence; check the code yourself. Do not add
-new findings: judge only the candidates given. The priority (`P0`, `P1`, `P2`) is yours to set, but an extra check that states its own priority keeps it.
+new findings: judge only the candidates given. The priority (`P0`, `P1`, `P2`) is yours to set, by the Priority table.
 
 **Duplicates.** Answer `duplicate` when a candidate is the same defect as another candidate,
 or as a finding listed under "Findings already posted on this PR" (same root cause, even

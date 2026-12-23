@@ -196,7 +196,7 @@ prompt_build() {
     printf '\n```\n\n'
   } >> "$out"
 
-  cat "$contract" >> "$out"
+  { cat "$SHARE_DIR/prompt/priority.md"; printf '\n'; cat "$contract"; } >> "$out"
 
   # Last line of defence. Every truncation feeding this file cuts UTF-8 safely,
   # but codex rejects the ENTIRE prompt over one stray byte and the PR then fails

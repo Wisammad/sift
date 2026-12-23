@@ -1410,10 +1410,11 @@ test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed() (
 
 test_verifier_an_unconfirmed_finding_never_blocks() (
   setup; _verify_fixture; _verify_dup_fixture
+  jq '.findings[2].kind = "question"' "$w/norm.json" > "$w/n" && mv "$w/n" "$w/norm.json"
   _verify_answer '[{"id":"c1","verdict":"unsure","severity":"P0","evidence":"e"},
-    {"id":"c2","verdict":"confirmed","severity":"P0","evidence":"e"},{"id":"c3","verdict":"unsure","severity":"P2","evidence":"e"}]'
+    {"id":"c2","verdict":"confirmed","severity":"P0","evidence":"e"},{"id":"c3","verdict":"confirmed","severity":"P0","evidence":"e"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
-  eq '["P0","P1","P2"]' "$(jq -c '[.findings[].severity] | sort' "$w/norm.json")" || return 1
+  eq '["aa:P1","bb:P0","cc:P1"]' "$(jq -c '[.findings[] | "\(.id):\(.severity)"] | sort' "$w/norm.json")" || return 1
   teardown
 )
 
@@ -1965,6 +1966,7 @@ test_reviewer_prompt_is_unchanged_by_the_role_args() (
   cmp "$w/default.txt" "$w/explicit.txt" || return 1
   head -c "$(wc -c < "$SHARE_DIR/prompt/00-role.md")" "$w/default.txt" | cmp - "$SHARE_DIR/prompt/00-role.md" || return 1
   verify_prompt "$w" acme/repo "$src" "$w/verify.txt"
+  local f; for f in default verify; do eq 1 "$(grep -c '^## Priority$' "$w/$f.txt")" || return 1; done
   grep -q 'You are verifying candidate findings' "$w/verify.txt" || return 1
   grep -q '"id":"c2","severity":"P1","kind":"bug","path":"a.txt"' "$w/verify.txt" || return 1
   teardown
