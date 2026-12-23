@@ -66,7 +66,7 @@ gh_prior_review() {
     [ .[][]
       | select(.body != null)
       | (.body | capture("<!-- (?<ns>'"$SIFT_MARKER_NS"'|'"$SIFT_MARKER_NS_LEGACY"'):review (?<j>\\{.*?\\}) -->") // empty) as $c
-      | { submitted_at, commit_id, m: ($c.j | fromjson) } ]
+      | { submitted_at, commit_id, m: ($c.j | fromjson? // empty) } ]
     | sort_by(.submitted_at) | last // empty' <<<"$all"
 }
 

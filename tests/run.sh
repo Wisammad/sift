@@ -2780,7 +2780,7 @@ test_a_lint_rule_suggestion_shows_once_per_pr() (
 
 test_growth_since_the_first_review() (
   setup; _graph_fixture; . "$ROOT/lib/diff.sh"; . "$ROOT/lib/prompt.sh"; . "$ROOT/lib/render.sh"
-  files() { jq -n --argjson n "$1" '[{filename:"src/clock.ts",additions:$n},{filename:"tests/a.ts",additions:900},{filename:"src/a.test.ts",additions:900},{filename:"bun.lock",additions:900},{filename:"docs/x.py",additions:900},{filename:"README.rst",additions:900},{filename:"src/FooTest.java",additions:900},{filename:"api/m.pb.go",additions:900},{filename:"api/m_pb2.py",additions:900}]' > "$w/files.json"; }
+  files() { jq -n --argjson n "$1" '[{filename:"src/clock.ts",additions:$n},{filename:"tests/a.ts",additions:900},{filename:"src/a.test.ts",additions:900},{filename:"bun.lock",additions:900},{filename:"docs/x.py",additions:900},{filename:"README.rst",additions:900},{filename:"src/FooTest.java",additions:900},{filename:"api/m.pb.go",additions:900},{filename:"lib/user.g.dart",additions:900},{filename:"api/m_pb2.py",additions:900}]' > "$w/files.json"; }
   : > "$w/ticket.txt"; echo '{"number":1,"title":"t","body":"","base":"main","author":""}' > "$w/pr.json"; echo d > "$w/diff.txt"
   body() { echo '{"findings":[]}' > "$w/norm.json"; echo '{"inline":[],"demoted":[],"minor":[]}' > "$w/split.json"; render_review_body "$w/norm.json" "$w/split.json" 7 abc main c m me "$w/files.json" COMMENT; }
   files 100; diff_growth "$w" || return 1
@@ -2798,7 +2798,7 @@ test_growth_since_the_first_review() (
 
 test_the_first_count_comes_from_the_last_review() (
   setup; . "$ROOT/lib/engine.sh"
-  local pages='[[{"submitted_at":"1","commit_id":"a","body":"<!-- sift:review {\"headSha\":\"a\",\"firstCode\":7} -->"}],[{"submitted_at":"2","commit_id":"b","body":"<!-- sift:review {\"headSha\":\"b\",\"firstCode\":100} -->"}]]'
+  local pages='[[{"submitted_at":"1","commit_id":"a","body":"<!-- sift:review {\"headSha\":\"a\",\"firstCode\":7} -->"}],[{"submitted_at":"2","commit_id":"b","body":"<!-- sift:review {\"headSha\":\"b\",\"firstCode\":100} -->"},{"submitted_at":"3","commit_id":"c","body":"quoted <!-- sift:review {broken} -->"}]]'
   gh() { case "$*" in *--slurp*) printf '%s' "$pages" ;; *) return 1 ;; esac; }
   gh_pr_is_open() { :; }; engine_checkout_release() { :; }; engine_pass_write() { echo "stopped: $1"; }
   engine_review_pr() { echo "last=$8 first=$9"; }
