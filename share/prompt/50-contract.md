@@ -45,7 +45,7 @@ in the diff below:
 
 | value | use for |
 |---|---|
-| `P0` | must fix before merge: it breaks something users or the system rely on, loses or corrupts data or money, or opens a security hole |
+| `P0` | must fix before merge: it breaks something users or the system rely on, loses or corrupts data or money, opens a security hole, or repeats code that already exists (the less-code check) |
 | `P1` | should fix: a real bug in a narrower case (an edge case, a race, a missing check), a broken rule the repo marks as required, or comments the too-much-yap check cuts |
 | `P2` | consider: minor or stylistic. Never posted as a line comment, only listed in the review summary |
 
