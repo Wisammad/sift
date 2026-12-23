@@ -487,7 +487,7 @@ engine_drop_posted() {
 engine_lint_note_once() {
   jq -e '.lint_note' "$1" >/dev/null || return 0
   local posted
-  if ! posted="$(gh api --paginate "repos/$2/pulls/$3/reviews?per_page=100" --jq '.[].body')"; then
+  if ! posted="$(gh api --paginate "repos/$2/pulls/$3/reviews?per_page=100" --jq '.[].body // "" | select(contains("<!-- '"$SIFT_MARKER_NS"':review"))')"; then
     log "  #$3: lint suggestion left out: could not read the earlier reviews"
   elif ! grep -qF '**Could be a lint rule:**' <<<"$posted"; then
     return 0

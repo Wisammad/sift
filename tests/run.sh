@@ -2741,8 +2741,10 @@ test_a_lint_rule_suggestion_shows_once_per_pr() (
   setup; . "$ROOT/lib/engine.sh"
   local n="$SIFT_HOME/n.json" out
   once() { echo '{"lint_note":{"rule":"r"}}' > "$n"; out="$(engine_lint_note_once "$n" acme/repo 7 2>&1)"; jq -c '.lint_note != null' "$n"; }
-  gh() { echo 'an earlier review'; }; eq true "$(once)" || return 1
-  gh() { echo '**Could be a lint rule:** r'; }; eq false "$(once)" || return 1
+  local body='**Could be a lint rule:** r'
+  gh() { jq -n --arg b "$body" '[{body:$b}]' | jq -r "${@: -1}"; }
+  eq true "$(once)" || return 1
+  body="<!-- sift:review {} --> $body"; eq false "$(once)" || return 1
   gh() { return 1; }; eq false "$(once)" || return 1
   teardown
 )
