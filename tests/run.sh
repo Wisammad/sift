@@ -1841,10 +1841,12 @@ SH
   chmod +x "$fake"
 
   ( cd "$SIFT_HOME" || exit 1
-    eq "gemini-4-neon-medium" "$(cfg_get '.providers.agy.model' '')" || exit 1
     cfg_set '.providers.agy.bin = "sub/agy"'
-    cfg_set '.providers.agy.model = "gemini-4-neon-xhigh"'
     local expected_cwd; expected_cwd="$(cd "$SIFT_HOME/checkout" && pwd)"
+    CDPATH=. EXPECT_CWD="$expected_cwd" EXPECT_MODEL="gemini-4-neon-medium" EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
+      provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME/checkout" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "raw" || exit 1
+    eq "gemini-4-neon-medium" "$SIFT_P_MODEL" || exit 1
+    cfg_set '.providers.agy.model = "gemini-4-neon-xhigh"'
     CDPATH=. EXPECT_CWD="$expected_cwd" EXPECT_MODEL="gemini-4-neon-xhigh" EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
       provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME/checkout" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "raw" || exit 1
     eq "gemini-4-neon-xhigh" "$SIFT_P_MODEL" || exit 1
