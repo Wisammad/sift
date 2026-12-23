@@ -1807,7 +1807,7 @@ fi
 case "${FAKE_MODE:-ok}" in
   ok)
     printf 'stray warning line before json\n'
-    printf '%s\n' '{"event":"init","init":{"model":"gemini-4-neon-high"}}'
+    printf '%s\n' '{"event":"init","init":{"model":"gemini-4-neon-medium"}}'
     printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":2,"usage":{"input_tokens":120,"output_tokens":45},"structured_output":{"summary":"from-structured","findings":[]},"response":"NOT_JSON_IGNORED"}}'
     ;;
   quota_in_text)
@@ -1841,6 +1841,7 @@ SH
   chmod +x "$fake"
 
   ( cd "$SIFT_HOME" || exit 1
+    eq "gemini-4-neon-medium" "$(cfg_get '.providers.agy.model' '')" || exit 1
     cfg_set '.providers.agy.bin = "sub/agy"'
     cfg_set '.providers.agy.model = "gemini-4-neon-xhigh"'
     local expected_cwd; expected_cwd="$(cd "$SIFT_HOME/checkout" && pwd)"
