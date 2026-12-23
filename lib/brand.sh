@@ -76,7 +76,7 @@ sift_hover() {
 sift_reviewer_img() {
   local logo="$1" name
   [ "$logo" = agy ] && logo=gemini
-  case "$2" in *grok*) logo=grok ;; *deepseek*) logo=deepseek ;; *gemini*) logo=gemini ;; *claude*) logo=claude ;; *codex*) logo=codex ;; esac
+  case "$(lc "$2")" in *grok*) logo=grok ;; *deepseek*) logo=deepseek ;; *gemini*) logo=gemini ;; *claude*) logo=claude ;; *codex*) logo=codex ;; esac
   case "$logo" in
     claude) name=Claude ;; codex) name=Codex ;; gemini) name=Gemini ;; grok) name=Grok ;;
     deepseek) name=DeepSeek ;; cursor) name=Cursor ;; opencode) name=OpenCode ;;

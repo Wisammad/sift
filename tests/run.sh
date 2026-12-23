@@ -2102,7 +2102,7 @@ JSON
     && { echo "claimed the Opus fallback route when it was not used"; return 1; }
   grep -qxF "> **Reviewers:** $(sift_reviewer_img codex codex) $(sift_reviewer_img cursor cursor) " <<<"$body" || return 1
   grep -q 'reviewers/grok.svg" alt="Grok" title="Grok · grok-4.7-high-fast"' <<<"$(sift_reviewer_img cursor grok-4.7-high-fast)" || return 1
-  grep -q 'reviewers/deepseek.svg" alt="DeepSeek"' <<<"$(sift_reviewer_img opencode opencode/deepseek-v4.1-flash-free)" || return 1
+  grep -q 'reviewers/deepseek.svg" alt="DeepSeek"' <<<"$(sift_reviewer_img opencode gateway/DeepSeek-V4)" || return 1
   grep -q 'reviewers/gemini.svg" alt="Gemini"' <<<"$(sift_reviewer_img agy neon)" || return 1
   grep -q 'reviewers/codex.svg" alt="Codex"' <<<"$(sift_reviewer_img cursor gpt-5.3-codex)" || return 1
   grep -q 'title="Cursor · x&quot;y" width="28" height="28" align="absmiddle"' <<<"$(sift_reviewer_img cursor 'x"y')" || return 1
