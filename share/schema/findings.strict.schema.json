@@ -4,7 +4,7 @@
   "description": "Same contract as findings.schema.json, in OpenAI structured-output dialect: every property must appear in `required`, so optional fields are expressed as nullable unions instead. Used by providers that enforce that dialect (codex).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "summary", "suggested_verdict", "findings", "intent_note", "idea_note", "fixed_prior"],
+  "required": ["schema_version", "summary", "suggested_verdict", "findings", "intent_note", "idea_note", "lint_note", "fixed_prior"],
   "properties": {
     "schema_version": { "type": "integer" },
     "summary": { "type": "string" },
@@ -47,6 +47,16 @@
       "properties": {
         "verdict": { "type": "string", "enum": ["aligned", "drifting", "against"] },
         "body": { "type": "string" }
+      }
+    },
+    "lint_note": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["rule", "example", "checked"],
+      "properties": {
+        "rule": { "type": "string" },
+        "example": { "type": "string" },
+        "checked": { "type": "string" }
       }
     }
   }

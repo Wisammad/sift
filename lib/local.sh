@@ -60,6 +60,7 @@ local_report() {
     "## \(.severity)\(if $tag == "" then "" else " · " + $tag end) · `\(.path // "repo")\(if .line then ":\(if .start_line and .start_line != .line then "\(.start_line)-" else "" end)\(.line)" else "" end)`\(if .side == "LEFT" then " (old file)" else "" end)\n\n**\(.title)**\n\n\(.body)\n"
     + (if (.suggestion // "") != "" then "\nSuggested change:\n\n```\n\(.suggestion)\n```\n" else "" end)
     + (if (.reviewers // []) != [] then "\nReported by \(.reviewers | map("`" + .provider + "/" + .model + "`") | join(" + "))\n" else "" end)' "$norm" || return 1
+  if cfg_lens_on lint-rule && jq -e '.lint_note' "$norm" >/dev/null; then render_lint_note "$norm"; echo; fi
   if [ -s "$dropped" ] && [ "$(jq 'length' "$dropped")" -gt 0 ]; then
     printf 'The verifier dropped %s candidate(s).\n' "$(jq 'length' "$dropped")"
   fi

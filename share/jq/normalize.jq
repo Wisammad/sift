@@ -47,6 +47,13 @@ def canon_suggested:
       { verdict: .idea_note.verdict, body: (.idea_note.body // "") }
     else null end
   ),
+  lint_note: (
+    if (.lint_note | type) == "object"
+       and ([.lint_note.rule, .lint_note.example, .lint_note.checked] | all(type == "string" and test("\\S")))
+       and (.lint_note.example | test("\\S:[0-9]")) then
+      (.lint_note | {rule, example, checked})
+    else null end
+  ),
   findings: (
     [ .findings[]?
       | select((.body // "") != "")

@@ -22,6 +22,8 @@ if type != "object" then bad("root is not an object") else . end
   then bad("intent_note is neither object nor null") else . end
 | if (.idea_note != null) and ((.idea_note | type) != "object")
   then bad("idea_note is neither object nor null") else . end
+| if (.lint_note != null) and ((.lint_note | type) != "object")
+  then bad("lint_note is neither object nor null") else . end
 # Collected into an array on purpose: `.findings[] | ... as $_` yields NOTHING
 # when findings is empty, so `jq -e` would exit non-zero and reject a perfectly
 # valid clean review. An array comprehension always produces exactly one value.

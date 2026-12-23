@@ -68,6 +68,7 @@ sift_hover() {
     idea-aligned) echo "Fits what this project is for" ;;
     idea-drifting) echo "Drifts from what this project is for" ;;
     idea-against) echo "Goes against what this project is for" ;;
+    lint-rule) echo "A lint rule could catch this every time. An engineer decides" ;;
     graph) echo "Code graph: showed the reviewers where the changed code is used elsewhere" ;;
     fulfils) echo "Clean" ;; incomplete) echo "Has findings to look at" ;; diverges) echo "Blocks the merge" ;;
   esac

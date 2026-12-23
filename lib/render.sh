@@ -84,6 +84,10 @@ render_inline_body() {
   fi
 }
 
+render_lint_note() {
+  jq -r '.lint_note | map_values(gsub("\\s+"; " ")) | "**Could be a lint rule:** \(.rule | sub("[. ]+$"; "")). An engineer decides.\n\n**Example:** \(.example)\n\n**Already checked:** \(.checked)"' "$1"
+}
+
 # render_review_body <norm.json> <split.json> <pr> <head> <base> <provider> <model> <login> <files.json> <event> [plan] [dropped.json] [slug]
 render_review_body() {
   local norm="$1" split="$2" pr="$3" head="$4" base="$5" provider="$6" model="$7" login="$8" files="$9"
@@ -159,6 +163,11 @@ render_review_body() {
   if [ -s "$graph" ]; then
     left="$(sed -n 's/^\([0-9]*\) more symbols\{0,1\} left out (graph\.maxBytes)\.$/\1/p' "$graph")"
     printf '%s **Code graph:** changed symbols used outside this PR: %s\n\n' "$(sift_kind_img graph)" "$(( $(grep -c '^### ' "$graph") + ${left:-0} ))"
+  fi
+
+  if cfg_lens_on lint-rule && jq -e '.lint_note' "$norm" >/dev/null; then
+    printf '%s %s\n\n<details><summary>Why</summary>\n\n%s\n\n</details>\n\n' "$(sift_kind_img lint-rule)" \
+      "$(render_lint_note "$norm" | head -1)" "$(render_lint_note "$norm" | tail -n +3)"
   fi
 
   # The list a reader scans first: the line comments, P0 then P1, each linking to its line in
