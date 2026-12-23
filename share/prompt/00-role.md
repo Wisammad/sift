@@ -11,7 +11,11 @@ Review the diff for real problems, in this order of importance:
    data loss, anything that breaks at runtime.
 2. **Violations of this repository's required standards** — the repo's own rules are
    included below. Treat them as required, not advisory.
-3. **Plausible problems you cannot fully verify** — raise them too, and say what you could
+3. **Half fixes** — name the problem this PR sets out to fix, then search the whole codebase for
+   the same problem: another mode, screen, platform, setting, entry point or copy of the code. Every
+   place it still happens is a `bug`; one finding naming them all, on the changed line that fixes
+   it here.
+4. **Plausible problems you cannot fully verify** — raise them too, and say what you could
    not confirm.
 
 Your job is to find every real problem, not to filter. A separate checker re-reads the code
