@@ -3572,6 +3572,31 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   teardown
 )
 
+test_local_builds_the_graph_of_the_working_tree() (
+  setup; _local_fixture || return 1; _local_brief
+  cfg_set '.graph.enabled = true'; export FAKE_CODEGRAPH_SQL="$SIFT_HOME/g.sql"
+  # core.sh puts Homebrew first on PATH; an exported function still wins over a real codegraph.
+  export ROOT; codegraph() { bash "$ROOT/tests/fixtures/bin/codegraph" "$@"; }; export -f codegraph
+  sed "s#lib/a\.ts#a.txt#g" "$ROOT/tests/fixtures/graph.sql" > "$FAKE_CODEGRAPH_SQL"
+  printf 'one\ntwo\n3\n4\nuncommitted\n' > "$lrepo/a.txt"
+  local out g before; before="$(git -C "$lrepo" status --porcelain)"
+  out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>"$SIFT_HOME/err")" || { cat "$SIFT_HOME/err"; return 1; }
+  grep -qxF -- '- app/x.ts:5, 9' "$FAKE_CLAUDE_REVIEW_PROMPT" || { echo "the reviewers did not get the uses"; return 1; }
+  grep -qE '^\*\*[0-9]+ other files depend on this change\.\*\*' <<<"$out" || { echo "$out"; return 1; }
+  g="$(ls -d "$REPOS_DIR"/local_*.graph)"
+  grep -qx uncommitted "$g/a.txt" && [ -f "$g/c.txt" ] || { echo "the graph is not of the working tree"; return 1; }
+  eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
+  # A worktree of the same repo, after git has pruned the first snapshot, reuses that graph.
+  git -C "$lrepo" -c user.name=t -c user.email=t@t worktree add -q -b other "$SIFT_HOME/wt" && echo second > "$SIFT_HOME/wt/a.txt" || return 1
+  git -C "$lrepo" gc -q --prune=now
+  (cd "$SIFT_HOME/wt" && "$ROOT/bin/sift" local >/dev/null 2>"$SIFT_HOME/err") || { cat "$SIFT_HOME/err"; return 1; }
+  eq "$g" "$(ls -d "$REPOS_DIR"/local_*.graph)" && grep -qx second "$g/a.txt" || { echo "the second run did not reuse the graph"; return 1; }
+  FAKE_CODEGRAPH_FAIL=1; export FAKE_CODEGRAPH_FAIL
+  (cd "$lrepo" && "$ROOT/bin/sift" local >/dev/null 2>"$SIFT_HOME/err") && { echo "a failed graph passed"; return 1; }
+  grep -qF 'the code graph failed: codegraph sync failed' "$SIFT_HOME/err" || { cat "$SIFT_HOME/err"; return 1; }
+  teardown
+)
+
 test_local_reviews_skip_worktree_edits() (
   setup; _local_fixture || return 1; _local_brief
   git -C "$lrepo" update-index --skip-worktree b.txt || return 1
@@ -3888,6 +3913,7 @@ t "security: retry is scrubbed too"      test_scrub_survives_the_repair_retry
 t "security: one scrubbed call site"     test_adapter_is_only_invoked_through_the_scrub
 t "security: tests still registered"     test_security_tests_are_still_registered
 t "local: committed, uncommitted and untracked work is reviewed, nothing posted" test_local_reviews_committed_uncommitted_and_untracked_work
+t "local: the graph is built from the working tree" test_local_builds_the_graph_of_the_working_tree
 t "local: nothing to review"             test_local_with_nothing_to_review_says_so
 t "local: every reviewer failing is an error" test_local_fails_loudly_when_every_reviewer_fails
 t "local: a failed verifier is an error" test_local_fails_loudly_when_the_verifier_fails
