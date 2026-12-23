@@ -43,8 +43,7 @@ SIFT_VERIFIER_DEFAULT_MODEL="claude-opus-5-6"
 # inline comment). The order here IS the display/sort order.
 SIFT_SEVERITIES="P0 P1 P2"
 
-# sift_img <file under share/ui, no .svg> <alt> <hover text> — an image served from this public repo.
-# SIFT_IMG_H: its height, 20 beside text. GitHub ignores a height alone, so the width is always set.
+# GitHub ignores a height alone, so the width is always set.
 sift_img() {
   local h="${SIFT_IMG_H:-20}" w align=top
   w="$(sed -n '1s/^<svg[^>]* width="\([0-9]*\)" height="\([0-9]*\)".*/\1 \2/p' "$SHARE_DIR/ui/$1.svg")"
@@ -53,10 +52,8 @@ sift_img() {
     "$SIFT_REPO_SLUG" "$1" "$2" "$3" "$(( ${w% *} * h / ${w#* } ))" "$h" "$align"
 }
 
-# sift_priority_img <P0|P1|P2>
 sift_priority_img() { sift_img "badges/$(sift_priority_badge "$1")" "$1" "$(sift_hover "$1")"; }
 
-# sift_hover <badge> — what a badge means, shown when the mouse is over it.
 sift_hover() {
   case "$1" in
     P0) echo "Blocks the merge: it hurts someone the day it ships, or is harder to undo once merged" ;;
@@ -77,15 +74,15 @@ sift_hover() {
   esac
 }
 
-# sift_reviewer_img <provider> <model> — the logo of the model that answered, not of the tool that ran it.
 sift_reviewer_img() {
   local logo="$1" name
-  case "$2" in *grok*) logo=grok ;; *deepseek*) logo=deepseek ;; *gemini*|agy) logo=gemini ;; *claude*) logo=claude ;; esac
+  [ "$logo" = agy ] && logo=gemini
+  case "$2" in *grok*) logo=grok ;; *deepseek*) logo=deepseek ;; *gemini*) logo=gemini ;; *claude*) logo=claude ;; *codex*) logo=codex ;; esac
   case "$logo" in
     claude) name=Claude ;; codex) name=Codex ;; gemini) name=Gemini ;; grok) name=Grok ;;
-    deepseek) name=DeepSeek ;; cursor) name=Cursor ;; opencode) name=OpenCode ;; *) name="$logo" ;;
+    deepseek) name=DeepSeek ;; cursor) name=Cursor ;; opencode) name=OpenCode ;;
   esac
-  SIFT_IMG_H=28 sift_img "reviewers/$logo" "$name" "$name · $2"
+  SIFT_IMG_H=28 sift_img "reviewers/$logo" "$name" "$name · $(jq -rn --arg m "$2" '$m | @html')"
 }
 
 # sift_priority_badge <P0|P1|P2> — the badge file's name in share/ui/badges, without .svg.
