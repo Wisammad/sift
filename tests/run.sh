@@ -2753,7 +2753,7 @@ test_a_lint_rule_suggestion_needs_proof_and_shows() {
   echo '{"inline":[],"demoted":[],"minor":[]}' > "$work/split.json"; echo '[]' > "$work/files.json"
   local r=(render_review_body "$work/norm.json" "$work/split.json" 7 abc main c m me "$work/files.json" COMMENT) line='**Could be a lint rule:** No bare collect. An engineer decides.'
   "${r[@]}" > "$work/body.md"
-  grep -F 'badges/lint-rule.svg' "$work/body.md" | grep -qF "$line" && grep -qF '**Already checked:** lint.json' "$work/body.md" || { echo "not in the review"; return 1; }
+  grep -qF "$line" <<<"$(grep -F 'badges/lint-rule.svg' "$work/body.md")" && grep -qF '**Already checked:** lint.json' "$work/body.md" || { echo "not in the review"; return 1; }
   local_report "$work/norm.json" "$work/final.json" "$work/none" t > "$work/local.md"; grep -qxF "$line" "$work/local.md" || { echo "not in sift local"; return 1; }
   cfg_set '.lenses["lint-rule"].enabled = false'
   "${r[@]}" > "$work/body.md"; grep -qF 'lint rule' "$work/body.md" && { echo "shown with the check off"; return 1; }
