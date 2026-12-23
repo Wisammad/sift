@@ -15,8 +15,8 @@ SIFT_REPO_URL="https://github.com/Wisammad/sift"
 SIFT_REPO_SLUG="${SIFT_REPO_URL#https://github.com/}"
 # The pixel bunny and the SIFT block at the top of every posted review, served from this
 # public repo like the priority badges.
-SIFT_ICON_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/bunny.svg\" width=\"20\" height=\"20\" align=\"top\" alt=\"$SIFT_SHORT\">"
-SIFT_WORDMARK_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/wordmark.svg\" width=\"36\" height=\"20\" align=\"top\" alt=\"$SIFT_SHORT\">"
+SIFT_ICON_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/bunny.svg\" width=\"32\" height=\"32\" align=\"absmiddle\" alt=\"$SIFT_SHORT\">"
+SIFT_WORDMARK_IMG="<img src=\"https://raw.githubusercontent.com/$SIFT_REPO_SLUG/main/share/ui/wordmark.svg\" width=\"58\" height=\"32\" align=\"absmiddle\" alt=\"$SIFT_SHORT\">"
 
 # Hidden HTML marker prefix. Every artifact Sift posts carries one of:
 #   <!-- sift:review  {...} -->   the grouped review body
@@ -34,7 +34,7 @@ SIFT_MARKER_NS_LEGACY="goblin|bob"
 # Zen model (e.g. opencode/deepseek-v4.1-flash) needs credits on the account.
 SIFT_OPENCODE_DEFAULT_MODEL="opencode/deepseek-v4.1-flash-free"
 
-SIFT_AGY_DEFAULT_MODEL="gemini-4-neon-high"
+SIFT_AGY_DEFAULT_MODEL="gemini-4-neon-medium"
 
 # The model that checks every candidate finding when verifier.model is not set.
 SIFT_VERIFIER_DEFAULT_MODEL="claude-opus-5-6"
@@ -43,20 +43,52 @@ SIFT_VERIFIER_DEFAULT_MODEL="claude-opus-5-6"
 # inline comment). The order here IS the display/sort order.
 SIFT_SEVERITIES="P0 P1 P2"
 
-# sift_priority_img <P0|P1|P2> — the badge image, served from this public repo like the icon.
-sift_priority_img() {
-  printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/badges/%s.svg" alt="%s" width="20" height="20" align="top">' \
-    "$SIFT_REPO_SLUG" "$(sift_priority_badge "$1")" "$1"
+# GitHub ignores a height alone, so the width is always set.
+sift_img() {
+  local h="${SIFT_IMG_H:-20}" w align=top
+  w="$(sed -n '1s/^<svg[^>]* width="\([0-9]*\)" height="\([0-9]*\)".*/\1 \2/p' "$SHARE_DIR/ui/$1.svg")"
+  [ "$h" -gt 20 ] && align=absmiddle
+  printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/%s.svg" alt="%s" title="%s" width="%s" height="%s" align="%s">' \
+    "$SIFT_REPO_SLUG" "$1" "$2" "$3" "$(( ${w% *} * h / ${w#* } ))" "$h" "$align"
+}
+
+sift_priority_img() { sift_img "badges/$(sift_priority_badge "$1")" "$1" "$(sift_hover "$1")"; }
+
+sift_hover() {
+  case "$1" in
+    P0) echo "Blocks the merge: it hurts someone the day it ships, or is harder to undo once merged" ;;
+    P1) echo "Should fix, but safe to fix after" ;;
+    P2) echo "Minor: worth a look" ;;
+    rule) echo "Breaks a rule this repo wrote down" ;;
+    question) echo "Needs an answer from the author" ;;
+    yap) echo "Too much yap: a comment the code does not need" ;;
+    test) echo "A test that proves nothing, or whose result can change between runs" ;;
+    stale-doc) echo "A doc this PR makes wrong" ;;
+    reuse) echo "Less code: it repeats what exists, or nobody needs it" ;;
+    idea-aligned) echo "Fits what this project is for" ;;
+    idea-drifting) echo "Drifts from what this project is for" ;;
+    idea-against) echo "Goes against what this project is for" ;;
+    lint-rule) echo "A lint rule could catch this every time. An engineer decides" ;;
+    graph) echo "Code graph: showed the reviewers where the changed code is used elsewhere" ;;
+    fulfils) echo "Clean" ;; incomplete) echo "Has findings to look at" ;; diverges) echo "Blocks the merge" ;;
+  esac
+}
+
+sift_reviewer_img() {
+  local logo="$1" name
+  [ "$logo" = agy ] && logo=gemini
+  case "$(lc "$2")" in *grok*) logo=grok ;; *deepseek*) logo=deepseek ;; *gemini*) logo=gemini ;; *claude*) logo=claude ;; *codex*) logo=codex ;; esac
+  case "$logo" in
+    claude) name=Claude ;; codex) name=Codex ;; gemini) name=Gemini ;; grok) name=Grok ;;
+    deepseek) name=DeepSeek ;; cursor) name=Cursor ;; opencode) name=OpenCode ;;
+  esac
+  SIFT_IMG_H=28 sift_img "reviewers/$logo" "$name" "$name · $(jq -rn --arg m "$2" '$m | @html')"
 }
 
 # sift_priority_badge <P0|P1|P2> — the badge file's name in share/ui/badges, without .svg.
 sift_priority_badge() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 
-# No width: the rule badge is wider.
-sift_kind_img() {
-  printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/badges/%s.svg" alt="%s" height="20" align="top">' \
-    "$SIFT_REPO_SLUG" "$(sift_kind_badge "$1")" "$1"
-}
+sift_kind_img() { sift_img "badges/$(sift_kind_badge "$1")" "$1" "$(sift_hover "$(sift_kind_badge "$1")")"; }
 
 # sift_kind_badge <kind> — the badge file's name in share/ui/badges, without .svg.
 sift_kind_badge() {
@@ -68,7 +100,7 @@ sift_kind_tag() {
   case "$1" in
     rule) echo "rules forbid" ;; question) echo "question" ;; yap) echo "too much yap" ;;
     cant-fail) echo "test can't fail" ;; flaky) echo "flaky test" ;; stale-doc) echo "stale doc" ;;
-    idea) echo "against the core idea" ;; reuse) echo "reuse what exists" ;;
+    idea) echo "against the core idea" ;; reuse) echo "less code" ;;
   esac
 }
 
@@ -97,10 +129,7 @@ sift_kind_tags() {
 
 # sift_verdict_img <fulfils|incomplete|diverges|unknown> — the intent verdict's badge, in the
 # same pixel style.
-sift_verdict_img() {
-  printf '<img src="https://raw.githubusercontent.com/%s/main/share/ui/verdicts/%s.svg" alt="%s" width="20" height="20" align="top">' \
-    "$SIFT_REPO_SLUG" "$1" "$1"
-}
+sift_verdict_img() { sift_img "verdicts/$1" "$1" "$(sift_hover "$1")"; }
 
 # --- Sift's voice ----------------------------------------------------
 # SCOPE: Sift speaks in the REVIEW HEADER ONLY. Inline findings stay in a
@@ -116,7 +145,7 @@ sift_verdict_img() {
 # the header.
 #   sift_verdict_line <P0 count> <total> <event> <what>   (what: the notes' badges)
 sift_verdict_line() {
-  local blockers="${1:-0}" total="${2:-0}" event="${3:-COMMENT}"
+  local blockers="${1:-0}" total="${2:-0}" event="${3:-COMMENT}" SIFT_IMG_H=32
   # Never plain text (owner): a red X blocks, a ! has notes, a green tick is clean.
   if [ "$event" = "APPROVE" ]; then
     printf '%s Sift approves.' "$(sift_verdict_img fulfils)"

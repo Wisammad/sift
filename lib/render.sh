@@ -37,7 +37,7 @@ render_counts() {
 # render_what <findings.json> [names] — the headline: a badge per kind of note, ×N when repeated;
 # bugs, and any P0, by their priority badge. `names`: the badge files' names, for the sweep summary.
 render_what() {
-  local img=sift_priority_img bimgs pimgs kbadge; [ "${2:-}" = names ] && img=sift_priority_badge
+  local img=sift_priority_img bimgs pimgs kbadge SIFT_IMG_H=32; [ "${2:-}" = names ] && img=sift_priority_badge
   pimgs="$(jq -nc --arg a "$($img P0)" --arg b "$($img P1)" --arg c "$($img P2)" '{P0:$a,P1:$b,P2:$c}')"
   kbadge="$(sift_kind_imgs names)"
   if [ "${2:-}" = names ]; then bimgs="$(jq -c 'with_entries({key: .value, value})' <<<"$kbadge")"; else bimgs="$(sift_kind_imgs badges)"; fi
@@ -117,11 +117,10 @@ render_review_body() {
   printf '### %s\n\n' "$(sift_verdict_line "${blockers:-0}" "${total:-0}" "$event" "$(render_what "$norm")")"
 
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
-    local who sat checked note independent
-    # Who answered, with the model (owner: just who ran). Why another reviewer failed or was
-    # skipped stays in the log's `reviewers:` line.
-    who="$(jq -r '[.reviewers[] | select((has("ok") | not) or .ok) | .label + " `" + (.model // .provider) + "`"]
-           | join(" · ")' "$plan" | tr -d '\000-\037')"
+    local who sat checked note independent p m
+    # A reviewer that failed or was skipped is only in the log's `reviewers:` line.
+    who="$(jq -r '.reviewers[] | select((has("ok") | not) or .ok) | [.provider, (.model // .provider | gsub("[[:cntrl:]]"; ""))] | join("\u001f")' "$plan" \
+      | while IFS=$'\037' read -r p m; do printf '%s ' "$(sift_reviewer_img "$p" "$m")"; done)"
     # The agents that wrote code in the PR and did not answer as a reviewer. One can still
     # review when it is the only one left; the "not independent" line then says so.
     sat="$(jq -r '[.reviewers[] | select((has("ok") | not) or .ok) | .provider] as $ran
@@ -131,7 +130,7 @@ render_review_body() {
     # The verifier ran only when there was something to check: a finding kept, or one dropped.
     checked=""
     if [ "${total:-0}" -gt 0 ] || { [ -s "$dropped" ] && [ "$(jq 'length' "$dropped")" -gt 0 ]; }; then
-      checked="**Checked by** \`$(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL")\`"
+      checked="**Checked by** $(sift_reviewer_img claude "$(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL")")"
     fi
     note="$(jq -r '.note // ""' "$plan" | tr -d '\000-\037')"
     independent="$(jq -r 'if has("independent") then .independent else true end' "$plan")"

@@ -20,11 +20,3 @@ fence around it.
 Every candidate id appears **exactly once**, with the id copied unchanged. `same_as` is
 required for a `duplicate` and left out otherwise; it never names the candidate itself, and
 two candidates never name each other.
-
-**Priority**
-
-| value | use for |
-|---|---|
-| `P0` | must fix before merge: it breaks something users or the system rely on, loses or corrupts data or money, or opens a security hole |
-| `P1` | should fix: a real bug in a narrower case (an edge case, a race, a missing check), a broken rule the repo marks as required, or comments the too-much-yap check cuts |
-| `P2` | consider: minor or stylistic. Never posted as a line comment, only listed in the review summary |

@@ -1408,6 +1408,16 @@ test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed() (
   teardown
 )
 
+test_verifier_an_unconfirmed_finding_never_blocks() (
+  setup; _verify_fixture; _verify_dup_fixture
+  jq '.findings[2].kind = "question"' "$w/norm.json" > "$w/n" && mv "$w/n" "$w/norm.json"
+  _verify_answer '[{"id":"c1","verdict":"unsure","severity":"P0","evidence":"e"},
+    {"id":"c2","verdict":"confirmed","severity":"P0","evidence":"e"},{"id":"c3","verdict":"confirmed","severity":"P0","evidence":"e"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  eq '["aa:P1","bb:P0","cc:P1"]' "$(jq -c '[.findings[] | "\(.id):\(.severity)"] | sort' "$w/norm.json")" || return 1
+  teardown
+)
+
 test_verifier_rejects_a_bad_duplicate_answer() (
   setup; _verify_fixture; _verify_dup_fixture
   echo '[{"id":"abcdef123456"}]' > "$w/prior.json"
@@ -1449,9 +1459,9 @@ test_verifier_duplicate_of_a_fixed_finding_is_kept_not_confirmed() (
     {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"e"}]'
   verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
   # the repeat of the fixed one is kept, unconfirmed and without its suggestion; the repeat of the open one is dropped
-  eq '["aa","cc"]' "$(jq -c '[.findings[].id]' "$w/norm.json")" || return 1
-  jq -e '.findings[0].body | endswith("\n\n**Not confirmed:** repeats [abcdef123456], which was closed as fixed: it may have come back. looks the same")' "$w/norm.json" >/dev/null \
-    || { jq -r '.findings[0].body' "$w/norm.json"; return 1; }
+  eq '["aa","cc"]' "$(jq -c '[.findings[].id] | sort' "$w/norm.json")" || return 1
+  jq -e '(.findings[] | select(.id == "aa")).body | endswith("\n\n**Not confirmed:** repeats [abcdef123456], which was closed as fixed: it may have come back. looks the same")' "$w/norm.json" >/dev/null \
+    || { jq -r '(.findings[] | select(.id == "aa")).body' "$w/norm.json"; return 1; }
   eq 'Second|already posted' "$(jq -r '.[] | "\(.title)|\(.verdict)"' "$w/dropped.json")" || return 1
   teardown
 )
@@ -1807,7 +1817,7 @@ fi
 case "${FAKE_MODE:-ok}" in
   ok)
     printf 'stray warning line before json\n'
-    printf '%s\n' '{"event":"init","init":{"model":"gemini-4-neon-high"}}'
+    printf '%s\n' '{"event":"init","init":{"model":"gemini-4-neon-medium"}}'
     printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","num_turns":2,"usage":{"input_tokens":120,"output_tokens":45},"structured_output":{"summary":"from-structured","findings":[]},"response":"NOT_JSON_IGNORED"}}'
     ;;
   quota_in_text)
@@ -1841,9 +1851,13 @@ SH
   chmod +x "$fake"
 
   ( cd "$SIFT_HOME" || exit 1
+    eq "" "$(cfg_get '.providers.agy.model' '')" || exit 1
     cfg_set '.providers.agy.bin = "sub/agy"'
-    cfg_set '.providers.agy.model = "gemini-4-neon-xhigh"'
     local expected_cwd; expected_cwd="$(cd "$SIFT_HOME/checkout" && pwd)"
+    CDPATH=. EXPECT_CWD="$expected_cwd" EXPECT_MODEL="gemini-4-neon-medium" EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
+      provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME/checkout" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "raw" || exit 1
+    eq "gemini-4-neon-medium" "$SIFT_P_MODEL" || exit 1
+    cfg_set '.providers.agy.model = "gemini-4-neon-xhigh"'
     CDPATH=. EXPECT_CWD="$expected_cwd" EXPECT_MODEL="gemini-4-neon-xhigh" EXPECT_SCHEMA="$SIFT_HOME/schema" CHECK_STDIN=1 FAKE_ARGS="$args" FAKE_MODE=ok \
       provider_agy_review "$SIFT_HOME/prompt" "$SIFT_HOME/checkout" "$SIFT_HOME/schema" "$SIFT_HOME/out.json" "raw" || exit 1
     eq "gemini-4-neon-xhigh" "$SIFT_P_MODEL" || exit 1
@@ -1956,6 +1970,7 @@ test_reviewer_prompt_is_unchanged_by_the_role_args() (
   cmp "$w/default.txt" "$w/explicit.txt" || return 1
   head -c "$(wc -c < "$SHARE_DIR/prompt/00-role.md")" "$w/default.txt" | cmp - "$SHARE_DIR/prompt/00-role.md" || return 1
   verify_prompt "$w" acme/repo "$src" "$w/verify.txt"
+  local f; for f in default verify; do eq 1 "$(grep -c '^## Priority$' "$w/$f.txt")" || return 1; done
   grep -q 'You are verifying candidate findings' "$w/verify.txt" || return 1
   grep -q '"id":"c2","severity":"P1","kind":"bug","path":"a.txt"' "$w/verify.txt" || return 1
   teardown
@@ -1976,12 +1991,14 @@ test_sift_voice_covers_every_verdict() {
   b="$(sift_verdict_line 0 3 COMMENT "<yap>")"
   c="$(sift_verdict_line 2 5 COMMENT)"
   d="$(sift_verdict_line 0 0 APPROVE)"
-  eq "$(sift_verdict_img fulfils) Clean: nothing found." "$a" || return 1
+  eq "$(SIFT_IMG_H=32 sift_verdict_img fulfils) Clean: nothing found." "$a" || return 1
+  grep -q 'fulfils.svg" alt="fulfils" title="Clean" width="32" height="32"' <<<"$a" || return 1
   # Must be true of the counts that produced it: this line fires for a lone
   # convention hit too, so it cannot claim an exception was smelled.
-  eq "$(sift_verdict_img incomplete) <yap>" "$b" || return 1
-  eq "$(sift_verdict_img diverges) Sift blocks the merge." "$c" || return 1
-  eq "$(sift_verdict_img fulfils) Sift approves." "$d" || return 1
+  eq "$(SIFT_IMG_H=32 sift_verdict_img incomplete) <yap>" "$b" || return 1
+  eq "$(SIFT_IMG_H=32 sift_verdict_img diverges) Sift blocks the merge." "$c" || return 1
+  grep -q 'title="Blocks the merge"' <<<"$c" || return 1
+  eq "$(SIFT_IMG_H=32 sift_verdict_img fulfils) Sift approves." "$d" || return 1
   # non-numeric input must not crash the review render
   [ -n "$(sift_verdict_line "" "" COMMENT)" ] || return 1
   teardown
@@ -2052,7 +2069,7 @@ JSON
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
     'codex+cursor' 'codex/gpt-test + cursor/cursor-test' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
   # Only who answered, with its model; EVERY contributor is named.
-  grep -qxF '> **Reviewers:** Cursor `cursor-test`<br>' <<<"$body" \
+  grep -q '^> \*\*Reviewers:\*\* <img [^>]*/reviewers/cursor.svg" alt="Cursor" title="Cursor · cursor-test" [^>]*> <br>$' <<<"$body" \
     || { echo "only who answered is listed"; printf '%s\n' "$body" | grep Reviewers; return 1; }
   grep -q 'cursor-agent not installed' <<<"$body" && { echo "a failure reason leaked into the review"; return 1; }
   # Nothing was checked (no finding, none dropped): no "Checked by"; both authors sat out.
@@ -2066,7 +2083,7 @@ JSON
   echo '{"contributors":[{"provider":"claude","label":"Claude"}],"independent":false,"note":"only Claude was left","reviewers":[{"provider":"claude","label":"Claude","model":"opus","ok":true}]}' > "$SIFT_HOME/plan1.json"
   body="$(render_review_body "$SIFT_HOME/norm1.json" "$SIFT_HOME/split.json" 7 abc main \
     claude claude/opus me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan1.json")"
-  grep -qxF '> **Checked by** `claude-opus-5-6`' <<<"$body" || { printf '%s\n' "$body" | grep -i checked; return 1; }
+  grep -q '^> \*\*Checked by\*\* <img [^>]*/reviewers/claude.svg" alt="Claude" title="Claude · claude-opus-5-6" [^>]*>$' <<<"$body" || { printf '%s\n' "$body" | grep -i checked; return 1; }
   grep -q 'did not review' <<<"$body" && { echo "said the reviewer did not review"; return 1; }
   # one line for the commit, without the provider/model soup
   grep -qxF '`abc` · 1 files, +1 −0 against `main`' <<<"$body" || { printf '%s\n' "$body" | grep files; return 1; }
@@ -2098,10 +2115,15 @@ JSON
     'codex+cursor' 'codex/codex + cursor/cursor' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
   grep -qi 'opus' <<<"$(printf '%s' "$body" | grep '^> \*\*Reviewers:')" \
     && { echo "claimed the Opus fallback route when it was not used"; return 1; }
-  grep -qxF '> **Reviewers:** OpenAI Codex `codex` · Cursor `cursor`' <<<"$body" || return 1
+  grep -qxF "> **Reviewers:** $(sift_reviewer_img codex codex) $(sift_reviewer_img cursor cursor) " <<<"$body" || return 1
+  grep -q 'reviewers/grok.svg" alt="Grok" title="Grok · grok-4.7-high-fast"' <<<"$(sift_reviewer_img cursor grok-4.7-high-fast)" || return 1
+  grep -q 'reviewers/deepseek.svg" alt="DeepSeek"' <<<"$(sift_reviewer_img opencode gateway/DeepSeek-V4)" || return 1
+  grep -q 'reviewers/gemini.svg" alt="Gemini"' <<<"$(sift_reviewer_img agy neon)" || return 1
+  grep -q 'reviewers/codex.svg" alt="Codex"' <<<"$(sift_reviewer_img cursor gpt-5.3-codex)" || return 1
+  grep -q 'title="Cursor · x&quot;y" width="28" height="28" align="absmiddle"' <<<"$(sift_reviewer_img cursor 'x"y')" || return 1
 
   # When the plan DID take the Claude+Opus branch, the banner must still say so.
-  jq '.reviewers = [{provider:"claude",label:"Claude Opus",modelOverride:"opus",model:"claude",ok:true},
+  jq '.reviewers = [{provider:"claude",label:"Claude Opus",modelOverride:"opus",model:"claude-opus-5-6",ok:true},
                     {provider:"codex",label:"OpenAI Codex",modelOverride:"",model:"codex",ok:true}]' \
     "$SIFT_HOME/plan.json" > "$SIFT_HOME/plan2.json"
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
@@ -2616,7 +2638,7 @@ test_inline_body_has_badge_and_kind_tag() {
   setup
   . "$ROOT/lib/render.sh"
   local f body first badge
-  badge='<img src="https://raw.githubusercontent.com/Wisammad/sift/main/share/ui/badges/p1.svg" alt="P1" width="20" height="20" align="top">'
+  badge='<img src="https://raw.githubusercontent.com/Wisammad/sift/main/share/ui/badges/p1.svg" alt="P1" title="Should fix, but safe to fix after" width="20" height="20" align="top">'
   f='{"id":"aa","severity":"P1","kind":"rule","title":"Breaks the rule","body":"Why.","suggestion":"fixed()"}'
   body="$(render_inline_body "$f" codex m 7 abc)"
   first="$(printf '%s\n' "$body" | sed -n 2p)"
@@ -2635,24 +2657,25 @@ test_headline_names_the_notes() {
   setup
   . "$ROOT/lib/render.sh"
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"rule"},{severity:"P2",kind:"yap"},{severity:"P2",kind:"yap"}]}' > "$SIFT_HOME/n.json"
-  eq "$(sift_priority_img P2) $(sift_kind_img rule) $(sift_kind_img yap) ×2" \
+  eq "$(SIFT_IMG_H=32 sift_priority_img P2) $(SIFT_IMG_H=32 sift_kind_img rule) $(SIFT_IMG_H=32 sift_kind_img yap) ×2" \
     "$(render_what "$SIFT_HOME/n.json")" || return 1
+  grep -q 'badges/rule.svg" alt="rule" title="Breaks a rule this repo wrote down" width="57" height="32" align="absmiddle"' <<<"$(render_what "$SIFT_HOME/n.json")" || return 1
   # no bugs, and bugs at two priorities: each kind's badge appears exactly once
   jq -n '{findings:[{severity:"P2",kind:"yap"},{severity:"P2",kind:"reuse"}]}' > "$SIFT_HOME/n.json"
-  eq "$(sift_kind_img yap) $(sift_kind_img reuse)" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  eq "$(SIFT_IMG_H=32 sift_kind_img yap) $(SIFT_IMG_H=32 sift_kind_img reuse)" "$(render_what "$SIFT_HOME/n.json")" || return 1
   jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"rule"}]}' > "$SIFT_HOME/n.json"
-  eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img rule)" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  eq "$(SIFT_IMG_H=32 sift_priority_img P1) $(SIFT_IMG_H=32 sift_priority_img P2) $(SIFT_IMG_H=32 sift_kind_img rule)" "$(render_what "$SIFT_HOME/n.json")" || return 1
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"bug"}]}' > "$SIFT_HOME/n.json"
-  eq "$(sift_priority_img P2) ×2" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  eq "$(SIFT_IMG_H=32 sift_priority_img P2) ×2" "$(render_what "$SIFT_HOME/n.json")" || return 1
   # names: the badge files the Mac pop-up draws, both test kinds on the one test badge
   jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"reuse"},{severity:"P1",kind:"flaky"},{severity:"P2",kind:"cant-fail"}]}' > "$SIFT_HOME/k.json"
   eq "p1 p2 test ×2 reuse ×2" "$(render_what "$SIFT_HOME/k.json" names)" || return 1
   jq -n '{findings:[{severity:"P0",kind:"bug"},{severity:"P0",kind:"rule"}]}' > "$SIFT_HOME/b.json"
   eq "p0 ×2 rule" "$(render_what "$SIFT_HOME/b.json" names)" || return 1
-  eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img test) ×2 $(sift_kind_img reuse) ×2" "$(render_what "$SIFT_HOME/k.json")" || return 1
+  eq "$(SIFT_IMG_H=32 sift_priority_img P1) $(SIFT_IMG_H=32 sift_priority_img P2) $(SIFT_IMG_H=32 sift_kind_img test) ×2 $(SIFT_IMG_H=32 sift_kind_img reuse) ×2" "$(render_what "$SIFT_HOME/k.json")" || return 1
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   jq -n '{inline:[],demoted:[],minor:[]}' > "$SIFT_HOME/split.json"
-  eq "### $(sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
+  eq "### $(SIFT_IMG_H=32 sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
     "$(grep -m1 '^### ' <<<"$(render_review_body "$SIFT_HOME/n.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT '' '' acme/repo)")" || return 1
   teardown
 }
@@ -2662,7 +2685,7 @@ test_each_extra_kind_renders_its_badge_and_tag() {
   . "$ROOT/lib/render.sh"
   local k kind svg tag body f line
   f='{"id":"aa","severity":"P2","title":"T","body":"Why."}'
-  for k in "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|reuse what exists"; do
+  for k in "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|less code"; do
     IFS='|' read -r kind svg tag <<<"$k"
     body="$(render_inline_body "$(printf '%s' "$f" | jq -c --arg k "$kind" '.kind = $k')" codex m 7 abc)"
     line="$(printf '%s\n' "$body" | sed -n 2p)"
@@ -3522,7 +3545,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   # The checkout the reviewers read is the snapshot: the uncommitted edit and the untracked file are in it.
   grep -qx 'uncommitted' "$FAKE_CLAUDE_REVIEW_FILES" && grep -qx 'new' "$FAKE_CLAUDE_REVIEW_FILES" || { echo "the reviewers' checkout lacks the working tree"; return 1; }
   grep -qF 'skip.log' "$FAKE_CLAUDE_REVIEW_PROMPT" && { echo "an ignored file was reviewed"; return 1; }
-  grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'reuse what exists' <<<"$out" \
+  grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'less code' <<<"$out" \
     || { echo "$out"; return 1; }
   # The reviewer said P1; the verifier's P2 is what the terminal shows.
   grep -q '^## P2' <<<"$out" && ! grep -q '^## P1' <<<"$out" || { echo "$out"; return 1; }
@@ -3748,6 +3771,7 @@ t "verifier: one key per candidate"     test_verifier_keys_each_candidate
 t "verifier: duplicate of a candidate merges reviewers" test_verifier_duplicate_of_a_candidate_merges_reviewers
 t "verifier: duplicate of a posted finding is dropped" test_verifier_duplicate_of_a_posted_finding_is_dropped
 t "verifier: duplicate of a refuted candidate is listed" test_verifier_duplicate_of_a_refuted_candidate_is_dropped_and_listed
+t "verifier: an unconfirmed finding never blocks" test_verifier_an_unconfirmed_finding_never_blocks
 t "verifier: bad duplicate answers are rejected" test_verifier_rejects_a_bad_duplicate_answer
 t "verifier: a fixed finding that returns is kept" test_verifier_duplicate_of_a_fixed_finding_is_kept_not_confirmed
 t "verifier: repeats of one returning fix become one" test_verifier_repeats_of_one_returning_fix_become_one

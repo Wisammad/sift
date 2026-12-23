@@ -41,14 +41,6 @@ in the diff below:
 - A finding whose line is not in the diff is still valuable: include it with the correct
   `path` and omit `line`. It will be reported in the summary instead of inline.
 
-**Priority**
-
-| value | use for |
-|---|---|
-| `P0` | must fix before merge: it breaks something users or the system rely on, loses or corrupts data or money, or opens a security hole |
-| `P1` | should fix: a real bug in a narrower case (an edge case, a race, a missing check), a broken rule the repo marks as required, or comments the too-much-yap check cuts |
-| `P2` | consider: minor or stylistic. Never posted as a line comment, only listed in the review summary |
-
 **Kind**
 
 | value | use for |
@@ -57,11 +49,11 @@ in the diff below:
 | `rule` | breaks a required repo standard listed above |
 | `question` | genuinely needs the author's answer |
 | `yap` | a comment on an added line that is not absolutely necessary (extra check, if listed above) |
-| `cant-fail` | a test that would still pass with a wrong implementation (extra check, if listed above) |
+| `cant-fail` | a new or changed test that proves nothing, or that misses the PR's main change breaking (extra check, if listed above) |
 | `flaky` | a test whose result can vary between runs (extra check, if listed above) |
 | `stale-doc` | a doc the diff makes wrong and the PR did not update (extra check, if listed above) |
 | `idea` | the diff contradicts a core line of the project (extra check, if listed above) |
-| `reuse` | new code that repeats, or should extend, code that already exists (extra check, if listed above) |
+| `reuse` | added code the PR does not need: it repeats what exists, nothing uses it, nobody asked for it, or it could be much shorter (extra check, if listed above) |
 
 **Writing a finding.** `title` is what goes wrong, in at most 8 words. `body` is at most
 about 70 words: the concrete trigger (the input or sequence of events) in 1-3 sentences,

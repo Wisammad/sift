@@ -67,7 +67,7 @@ verify_apply() {
     | ([$c[] | select(back(.k))] | group_by(term(.k))
         | map({key: .[0].k, value: (map(.f.reviewers // []) | add)}) | from_entries) as $back
     | .findings = [$c[] | select((kept(.k) and (back(.k) | not)) or ($back[.k] != null)) | .k as $k | $r[$k] as $x | .f
-        | .severity = $x.severity | .verdict = $x.verdict
+        | .severity = (if $x.severity == "P0" and ($x.verdict != "confirmed" or .kind == "question") then "P1" else $x.severity end) | .verdict = $x.verdict
         | if $x.verdict == "confirmed" then . else del(.suggestion) end
         | .body += (if $x.verdict == "confirmed" then "\n\n**Checked:** " else "\n\n**Not confirmed:** " end)
           + (if back($k) then "repeats [\(term($k))], which was closed as fixed: it may have come back. " else "" end)
