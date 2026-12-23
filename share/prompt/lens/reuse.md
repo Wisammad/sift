@@ -9,4 +9,4 @@ Look at everything the diff ADDS: a function, helper, component, type, validator
 
 Every finding shows the smaller version in its `body`: what to delete, or the shorter code (a `P2` is posted without its `suggestion`). If you cannot show it, do not report it. Leave alone checks that guard money, security or outside data, and two pieces that only look alike but do different jobs. Never ask for a new shared abstraction that would have one caller.
 
-`P0` when it repeats what exists: two copies of one job never merge, however small they are and whoever wrote the first one. `P0` too when nothing uses the added code or nobody asked for it. `P2` when it could only be shorter.
+`P0` when it repeats what exists: two copies of one job never merge, however small they are and whoever wrote the first one. If you can name existing code that already does it, it is a repeat, not merely shorter. `P0` too when nothing uses the added code or nobody asked for it. `P2` when it could only be shorter.
