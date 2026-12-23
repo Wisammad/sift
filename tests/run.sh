@@ -1976,12 +1976,12 @@ test_sift_voice_covers_every_verdict() {
   b="$(sift_verdict_line 0 3 COMMENT "<yap>")"
   c="$(sift_verdict_line 2 5 COMMENT)"
   d="$(sift_verdict_line 0 0 APPROVE)"
-  eq "$(sift_verdict_img fulfils) Clean: nothing found." "$a" || return 1
+  eq "$(SIFT_IMG_H=32 sift_verdict_img fulfils) Clean: nothing found." "$a" || return 1
   # Must be true of the counts that produced it: this line fires for a lone
   # convention hit too, so it cannot claim an exception was smelled.
-  eq "$(sift_verdict_img incomplete) <yap>" "$b" || return 1
-  eq "$(sift_verdict_img diverges) Sift blocks the merge." "$c" || return 1
-  eq "$(sift_verdict_img fulfils) Sift approves." "$d" || return 1
+  eq "$(SIFT_IMG_H=32 sift_verdict_img incomplete) <yap>" "$b" || return 1
+  eq "$(SIFT_IMG_H=32 sift_verdict_img diverges) Sift blocks the merge." "$c" || return 1
+  eq "$(SIFT_IMG_H=32 sift_verdict_img fulfils) Sift approves." "$d" || return 1
   # non-numeric input must not crash the review render
   [ -n "$(sift_verdict_line "" "" COMMENT)" ] || return 1
   teardown
@@ -2052,7 +2052,7 @@ JSON
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
     'codex+cursor' 'codex/gpt-test + cursor/cursor-test' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
   # Only who answered, with its model; EVERY contributor is named.
-  grep -qxF '> **Reviewers:** Cursor `cursor-test`<br>' <<<"$body" \
+  grep -qxF "> **Reviewers:** $(sift_reviewer_img cursor cursor-test) <br>" <<<"$body" \
     || { echo "only who answered is listed"; printf '%s\n' "$body" | grep Reviewers; return 1; }
   grep -q 'cursor-agent not installed' <<<"$body" && { echo "a failure reason leaked into the review"; return 1; }
   # Nothing was checked (no finding, none dropped): no "Checked by"; both authors sat out.
@@ -2066,7 +2066,7 @@ JSON
   echo '{"contributors":[{"provider":"claude","label":"Claude"}],"independent":false,"note":"only Claude was left","reviewers":[{"provider":"claude","label":"Claude","model":"opus","ok":true}]}' > "$SIFT_HOME/plan1.json"
   body="$(render_review_body "$SIFT_HOME/norm1.json" "$SIFT_HOME/split.json" 7 abc main \
     claude claude/opus me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan1.json")"
-  grep -qxF '> **Checked by** `claude-opus-5-6`' <<<"$body" || { printf '%s\n' "$body" | grep -i checked; return 1; }
+  grep -qxF "> **Checked by** $(sift_reviewer_img claude claude-opus-5-6)" <<<"$body" || { printf '%s\n' "$body" | grep -i checked; return 1; }
   grep -q 'did not review' <<<"$body" && { echo "said the reviewer did not review"; return 1; }
   # one line for the commit, without the provider/model soup
   grep -qxF '`abc` · 1 files, +1 −0 against `main`' <<<"$body" || { printf '%s\n' "$body" | grep files; return 1; }
@@ -2098,10 +2098,14 @@ JSON
     'codex+cursor' 'codex/codex + cursor/cursor' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
   grep -qi 'opus' <<<"$(printf '%s' "$body" | grep '^> \*\*Reviewers:')" \
     && { echo "claimed the Opus fallback route when it was not used"; return 1; }
-  grep -qxF '> **Reviewers:** OpenAI Codex `codex` · Cursor `cursor`' <<<"$body" || return 1
+  grep -qxF "> **Reviewers:** $(sift_reviewer_img codex codex) $(sift_reviewer_img cursor cursor) " <<<"$body" || return 1
+  # the logo is the model's, whichever tool ran it, and every logo it can name exists
+  grep -q 'reviewers/grok.svg" alt="Grok" title="Grok · grok-4.7-high-fast"' <<<"$(sift_reviewer_img cursor grok-4.7-high-fast)" || return 1
+  grep -q 'reviewers/deepseek.svg" alt="DeepSeek"' <<<"$(sift_reviewer_img opencode opencode/deepseek-v4.1-flash-free)" || return 1
+  grep -q 'reviewers/gemini.svg" alt="Gemini"' <<<"$(sift_reviewer_img agy agy)" || return 1
 
   # When the plan DID take the Claude+Opus branch, the banner must still say so.
-  jq '.reviewers = [{provider:"claude",label:"Claude Opus",modelOverride:"opus",model:"claude",ok:true},
+  jq '.reviewers = [{provider:"claude",label:"Claude Opus",modelOverride:"opus",model:"claude-opus-5-6",ok:true},
                     {provider:"codex",label:"OpenAI Codex",modelOverride:"",model:"codex",ok:true}]' \
     "$SIFT_HOME/plan.json" > "$SIFT_HOME/plan2.json"
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
@@ -2616,7 +2620,7 @@ test_inline_body_has_badge_and_kind_tag() {
   setup
   . "$ROOT/lib/render.sh"
   local f body first badge
-  badge='<img src="https://raw.githubusercontent.com/Wisammad/sift/main/share/ui/badges/p1.svg" alt="P1" width="20" height="20" align="top">'
+  badge='<img src="https://raw.githubusercontent.com/Wisammad/sift/main/share/ui/badges/p1.svg" alt="P1" title="Should fix, but safe to fix after" width="20" height="20" align="top">'
   f='{"id":"aa","severity":"P1","kind":"rule","title":"Breaks the rule","body":"Why.","suggestion":"fixed()"}'
   body="$(render_inline_body "$f" codex m 7 abc)"
   first="$(printf '%s\n' "$body" | sed -n 2p)"
@@ -2635,24 +2639,24 @@ test_headline_names_the_notes() {
   setup
   . "$ROOT/lib/render.sh"
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"rule"},{severity:"P2",kind:"yap"},{severity:"P2",kind:"yap"}]}' > "$SIFT_HOME/n.json"
-  eq "$(sift_priority_img P2) $(sift_kind_img rule) $(sift_kind_img yap) ×2" \
+  eq "$(SIFT_IMG_H=32 sift_priority_img P2) $(SIFT_IMG_H=32 sift_kind_img rule) $(SIFT_IMG_H=32 sift_kind_img yap) ×2" \
     "$(render_what "$SIFT_HOME/n.json")" || return 1
   # no bugs, and bugs at two priorities: each kind's badge appears exactly once
   jq -n '{findings:[{severity:"P2",kind:"yap"},{severity:"P2",kind:"reuse"}]}' > "$SIFT_HOME/n.json"
-  eq "$(sift_kind_img yap) $(sift_kind_img reuse)" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  eq "$(SIFT_IMG_H=32 sift_kind_img yap) $(SIFT_IMG_H=32 sift_kind_img reuse)" "$(render_what "$SIFT_HOME/n.json")" || return 1
   jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"rule"}]}' > "$SIFT_HOME/n.json"
-  eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img rule)" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  eq "$(SIFT_IMG_H=32 sift_priority_img P1) $(SIFT_IMG_H=32 sift_priority_img P2) $(SIFT_IMG_H=32 sift_kind_img rule)" "$(render_what "$SIFT_HOME/n.json")" || return 1
   jq -n '{findings:[{severity:"P2",kind:"bug"},{severity:"P2",kind:"bug"}]}' > "$SIFT_HOME/n.json"
-  eq "$(sift_priority_img P2) ×2" "$(render_what "$SIFT_HOME/n.json")" || return 1
+  eq "$(SIFT_IMG_H=32 sift_priority_img P2) ×2" "$(render_what "$SIFT_HOME/n.json")" || return 1
   # names: the badge files the Mac pop-up draws, both test kinds on the one test badge
   jq -n '{findings:[{severity:"P1",kind:"bug"},{severity:"P2",kind:"bug"},{severity:"P2",kind:"reuse"},{severity:"P2",kind:"reuse"},{severity:"P1",kind:"flaky"},{severity:"P2",kind:"cant-fail"}]}' > "$SIFT_HOME/k.json"
   eq "p1 p2 test ×2 reuse ×2" "$(render_what "$SIFT_HOME/k.json" names)" || return 1
   jq -n '{findings:[{severity:"P0",kind:"bug"},{severity:"P0",kind:"rule"}]}' > "$SIFT_HOME/b.json"
   eq "p0 ×2 rule" "$(render_what "$SIFT_HOME/b.json" names)" || return 1
-  eq "$(sift_priority_img P1) $(sift_priority_img P2) $(sift_kind_img test) ×2 $(sift_kind_img reuse) ×2" "$(render_what "$SIFT_HOME/k.json")" || return 1
+  eq "$(SIFT_IMG_H=32 sift_priority_img P1) $(SIFT_IMG_H=32 sift_priority_img P2) $(SIFT_IMG_H=32 sift_kind_img test) ×2 $(SIFT_IMG_H=32 sift_kind_img reuse) ×2" "$(render_what "$SIFT_HOME/k.json")" || return 1
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
   jq -n '{inline:[],demoted:[],minor:[]}' > "$SIFT_HOME/split.json"
-  eq "### $(sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
+  eq "### $(SIFT_IMG_H=32 sift_verdict_img incomplete) $(render_what "$SIFT_HOME/n.json")" \
     "$(grep -m1 '^### ' <<<"$(render_review_body "$SIFT_HOME/n.json" "$SIFT_HOME/split.json" 7 abc main c m me "$SIFT_HOME/files.json" COMMENT '' '' acme/repo)")" || return 1
   teardown
 }
