@@ -170,7 +170,7 @@ render_review_body() {
     printf '%s **Core idea:** %s\n\n' "$(sift_kind_img "idea-$idea")" "$ilabel"
     printf '<details><summary>Why</summary>\n\n%s\n\n</details>\n\n' "$(jq -r '.idea_note.body // ""' "$norm")"
   fi
-  jq -r 'select(.grew) | "**Grew during review:** from \(.first) to \(.now) lines of code since the first review.\n"' "$(dirname "$norm")/growth.json" 2>/dev/null
+  [ ! -s "$(dirname "$norm")/growth.md" ] || jq -r '"**Grew during review:** from \(.first) to \(.now) lines of code since the first review.\n"' "$(dirname "$norm")/growth.json"
   local deps; deps="$(render_graph_line "$(dirname "$norm")/graph.md")"
   [ -z "$deps" ] || printf '%s %s\n\n' "$(sift_kind_img graph)" "$deps"
 

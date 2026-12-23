@@ -458,7 +458,11 @@ engine_pr_unlocked() {
   # The last review's head sha: the findings it posted drive what a later pass
   # must not raise again.
   local prior last_sha=""
-  prior="$(gh_prior_review "$slug" "$pr")"
+  if ! prior="$(gh_prior_review "$slug" "$pr")"; then
+    log "  #$pr: could not read the earlier reviews — stopping"
+    engine_pass_write "could not read the earlier reviews" 0 "$head"
+    return 1
+  fi
   [ -n "$prior" ] && last_sha="$(printf '%s' "$prior" | jq -r '.m.headSha // ""')"
 
   # --- gate: is it still open? (1 call, saves a whole model run) ---

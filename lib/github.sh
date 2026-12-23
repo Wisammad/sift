@@ -60,12 +60,14 @@ gh_pr_agent_evidence() {
 # Matches the pre-rename prefix too, else a rename would make Sift forget
 # every review it had already posted and duplicate all of them.
 gh_prior_review() {
-  gh api --paginate "repos/$1/pulls/$2/reviews?per_page=100" --jq '
-    [ .[]
+  local all
+  all="$(gh api --paginate --slurp "repos/$1/pulls/$2/reviews?per_page=100")" || return 1
+  jq -c '
+    [ .[][]
       | select(.body != null)
       | (.body | capture("<!-- (?<ns>'"$SIFT_MARKER_NS"'|'"$SIFT_MARKER_NS_LEGACY"'):review (?<j>\\{.*?\\}) -->") // empty) as $c
       | { submitted_at, commit_id, m: ($c.j | fromjson) } ]
-    | sort_by(.submitted_at) | last // empty' 2>/dev/null
+    | sort_by(.submitted_at) | last // empty' <<<"$all"
 }
 
 # gh_prior_findings <slug> <pr> — findings already posted inline, for dedupe, and
