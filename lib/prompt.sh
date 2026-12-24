@@ -14,7 +14,7 @@ PROMPT_MAX_RULES_BYTES=24000
 PROMPT_MAX_GUIDE_BYTES=20000
 
 # The extra checks, one file each in share/prompt/lens/; `lenses.<kind>.enabled: false` turns one off.
-PROMPT_LENSES="yap cant-fail flaky stale-doc idea reuse half-fix lint-rule"
+PROMPT_LENSES="yap cant-fail flaky stale-doc idea reuse half-fix cost lint-rule"
 
 # Echo the path of the repo's review prompt, or nothing.
 prompt_discover() {
