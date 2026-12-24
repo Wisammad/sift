@@ -2814,7 +2814,7 @@ test_a_lens_switched_off_is_absent_from_the_prompt() (
   . "$ROOT/lib/prompt.sh"
   : > "$w/ticket.txt"; echo '{"number":1,"title":"t","body":"","base":"main","author":""}' > "$w/pr.json"; echo d > "$w/diff.txt"
   prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/on.txt"
-  grep -qF 'Check: flaky test' "$w/on.txt" && grep -qF '`idea_note`' "$w/on.txt" || { echo "a lens is missing by default"; return 1; }
+  grep -qF 'Check: flaky test' "$w/on.txt" && grep -qF 'Check: half fix' "$w/on.txt" && grep -qF '`idea_note`' "$w/on.txt" || { echo "a lens is missing by default"; return 1; }
   cfg_set '.lenses["flaky"].enabled = false | .lenses.idea.enabled = false'
   prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/off.txt"
   grep -qF 'Check: flaky test' "$w/off.txt" && { echo "flaky is still asked for"; return 1; }
