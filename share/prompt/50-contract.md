@@ -46,7 +46,7 @@ in the diff below:
 | value | use for |
 |---|---|
 | `bug` | something fails at runtime or gives a wrong result |
-| `cost` | instead of `bug`, when the problem is money: a price, cost or amount that is missing, wrong or shown as zero, money spent that nobody approved, or compute, reads, calls or logs that cost more than the job needs |
+| `cost` | instead of `bug`, when the problem is money: a price, cost or amount that is missing, wrong or shown as zero, money spent that nobody approved, or compute, reads, calls or logs that cost more than the job needs (extra check, if listed above) |
 | `rule` | breaks a required repo standard listed above |
 | `question` | genuinely needs the author's answer |
 | `yap` | a comment on an added line that is not absolutely necessary (extra check, if listed above) |
