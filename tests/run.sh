@@ -2685,7 +2685,7 @@ test_each_extra_kind_renders_its_badge_and_tag() {
   . "$ROOT/lib/render.sh"
   local k kind svg tag body f line
   f='{"id":"aa","severity":"P2","title":"T","body":"Why."}'
-  for k in "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|less code"; do
+  for k in "cost|cost|cost" "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|less code"; do
     IFS='|' read -r kind svg tag <<<"$k"
     body="$(render_inline_body "$(printf '%s' "$f" | jq -c --arg k "$kind" '.kind = $k')" codex m 7 abc)"
     line="$(printf '%s\n' "$body" | sed -n 2p)"
@@ -2778,12 +2778,43 @@ test_a_lint_rule_suggestion_shows_once_per_pr() (
   teardown
 )
 
+test_growth_since_the_first_review() (
+  setup; _graph_fixture; . "$ROOT/lib/diff.sh"; . "$ROOT/lib/prompt.sh"; . "$ROOT/lib/render.sh"
+  files() { jq -n --argjson n "$1" '[{filename:"src/clock.ts",additions:$n},{filename:"tests/a.ts",additions:900},{filename:"src/a.test.ts",additions:900},{filename:"bun.lock",additions:900},{filename:"docs/x.py",additions:900},{filename:"README.rst",additions:900},{filename:"src/FooTest.java",additions:900},{filename:"api/m.pb.go",additions:900},{filename:"lib/user.g.dart",additions:900},{filename:"api/m_pb2.py",additions:900}]' > "$w/files.json"; }
+  : > "$w/ticket.txt"; echo '{"number":1,"title":"t","body":"","base":"main","author":""}' > "$w/pr.json"; echo d > "$w/diff.txt"
+  body() { echo '{"findings":[]}' > "$w/norm.json"; echo '{"inline":[],"demoted":[],"minor":[]}' > "$w/split.json"; render_review_body "$w/norm.json" "$w/split.json" 7 abc main c m me "$w/files.json" COMMENT; }
+  files 100; diff_growth "$w" || return 1
+  eq '{"first":100,"now":100,"grew":false}' "$(jq -c . "$w/growth.json")" || return 1
+  grep -qF '"firstCode":100' <<<"$(body)" || { echo "the first count is not in the marker"; return 1; }
+  files 149; diff_growth "$w" 100; [ -e "$w/growth.md" ] && { echo "49 lines more counted as a lot"; return 1; }
+  files 1100; diff_growth "$w" 1000; [ -e "$w/growth.md" ] && { echo "a tenth more counted as a lot"; return 1; }
+  files 150; diff_growth "$w" 100; grep -qF '**Grew during review:** from 100 to 150 lines' <<<"$(body)" || { echo "not in the review"; return 1; }
+  prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/on.txt"
+  grep -qF 'It added 100 lines of code when it was first reviewed and adds 150 now' "$w/on.txt" || { echo "not in the prompt"; return 1; }
+  rm "$w/growth.md"; cfg_set '.lenses.reuse.enabled = false'; diff_growth "$w" 100
+  { [ -e "$w/growth.md" ] || grep -qF 'Grew during' <<<"$(body)"; } && { echo "asked for or shown with the less-code check off"; return 1; }
+  teardown
+)
+
+test_the_first_count_comes_from_the_last_review() (
+  setup; . "$ROOT/lib/engine.sh"
+  local pages='[[{"submitted_at":"1","commit_id":"a","body":"<!-- sift:review {\"headSha\":\"a\",\"firstCode\":7} -->"}],[{"submitted_at":"2","commit_id":"b","body":"<!-- sift:review {\"headSha\":\"b\",\"firstCode\":100} -->"},{"submitted_at":"3","commit_id":"c","body":"quoted <!-- sift:review {broken} -->"}]]'
+  gh() { case "$*" in *--slurp*) printf '%s' "$pages" ;; *) return 1 ;; esac; }
+  gh_pr_is_open() { :; }; engine_checkout_release() { :; }; engine_pass_write() { echo "stopped: $1"; }
+  engine_review_pr() { echo "last=$8 first=$9"; }
+  pass() { engine_pr_unlocked acme/repo '{"number":7,"head":"c","title":"t","url":"u","base":"main"}' ""; }
+  eq 'last=b first=100' "$(pass)" || return 1
+  gh() { return 1; }
+  grep -qF 'stopped: could not read the earlier reviews' <<<"$(pass)" || { echo "a failed read started the count again"; return 1; }
+  teardown
+)
+
 test_a_lens_switched_off_is_absent_from_the_prompt() (
   setup; _graph_fixture
   . "$ROOT/lib/prompt.sh"
   : > "$w/ticket.txt"; echo '{"number":1,"title":"t","body":"","base":"main","author":""}' > "$w/pr.json"; echo d > "$w/diff.txt"
   prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/on.txt"
-  grep -qF 'Check: flaky test' "$w/on.txt" && grep -qF '`idea_note`' "$w/on.txt" || { echo "a lens is missing by default"; return 1; }
+  grep -qF 'Check: flaky test' "$w/on.txt" && grep -qF 'Check: half fix' "$w/on.txt" && grep -qF '`idea_note`' "$w/on.txt" || { echo "a lens is missing by default"; return 1; }
   cfg_set '.lenses["flaky"].enabled = false | .lenses.idea.enabled = false'
   prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/off.txt"
   grep -qF 'Check: flaky test' "$w/off.txt" && { echo "flaky is still asked for"; return 1; }
@@ -2810,7 +2841,7 @@ test_stale_doc_list_has_covering_docs_the_pr_did_not_edit() {
 test_validate_accepts_the_extra_kinds_and_rejects_an_unknown_one() {
   setup
   local k
-  for k in bug rule question yap cant-fail flaky stale-doc idea reuse; do
+  for k in bug cost rule question yap cant-fail flaky stale-doc idea reuse; do
     jq -n --arg k "$k" '{summary:"s",findings:[{severity:"P2",kind:$k,title:"t",body:"b"}]}' \
       | jq -e -f "$SHARE_DIR/jq/validate.jq" >/dev/null 2>&1 || { echo "$k rejected"; return 1; }
   done
@@ -3838,6 +3869,8 @@ t "lenses: each extra kind has its badge and tag" test_each_extra_kind_renders_i
 t "render: the headline names the notes"     test_headline_names_the_notes
 t "lenses: idea note bulb, worst verdict wins" test_idea_note_renders_a_bulb_and_the_merge_keeps_the_worst
 t "lenses: a switched-off lens is not in the prompt" test_a_lens_switched_off_is_absent_from_the_prompt
+t "growth: since the first review"        test_growth_since_the_first_review
+t "growth: first count from the last review" test_the_first_count_comes_from_the_last_review
 t "lenses: stale-doc list skips docs the PR edits" test_stale_doc_list_has_covering_docs_the_pr_did_not_edit
 t "lenses: validate takes the new kinds only" test_validate_accepts_the_extra_kinds_and_rejects_an_unknown_one
 t "lenses: outcomes break down by kind" test_outcomes_summary_breaks_down_by_kind

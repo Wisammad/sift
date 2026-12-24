@@ -91,8 +91,8 @@ local_review() {
   slug="local/$(basename "$root")"
   brief_ensure "$slug" local "$base" "$snap" "$work" "$work/brief.json" "$root" "$mb" \
     || { log "the project brief failed: $BRIEF_ERR"; return 1; }
-  jq -n --arg t "unpushed work on $branch" --arg b "$base" '{number:"local",title:$t,body:"",base:$b,author:""}' > "$work/pr.json"
   { printf '%s\n' "$branch"; git -C "$root" log --format=%B "$mb..$head"; } > "$work/agent-evidence.txt" || return 1
+  jq -n --arg t "unpushed work on $branch" --arg b "$base" --rawfile log "$work/agent-evidence.txt" '{number:"local",title:$t,body:$log,base:$b,author:""}' > "$work/pr.json"
   : > "$work/ticket.txt"; : > "$work/prior.txt"; echo '[]' > "$work/prior.json"
   reviewers_plan "$work/agent-evidence.txt" "$work/review-plan.json"
   prompt_build "$snap" "$slug" "$work/pr.json" "$work/diff.txt" "$work/ticket.txt" "$work/prior.txt" "$work/prompt.txt" "" "" "$work/brief.json"

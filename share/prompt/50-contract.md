@@ -15,7 +15,7 @@ fence around it.
       "start_line": 40,
       "side": "RIGHT",
       "severity": "P0" | "P1" | "P2",
-      "kind": "bug" | "rule" | "question" | "yap" | "cant-fail" | "flaky" | "stale-doc" | "idea" | "reuse",
+      "kind": "bug" | "cost" | "rule" | "question" | "yap" | "cant-fail" | "flaky" | "stale-doc" | "idea" | "reuse",
       "title": "what goes wrong, at most 8 words",
       "body": "the trigger, then the fix; at most about 70 words. markdown.",
       "suggestion": "optional replacement code for exactly those lines"
@@ -46,6 +46,7 @@ in the diff below:
 | value | use for |
 |---|---|
 | `bug` | something fails at runtime or gives a wrong result |
+| `cost` | instead of `bug`, when the problem is money: a price, cost or amount that is missing, wrong or shown as zero, or money spent that nobody approved or needs |
 | `rule` | breaks a required repo standard listed above |
 | `question` | genuinely needs the author's answer |
 | `yap` | a comment on an added line that is not absolutely necessary (extra check, if listed above) |
@@ -57,7 +58,7 @@ in the diff below:
 
 **Writing a finding.** `title` is what goes wrong, in at most 8 words. `body` is at most
 about 70 words: the concrete trigger (the input or sequence of events) in 1-3 sentences,
-then one sentence on the fix. Do not restate code the reader can see. Include `suggestion`
+then one sentence on the fix: the smallest that works, removing code before adding any. Do not restate code the reader can see. Include `suggestion`
 whenever the fix is a clean replacement of exactly the commented lines.
 
 **`fixed_prior`** lists the ids of findings from "Findings already posted" that the

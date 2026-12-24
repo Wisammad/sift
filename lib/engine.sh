@@ -458,7 +458,11 @@ engine_pr_unlocked() {
   # The last review's head sha: the findings it posted drive what a later pass
   # must not raise again.
   local prior last_sha=""
-  prior="$(gh_prior_review "$slug" "$pr")"
+  if ! prior="$(gh_prior_review "$slug" "$pr")"; then
+    log "  #$pr: could not read the earlier reviews — stopping"
+    engine_pass_write "could not read the earlier reviews" 0 "$head"
+    return 1
+  fi
   [ -n "$prior" ] && last_sha="$(printf '%s' "$prior" | jq -r '.m.headSha // ""')"
 
   # --- gate: is it still open? (1 call, saves a whole model run) ---
@@ -469,7 +473,8 @@ engine_pr_unlocked() {
     return 0
   fi
 
-  engine_review_pr "$slug" "$pr" "$head" "$title" "$url" "$base" "$provider" "$last_sha"
+  engine_review_pr "$slug" "$pr" "$head" "$title" "$url" "$base" "$provider" "$last_sha" \
+    "$(jq -r '.m.firstCode // empty' <<<"${prior:-null}")"
   local rc=$?
   engine_checkout_release
   return $rc
@@ -515,6 +520,11 @@ engine_review_pr() {
   esac
   diff_addressable "$work/files.json" "$work/addr.json"
   diff_annotated  "$work/files.json" "$work/diff.txt" "$(cfg_get '.maxDiffBytes' 400000)"
+  if ! diff_growth "$work" "${9:-}"; then
+    log "  #$pr: could not count the PR's lines of code — stopping"
+    engine_pass_write "could not count the PR's lines of code" 0 "$head"
+    rm -rf "$work"; return 1
+  fi
 
   # 2. a checkout, so the model can read surrounding code
   local repo_dir

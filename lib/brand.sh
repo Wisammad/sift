@@ -61,6 +61,7 @@ sift_hover() {
     P2) echo "Minor: worth a look" ;;
     rule) echo "Breaks a rule this repo wrote down" ;;
     question) echo "Needs an answer from the author" ;;
+    cost) echo "Money: a cost missing or wrong, or spending nobody approved" ;;
     yap) echo "Too much yap: a comment the code does not need" ;;
     test) echo "A test that proves nothing, or whose result can change between runs" ;;
     stale-doc) echo "A doc this PR makes wrong" ;;
@@ -98,13 +99,13 @@ sift_kind_badge() {
 # sift_kind_tag <kind> — the words after a finding's title; a bug has none.
 sift_kind_tag() {
   case "$1" in
-    rule) echo "rules forbid" ;; question) echo "question" ;; yap) echo "too much yap" ;;
+    rule) echo "rules forbid" ;; question) echo "question" ;; cost) echo "cost" ;; yap) echo "too much yap" ;;
     cant-fail) echo "test can't fail" ;; flaky) echo "flaky test" ;; stale-doc) echo "stale doc" ;;
     idea) echo "against the core idea" ;; reuse) echo "less code" ;;
   esac
 }
 
-SIFT_KINDS="rule question yap cant-fail flaky stale-doc idea reuse"
+SIFT_KINDS="cost rule question yap cant-fail flaky stale-doc idea reuse"
 
 # sift_kind_imgs [names|badges] — the badge of every kind that has one, as {kind: img}, for jq to
 # look up; `names`: the badge file's name; `badges`: {badge name: img}, the alt naming the badge.

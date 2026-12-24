@@ -119,8 +119,9 @@ render_review_body() {
     --arg bot "$SIFT_SHORT" --arg p "$provider" --arg m "$model" --argjson pr "$pr" \
     --arg head "$head" --arg by "$login" --argjson at "$(now_epoch)" \
     --argjson counts "${counts:-{\}}" --argjson ids "${ids:-[]}" --argjson bodyOnly "${body_only:-[]}" \
-    --arg idea "$idea" \
+    --arg idea "$idea" --argjson firstCode "$(jq '.first' "$(dirname "$norm")/growth.json" 2>/dev/null || echo null)" \
     '{v:1,type:"review",bot:$bot,provider:$p,model:$m,pr:$pr,headSha:$head,by:$by,at:$at,counts:$counts,findingIds:$ids,bodyOnly:$bodyOnly}
+     + (if $firstCode == null then {} else {firstCode:$firstCode} end)
      + (if $idea == "" then {} else {idea:$idea} end)')"
   printf '\n%s\n\n' "$(sift_badge "$SIFT_TAGLINE")"
   # The verdict and the notes' badges first, before who reviewed: how bad this is, at a glance.
@@ -169,6 +170,7 @@ render_review_body() {
     printf '%s **Core idea:** %s\n\n' "$(sift_kind_img "idea-$idea")" "$ilabel"
     printf '<details><summary>Why</summary>\n\n%s\n\n</details>\n\n' "$(jq -r '.idea_note.body // ""' "$norm")"
   fi
+  [ ! -s "$(dirname "$norm")/growth.md" ] || jq -r '"**Grew during review:** from \(.first) to \(.now) lines of code since the first review.\n"' "$(dirname "$norm")/growth.json"
   local deps; deps="$(render_graph_line "$(dirname "$norm")/graph.md")"
   [ -z "$deps" ] || printf '%s %s\n\n' "$(sift_kind_img graph)" "$deps"
 

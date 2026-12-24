@@ -22,7 +22,7 @@
           "side": { "type": ["string", "null"], "enum": ["RIGHT", "LEFT", null] },
           "start_side": { "type": ["string", "null"], "enum": ["RIGHT", "LEFT", null] },
           "severity": { "type": "string", "enum": ["P0", "P1", "P2"] },
-          "kind": { "type": "string", "enum": ["bug", "rule", "question", "yap", "cant-fail", "flaky", "stale-doc", "idea", "reuse"] },
+          "kind": { "type": "string", "enum": ["bug", "cost", "rule", "question", "yap", "cant-fail", "flaky", "stale-doc", "idea", "reuse"] },
           "title": { "type": "string" },
           "body": { "type": "string" },
           "suggestion": { "type": ["string", "null"] }
