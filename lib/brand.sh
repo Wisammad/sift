@@ -61,7 +61,7 @@ sift_hover() {
     P2) echo "Minor: worth a look" ;;
     rule) echo "Breaks a rule this repo wrote down" ;;
     question) echo "Needs an answer from the author" ;;
-    cost) echo "Money: a cost missing or wrong, or spending nobody approved" ;;
+    cost) echo "Money: a wrong or missing cost, unapproved spending, or wasted compute, calls or logs" ;;
     yap) echo "Too much yap: a comment the code does not need" ;;
     test) echo "A test that proves nothing, or whose result can change between runs" ;;
     stale-doc) echo "A doc this PR makes wrong" ;;
