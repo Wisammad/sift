@@ -30,7 +30,7 @@ if type != "object" then bad("root is not an object") else . end
 | ( [ .findings[]
     | if (.severity | IN("P0","P1","P2")) | not
         then bad("finding.severity=\(.severity)") else . end
-    | if (.kind | IN("bug","rule","question","yap","cant-fail","flaky","stale-doc","idea","reuse")) | not
+    | if (.kind | IN("bug","cost","rule","question","yap","cant-fail","flaky","stale-doc","idea","reuse")) | not
         then bad("finding.kind=\(.kind)") else . end
     | if (.body | type) != "string" or ((.body | length) == 0)
         then bad("finding.body is empty") else . end
