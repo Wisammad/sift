@@ -3610,10 +3610,11 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   setup; _local_fixture || return 1
   jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
     structured_output:{schema_version:1,summary:"s",suggested_verdict:"comment",intent_note:null,findings:[
-      {severity:"P1",kind:"reuse",path:"c.txt",line:1,side:"RIGHT",title:"Use the helper",body:"It exists already.\u001b[2J"}]}}' > "$SIFT_HOME/review.json"
+      {severity:"P1",kind:"reuse",path:"c.txt",line:1,side:"RIGHT",title:"Use the helper",body:"It exists already.\u001b[2J"},
+      {severity:"P1",kind:"bug",path:"b.txt",line:2,side:"RIGHT",title:"Breaks on empty",body:"It crashes."}]}}' > "$SIFT_HOME/review.json"
   export FAKE_CLAUDE_REVIEW_OUT="$SIFT_HOME/review.json" FAKE_CLAUDE_REVIEW_FILES="$SIFT_HOME/review-files"
   jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
-    structured_output:{results:[{id:"c1",verdict:"confirmed",severity:"P2",evidence:"c.txt:1"}]}}' > "$SIFT_HOME/verify.json"
+    structured_output:{results:[{id:"c1",verdict:"confirmed",severity:"P1",evidence:"b.txt:2"},{id:"c2",verdict:"confirmed",severity:"P2",evidence:"c.txt:1"}]}}' > "$SIFT_HOME/verify.json"
   export FAKE_CLAUDE_VERIFY_OUT="$SIFT_HOME/verify.json"
   _local_brief
   local out rc=0 before; before="$(git -C "$lrepo" status --porcelain)"
@@ -3627,7 +3628,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   grep -qF '`c.txt:1`' <<<"$out" && grep -qF 'Use the helper' <<<"$out" && grep -qF 'less code' <<<"$out" \
     || { echo "$out"; return 1; }
   # The reviewer said P1; the verifier's P2 is what the terminal shows.
-  grep -q '^## P2' <<<"$out" && ! grep -q '^## P1' <<<"$out" || { echo "$out"; return 1; }
+  grep -q '^## P2' <<<"$out" && ! grep -q '^## P1.*c.txt' <<<"$out" || { echo "$out"; return 1; }
   grep -q '^Reported by `claude/' <<<"$out" || { echo "the finding does not name who reported it"; echo "$out"; return 1; }
   grep -qF 'Use the helper' <<<"$out" && ! LC_ALL=C grep -q "$(printf '\033')" <<<"$out" || { echo "a control character reached the terminal"; return 1; }
   grep -q '<img\|<sub>' <<<"$out" && { echo "HTML in the terminal output"; return 1; }
@@ -3635,6 +3636,9 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
   grep -qF 'Use the helper' "$SIFT_HOME/last-local.md" || { echo "the report was not saved"; return 1; }
   grep -qE 'badges/reuse\.svg.*Use the helper' "$SIFT_HOME/last-local-page.md" || { echo "the page does not show the finding with its icon"; return 1; }
+  grep -qE '^- .*badges/p1\.svg.* Breaks on empty · `b.txt:2`$' "$SIFT_HOME/last-local-page.md" || { echo "the page does not list the finding"; return 1; }
+  grep -qxF '`b.txt:2`' "$SIFT_HOME/last-local-page.md" && grep -qF 'It crashes.' "$SIFT_HOME/last-local-page.md" || { echo "the page does not show the finding in full"; return 1; }
+  grep -qF 'nothing was posted' "$SIFT_HOME/last-local-page.md" || { echo "the page says it was posted"; return 1; }
   teardown
 )
 

@@ -16,6 +16,7 @@ sift_badge() {
 
 sift_footer() {
   local login="$1" extra="${2:-}"
+  [ -n "$login" ] || { printf '<sub>local review by **%s**: nothing was posted.</sub>' "$SIFT_SHORT"; return; }
   printf '<sub>posted automatically by **%s** running on @%s'"'"'s machine — this is **not** a human review from @%s. advisory only: it neither approves nor blocks. re-runs on every push.%s</sub>' \
     "$SIFT_SHORT" "$login" "$login" "${extra:+ $extra}"
 }
@@ -183,7 +184,7 @@ render_review_body() {
   # the PR's diff (GitHub names a file's diff anchor by the sha256 of its path). Findings with
   # no line have their own section below, so none is listed twice.
   local sev path line side kbadge ptitle ptag anchor kimgs ktags; kimgs="$(sift_kind_imgs)"; ktags="$(sift_kind_tags)"
-  if [ -n "$slug" ] && jq -e '(.inline // []) | length > 0' "$split" >/dev/null 2>&1; then
+  if jq -e '(.inline // []) | length > 0' "$split" >/dev/null 2>&1; then
     printf '**Findings**\n\n'
     jq -r --argjson kimgs "$kimgs" --argjson ktags "$ktags" '(.inline // []) | sort_by([.severity, .path, .line])[]
       | [.severity, .path, .line, (.side // "RIGHT"), ($kimgs[.kind // "bug"] // ""), ($ktags[.kind // "bug"] // ""),
@@ -191,8 +192,9 @@ render_review_body() {
       | map(tostring) | join("\u001f")' "$split" |
     while IFS=$'\037' read -r sev path line side kbadge ptag ptitle; do
       anchor="#diff-$(sift_sha256 "$path")$([ "$side" = LEFT ] && echo L || echo R)$line"
-      printf -- '- %s%s [%s](https://github.com/%s/pull/%s/files%s)%s · `%s:%s`\n' \
-        "$(sift_priority_img "$sev")" "${kbadge:+ $kbadge}" "$ptitle" "$slug" "$pr" "$anchor" "${ptag:+ · $ptag}" "$path" "$line"
+      [ -z "$slug" ] || ptitle="[$ptitle](https://github.com/$slug/pull/$pr/files$anchor)"
+      printf -- '- %s%s %s%s · `%s:%s`\n' \
+        "$(sift_priority_img "$sev")" "${kbadge:+ $kbadge}" "$ptitle" "${ptag:+ · $ptag}" "$path" "$line"
     done
     printf '\n'
   fi

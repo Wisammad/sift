@@ -110,7 +110,7 @@ local_review() {
     "Sift local: $branch against $base, $(jq 'length' "$work/files.json") file(s)" \
     | tr -d '\000-\010\013-\037\177' > "$work/report.md" || return 1
   log "  badges     $(render_what "$work/norm.json" names)"
-  local_page "$work" "$commit" "$base" | tr -d '\000-\010\013-\037\177' > "$work/page.md"
+  local_page "$work" "$commit" "$base" | tr -d '\000-\010\013-\037\177' > "$work/page.md" || { log "could not draw the review's page"; return 1; }
 }
 
 local_page() {
@@ -119,7 +119,7 @@ local_page() {
   render_review_body "$work/norm.json" "$work/split.json" 0 "$head" "$base" local local "" "$work/files.json" COMMENT \
     "$work/review-plan-final.json" "$work/dropped.json" "" || return 1
   jq -c '(.inline // []) | sort_by([.severity, .path, .line])[]' "$work/split.json" | while IFS= read -r f; do
-    printf '\n---\n\n`%s`\n\n' "$(jq -r '(.path // "repo") + (if .line then ":\(.line)" else "" end)' <<<"$f")"
+    printf '\n---\n\n`%s`\n\n' "$(jq -r '(.path // "repo") + (if .line then ":" + (if .start_line and .start_line != .line then "\(.start_line)-" else "" end) + "\(.line)" else "" end) + (if .side == "LEFT" then " (old file)" else "" end)' <<<"$f")"
     render_inline_body "$f" local local 0 "$head"; echo
   done
 }
@@ -149,7 +149,7 @@ cmd_local() {
   case "$rc" in
     0) # The work dir goes with the run, so the report is kept beside last-dry-run.
        cp "$work/report.md" "$SIFT_HOME/last-local.md" && cp "$work/page.md" "$SIFT_HOME/last-local-page.md" || return 1
-       cat "$work/report.md"; echo "saved: $SIFT_HOME/last-local.md" ;;
+       cat "$work/report.md"; echo "saved: $SIFT_HOME/last-local.md and $SIFT_HOME/last-local-page.md" ;;
     2) echo "nothing to review: no changes against $base" ;;
   esac
   [ "$rc" = 2 ] && rc=0
