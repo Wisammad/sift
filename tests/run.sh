@@ -1108,7 +1108,7 @@ test_claude_joins_when_fewer_than_two_finish() (
     case " $good " in *" $1 "*) ;; *) SIFT_P_ERRKIND=quota; SIFT_P_ERRMSG="out of usage"; return 1 ;; esac
     printf '{"summary":"%s","findings":[],"intent_note":null}\n' "$1" > "$4"; SIFT_P_MODEL="$1"; SIFT_P_COST_USD=0
   }
-  ran() { # ran <the ones that work> — who answered, on a PR Claude and nobody else wrote
+  ran() {
     good="$1"; work="$SIFT_HOME/work-${1// /-}"; mkdir -p "$work"
     echo '{"contributors":[{"provider":"claude","label":"Claude"}],"independent":true,"note":"","reviewers":[{"provider":"codex","label":"OpenAI Codex","modelOverride":""},{"provider":"agy","label":"Gemini","modelOverride":""}]}' > "$work/plan.json"
     reviewers_run "$work/plan.json" "$work/prompt" "$work" "$work" >/dev/null && reviewers_merge "$work/plan.json" "$work" "$work/merged.json" "$work/final.json" \

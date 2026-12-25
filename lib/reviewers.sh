@@ -207,6 +207,13 @@ reviewer_checkout() {
   mkdir -p "$dest"
 }
 
+# reviewer_stage <provider> <source> <work> — its copy in <work>/repo-<provider>, or the failure in its meta file.
+reviewer_stage() {
+  reviewer_checkout "$2" "$3/repo-$1" && return 0
+  jq -n --arg p "$1" '{provider:$p,ok:false,kind:"checkout",error:"could not stage a working copy"}' > "$3/meta-$1.json"
+  return 1
+}
+
 # Installed and signed in right now — not whether a subscription still has quota.
 reviewers_available() {
   local p probe avail=""
@@ -269,13 +276,10 @@ reviewers_run() {
   while IFS="$(printf '\t')" read -r p override; do
     [ -n "$p" ] || continue
     local reviewer_dir="$work/repo-$p"
-    if ! reviewer_checkout "$dir" "$reviewer_dir"; then
+    if ! reviewer_stage "$p" "$dir" "$work"; then
       # Record it as this reviewer's failure and carry on. Returning here
       # abandoned reviewers already running in the background — their pids were
       # never waited on, so they were killed with the work dir.
-      jq -n --arg p "$p" \
-        '{provider:$p,ok:false,kind:"checkout",error:"could not stage a working copy"}' \
-        > "$work/meta-$p.json"
       continue
     fi
     reviewer_run_one "$p" "$override" "$prompt" "$reviewer_dir" "$work" &
@@ -292,15 +296,16 @@ EOF
     if wait "$pid"; then ok=$((ok + 1)); else failed=$((failed + 1)); fi
   done < "$jobs"
 
-  local note=""
-  # One reviewer misses too much: Claude, left out for writing the PR, then reviews it too, in a new session.
   if [ "$ok" -lt 2 ] && [ -z "${SIFT_ONLY_REVIEWER:-}" ] \
      && jq -e '([.contributors[]?.provider] | index("claude")) and ([.reviewers[].provider] | index("claude") | not)' "$plan" >/dev/null \
      && grep -qw claude <<<"$(reviewers_available)"; then
     log "  only $ok other reviewer(s) finished, so Claude reviews too, though it helped write this PR"
-    if reviewer_checkout "$dir" "$work/repo-claude" && reviewer_run_one claude "" "$prompt" "$work/repo-claude" "$work"; then ok=$((ok + 1)); note="Claude helped write this PR. It reviewed it too, in a new session, because fewer than two others could."
+    reviewers_plan_append "$plan" claude
+    if reviewer_stage claude "$dir" "$work" && reviewer_run_one claude "" "$prompt" "$work/repo-claude" "$work"; then
+      ok=$((ok + 1))
+      jq '.note = (if .independent == false and .note != "" then .note + ". " else "" end)
+        + "Claude helped write this PR. It reviewed it too, in a new session, because fewer than two others could."' "$plan" > "$plan.tmp" && mv "$plan.tmp" "$plan"
     else failed=$((failed + 1)); fi
-    jq --arg n "$note" '.reviewers += [{provider:"claude",label:"Claude",modelOverride:"",author:true}] | if $n == "" then . else .note = $n end' "$plan" > "$plan.tmp" && mv "$plan.tmp" "$plan"
   fi
 
   if [ "$ok" -gt 0 ]; then
@@ -322,12 +327,7 @@ EOF
     reviewers_plan_append "$plan" "$p" ""
     tried="${tried:+$tried }$p"
     reviewer_dir="$work/repo-$p"
-    if ! reviewer_checkout "$dir" "$reviewer_dir"; then
-      jq -n --arg p "$p" \
-        '{provider:$p,ok:false,kind:"checkout",error:"could not stage a working copy"}' \
-        > "$work/meta-$p.json"
-      continue
-    fi
+    reviewer_stage "$p" "$dir" "$work" || continue
     if reviewer_run_one "$p" "" "$prompt" "$reviewer_dir" "$work"; then
       ok=1
       break
@@ -374,7 +374,7 @@ reviewers_merge() {
     jq --slurpfile r "$norm" --slurpfile m "$meta" --slurpfile pl "$plan" --arg p "$p" '
       .summary += (if .summary == "" then "" else "\n\n" end)
         + "#### " + ($p | ascii_upcase)
-        + (if $pl[0].independent == false or any($pl[0].reviewers[]; .provider == $p and .author) then " — review" else " — independent review" end)
+        + (if $pl[0].independent == false or any($pl[0].contributors[]?; .provider == $p) then " — review" else " — independent review" end)
         + "\n\n" + ($r[0].summary // "")
       | .findings += [ $r[0].findings[]? + {reviewer:$p, reviewerModel:($m[0].model // $p)} ]
       | .intent_notes += [($r[0].intent_note // empty) + {reviewer:$p}]
