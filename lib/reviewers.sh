@@ -292,6 +292,17 @@ EOF
     if wait "$pid"; then ok=$((ok + 1)); else failed=$((failed + 1)); fi
   done < "$jobs"
 
+  local note=""
+  # One reviewer misses too much: Claude, left out for writing the PR, then reviews it too, in a new session.
+  if [ "$ok" -lt 2 ] && [ -z "${SIFT_ONLY_REVIEWER:-}" ] \
+     && jq -e '([.contributors[]?.provider] | index("claude")) and ([.reviewers[].provider] | index("claude") | not)' "$plan" >/dev/null \
+     && grep -qw claude <<<"$(reviewers_available)"; then
+    log "  only $ok other reviewer(s) finished, so Claude reviews too, though it helped write this PR"
+    if reviewer_checkout "$dir" "$work/repo-claude" && reviewer_run_one claude "" "$prompt" "$work/repo-claude" "$work"; then ok=$((ok + 1)); note="Claude helped write this PR. It reviewed it too, in a new session, because fewer than two others could."
+    else failed=$((failed + 1)); fi
+    jq --arg n "$note" '.reviewers += [{provider:"claude",label:"Claude",modelOverride:"",author:true}] | if $n == "" then . else .note = $n end' "$plan" > "$plan.tmp" && mv "$plan.tmp" "$plan"
+  fi
+
   if [ "$ok" -gt 0 ]; then
     [ "$failed" -gt 0 ] \
       && log "  $failed reviewer(s) failed; continuing with the $ok that finished"
@@ -363,7 +374,7 @@ reviewers_merge() {
     jq --slurpfile r "$norm" --slurpfile m "$meta" --slurpfile pl "$plan" --arg p "$p" '
       .summary += (if .summary == "" then "" else "\n\n" end)
         + "#### " + ($p | ascii_upcase)
-        + (if $pl[0].independent == false then " — review" else " — independent review" end)
+        + (if $pl[0].independent == false or any($pl[0].reviewers[]; .provider == $p and .author) then " — review" else " — independent review" end)
         + "\n\n" + ($r[0].summary // "")
       | .findings += [ $r[0].findings[]? + {reviewer:$p, reviewerModel:($m[0].model // $p)} ]
       | .intent_notes += [($r[0].intent_note // empty) + {reviewer:$p}]

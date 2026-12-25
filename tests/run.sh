@@ -1099,6 +1099,32 @@ JSON
   teardown
 )
 
+test_claude_joins_when_fewer_than_two_finish() (
+  setup
+  . "$ROOT/lib/providers.sh"; . "$ROOT/lib/reviewers.sh"
+  local work p good
+  for p in claude codex cursor opencode agy; do eval "provider_${p}_probe() { echo '{\"available\":true,\"authed\":true}'; }"; done
+  findings_run() {
+    case " $good " in *" $1 "*) ;; *) SIFT_P_ERRKIND=quota; SIFT_P_ERRMSG="out of usage"; return 1 ;; esac
+    printf '{"summary":"%s","findings":[],"intent_note":null}\n' "$1" > "$4"; SIFT_P_MODEL="$1"; SIFT_P_COST_USD=0
+  }
+  ran() { # ran <the ones that work> — who answered, on a PR Claude and nobody else wrote
+    good="$1"; work="$SIFT_HOME/work-${1// /-}"; mkdir -p "$work"
+    echo '{"contributors":[{"provider":"claude","label":"Claude"}],"independent":true,"note":"","reviewers":[{"provider":"codex","label":"OpenAI Codex","modelOverride":""},{"provider":"agy","label":"Gemini","modelOverride":""}]}' > "$work/plan.json"
+    reviewers_run "$work/plan.json" "$work/prompt" "$work" "$work" >/dev/null && reviewers_merge "$work/plan.json" "$work" "$work/merged.json" "$work/final.json" \
+      && jq -r '[.reviewers[] | select(.ok) | .provider] | join(" ")' "$work/final.json"
+  }
+  eq "codex agy" "$(ran "codex agy claude")" || return 1
+  eq "codex claude" "$(ran "codex claude")" || return 1
+  work="$SIFT_HOME/work-codex-claude"
+  grep -q 'helped write this PR' <<<"$(jq -r .note "$work/final.json")" || { echo "the review does not say Claude wrote it"; return 1; }
+  grep -q '#### CLAUDE — review' <<<"$(jq -r .summary "$work/merged.json")" || { echo "Claude's own review is called independent"; return 1; }
+  eq "claude" "$(ran "claude")" || return 1
+  eq "codex" "$(ran "codex")" || return 1
+  eq "" "$(SIFT_ONLY_REVIEWER=codex ran "claude")" "asked for codex only"
+  teardown
+)
+
 test_only_reviewer_is_the_whole_plan() (
   setup
   . "$ROOT/lib/reviewers.sh"
@@ -3841,6 +3867,7 @@ t "engine: base refresh fetches after waiting" test_base_refresh_fetches_after_w
 t "engine: base init reaps killed clones"  test_base_init_reaps_killed_clones
 t "engine: first base clone is serialised" test_first_base_clone_is_serialised
 t "reviewers: requested one is the plan"   test_only_reviewer_is_the_whole_plan
+t "reviewers: claude joins when fewer than two finish" test_claude_joins_when_fewer_than_two_finish
 t "reviewers: requested one gets no spare" test_only_reviewer_gets_no_spare
 t "cli: sift <provider> needs a command" test_cli_only_reviewer_needs_a_command
 t "reviewers: zero reviewers still fails"  test_zero_reviewers_is_still_a_failure
