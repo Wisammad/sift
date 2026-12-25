@@ -1015,6 +1015,7 @@ test_reviewers_survive_one_failure() (
   setup
   . "$ROOT/lib/reviewers.sh"
   local work="$SIFT_HOME/work"; mkdir -p "$work"
+  provider_claude_probe() { echo '{"available":false,"authed":false}'; }
   provider_codex_probe()  { echo '{"available":true,"authed":true}'; }
   # cursor missing — exactly the two-CLI machine this feature ships onto.
   provider_cursor_probe() { echo '{"available":false,"authed":false,"note":"cursor-agent not installed"}'; }
