@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-#
-#   Sift — sifts every PR until nothing new turns up.
-#
-# Reviews a pull request with every AI CLI you are signed into (claude, codex,
-# cursor, opencode, agy), in parallel, pass after pass until a pass finds nothing new,
-# and posts ONE grouped GitHub review (a comment, never an approval or a block)
-# with inline comments, plus the sift/review commit status.
-#
-# See `sift help` for the verbs.
 
 set -uo pipefail
 
@@ -56,8 +47,6 @@ Settings live in $CONFIG.
 EOF
 }
 
-# Plain lines; non-zero when a tool is missing, gh is not logged in, or claude (the verifier
-# runs on it, so it is the one reviewer that must be ready) is not.
 cmd_doctor() {
   local bad=0 c
   for c in gh jq git; do
@@ -75,7 +64,6 @@ cmd_doctor() {
       || { echo "FAILED   claude is not ready, and the verifier runs on it"; bad=1; }
   fi
   if [ "$(cfg_get '.graph.enabled' false)" = true ]; then
-    # The graph queries codegraph's db layout, which is only known for 1.6.x.
     local cgv; cgv="$(codegraph --version 2>/dev/null)"
     case "$cgv" in
       1.6.*) echo "ok       codegraph $cgv" ;;

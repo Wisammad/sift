@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# codex.sh — OpenAI Codex CLI adapter (ChatGPT subscription auth).
-#
-# Enforces our schema natively via --output-schema. Subscription auth means no
-# dollar figure is reported; the engine falls back to counting reviews.
 
 provider_codex_bin() {
   provider_find_bin codex codex "/opt/homebrew/bin/codex" "/usr/local/bin/codex" "$HOME/.local/bin/codex"
@@ -15,8 +11,6 @@ provider_codex_probe() {
     jq -nc '{name:"codex",available:false,authed:false,note:"codex CLI not found"}'; return 0
   fi
   ver="$("$bin" --version 2>/dev/null | head -1)"
-  # A gateway (providers.codex.baseUrl, e.g. a txkn gateway) holds the credential:
-  # whether this machine is signed in is not the question then.
   if [ -n "$(cfg_get '.providers.codex.baseUrl' '')" ]; then
     authed=true; mode="gateway $(cfg_get '.providers.codex.baseUrl' '')"
   elif [ -f "$HOME/.codex/auth.json" ]; then
@@ -41,9 +35,6 @@ provider_codex_review() {
   eff="$(cfg_get '.providers.codex.reasoningEffort' 'medium')"
   t0="$(now_epoch)"
 
-  # OpenAI's structured-output dialect is stricter than JSON Schema: every
-  # property must be listed in `required` (optional fields become nullable
-  # unions), else the API rejects the request with invalid_json_schema.
   local strict="$SHARE_DIR/schema/findings.strict.schema.json"
   [ -f "$strict" ] && schema="$strict"
 
@@ -51,17 +42,8 @@ provider_codex_review() {
         --output-schema "$schema" --output-last-message "$raw/last.txt" --json
   [ -n "$model" ] && set -- "$@" --model "$model"
   [ -n "$eff" ]   && set -- "$@" -c "model_reasoning_effort=\"$eff\""
-  # The user's own config.toml can load plugins, MCP servers and hooks that are
-  # slow or interactive — unsuitable under launchd. --ignore-user-config drops
-  # those, but it ALSO drops cli_auth_credentials_store="file", which would send
-  # codex to the keychain (unreachable from a background agent), so put it back.
   set -- "$@" --ignore-user-config -c 'cli_auth_credentials_store="file"'
 
-  # Through a gateway instead of this machine's own account: the model is asked for
-  # at that address, in the Responses format. Web search runs on OpenAI's servers, and
-  # the multi-agent tools and the account's ChatGPT app connectors (Slack, GitHub and
-  # the like, over 300 tools on one real login) come as tool groups a gateway such as
-  # txkn does not carry, so all three are off there. A reviewer uses none of them.
   local gateway; gateway="$(cfg_get '.providers.codex.baseUrl' '')"
   if [ -n "$gateway" ]; then
     set -- "$@" -c 'model_provider="sift_gateway"' -c 'model_providers.sift_gateway.name="gateway"' \
@@ -71,9 +53,7 @@ provider_codex_review() {
           -c 'web_search="disabled"' -c 'features.multi_agent=false' -c 'features.apps=false'
   fi
 
-  # `codex exec -` reads the prompt from stdin, which avoids both argv length
-  # limits on large diffs and any flag/positional ambiguity.
-  if [ -n "$gateway" ]; then      # the gateway's token goes to this process only
+  if [ -n "$gateway" ]; then
     SIFT_GATEWAY_TOKEN="$(sift_gateway_token)" "$bin" "$@" - \
       > "$raw/stdout.jsonl" 2> "$raw/stderr.txt" < "$pf" &
   else
@@ -83,22 +63,15 @@ provider_codex_review() {
   sift_wait_limited $! "$raw/stderr.txt" || rc=$?
 
   SIFT_P_DURATION_MS=$(( ($(now_epoch) - t0) * 1000 ))
-  case "$rc" in 124|125) return "$rc" ;; esac   # the hour or a usage limit stopped it; sift_wait_limited set the reason
+  case "$rc" in 124|125) return "$rc" ;; esac
   SIFT_P_MODEL="${model:-codex-default}"
   SIFT_P_COST_KNOWN=false
   SIFT_P_COST_USD=0
-  # Token usage does come through the event stream even though cost doesn't.
   SIFT_P_TOKENS_IN="$(jq -rs '[.[]? | .. | objects | .input_tokens? // empty] | last // 0' "$raw/stdout.jsonl" 2>/dev/null)"
   SIFT_P_TOKENS_OUT="$(jq -rs '[.[]? | .. | objects | .output_tokens? // empty] | last // 0' "$raw/stdout.jsonl" 2>/dev/null)"
   SIFT_P_TURNS=0
 
   if [ "$rc" != "0" ]; then
-    # Codex reports the real failure as a JSON event on STDOUT; stderr carries
-    # unrelated noise. Reading stderr alone told the operator "failed to refresh
-    # available models: timeout waiting for child process to exit" when what had
-    # actually happened was "You hit your spend cap set by the owner of your
-    # workspace" -- a different problem with a different fix, and the actionable
-    # sentence was on disk the whole time. Prefer stdout, fall back to stderr.
     local cx_msg
     cx_msg="$(jq -rs '[.[]? | select(.type=="error" or .type=="turn.failed")
                         | (.message // .error.message // empty)] | last // empty' \

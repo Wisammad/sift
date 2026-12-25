@@ -1,7 +1,3 @@
-# annotate.jq — render the PR diff with real line numbers on every line, so the
-# model can anchor findings exactly instead of guessing positions.
-# Input: the /pulls/{n}/files payload as an array.
-
 def pad($n): ($n | tostring) | (" " * (5 - length)) + .;
 
 [ .[]

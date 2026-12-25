@@ -1,5 +1,3 @@
-# The project brief as a prompt section. Input: the brief. --slurpfile files: files.json.
-# A scope is one or more globs joined by commas; `**` crosses directories, a glob with no `/` matches at any depth.
 def globs: split(",(?![^{}]*\\})"; null) | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""));
 def toregex:
   (if contains("/") then . else "**/" + . end)
@@ -9,9 +7,8 @@ def toregex:
   | gsub("\\{"; "(") | gsub("\\}"; ")") | gsub(","; "|")
   | "^" + . + "$";
 def covers($s): ($s | globs | map(toregex)) as $r
-  | ([$r[] | . as $x | "" | test($x)] | length) as $compiled   # every glob compiles, not only up to a match
+  | ([$r[] | . as $x | "" | test($x)] | length) as $compiled
   | any($files[0][].filename; . as $f | any($r[]; . as $x | $f | test($x)));
-# The docs that describe a changed file and are not themselves changed: the ones that may now be stale.
 def staledocs: (.docs // []) | map(select(covers(.covers | join(","))
   and (.path as $p | any($files[0][].filename; . == $p) | not)));
 def cite: " (`" + . + "`)";

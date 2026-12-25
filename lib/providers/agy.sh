@@ -60,11 +60,9 @@ provider_agy_review() {
   bin="$(provider_agy_bin)" || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="agy not found"; return 1; }
   model="${SIFT_MODEL_OVERRIDE:-$(cfg_get '.providers.agy.model' '')}"
   model="${model:-$SIFT_AGY_DEFAULT_MODEL}"
-  # Default agentMode ("") + request-review keeps reads inside the workspace and blocks all edits/mutations.
   deny='{"toolPermission":"request-review","allowNonWorkspaceAccess":false,"agentMode":"","permissions":{"deny":["write_file(*)","command(*)","mcp(*)","read_url(*)","execute_url(*)"]}}'
   t0="$(now_epoch)"
 
-  # -p takes the prompt as a flag value (128 KiB argv cap on Linux); stream-json reads stdin.
   jq -Rsc '{event:"user",message:{content:.}}' "$pf" > "$raw/input.jsonl" \
     || { SIFT_P_ERRKIND=other; SIFT_P_ERRMSG="could not encode prompt for agy"; return 1; }
 

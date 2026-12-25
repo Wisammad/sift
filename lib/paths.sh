@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
-# paths.sh — where everything lives. No absolute user paths anywhere.
 
-# State/config home. Override with SIFT_HOME (tests use a temp dir).
 SIFT_HOME="${SIFT_HOME:-$HOME/.$SIFT_SLUG}"
 
 CONFIG="$SIFT_HOME/config.json"
 LOCKDIR="$SIFT_HOME/.lock"
 PR_LOCKS_DIR="$SIFT_HOME/pr-locks"
-STATE_LOCKS_DIR="$SIFT_HOME/state-locks"  # brief per-file locks; see sift_state_lock
-REPOS_DIR="$SIFT_HOME/repos"          # scratch clones: repos/<owner>__<name>
+STATE_LOCKS_DIR="$SIFT_HOME/state-locks"
+REPOS_DIR="$SIFT_HOME/repos"
 RUNTMP="$SIFT_HOME/tmp"
-# cursor-agent persists every run here; see sift_cursor_chats_gc.
 CURSOR_CHATS="${CURSOR_CHATS:-$HOME/.cursor/chats}"
 
 if [ -z "${SIFT_APP:-}" ]; then
@@ -25,26 +22,10 @@ SCHEMA_FILE="$SHARE_DIR/schema/findings.schema.json"
 
 sift_ensure_dirs() {
   mkdir -p "$SIFT_HOME" "$PR_LOCKS_DIR" "$STATE_LOCKS_DIR" "$REPOS_DIR" "$RUNTMP" 2>/dev/null || true
-  # 700, not 755: this directory holds PR titles and raw model output under
-  # last-failure/. On a shared machine every other user could read it.
   chmod 700 "$SIFT_HOME" 2>/dev/null || true
 }
 
-# Sweep abandoned run scratch out of RUNTMP.
-#
-# Nothing else ever does: a run deletes its own scratch through a trap on
-# EXIT/INT/TERM, so a SIGKILL, a crash, or a laptop that sleeps mid-review leaks
-# the whole directory permanently. Measured 2026-09-10: 108MB across 529 entries
-# reaching back a month, including one abandoned 84MB checkout and 508 stale
-# meta-*.json. There is no `sift clean`, so it only ever grew.
-#
-# Age is the safe test, not PID ownership. A live run's scratch is seconds old and
-# a concurrent fanout worker's is minutes old, so anything older than a day belongs
-# to a run that is definitively gone — which also makes this safe to call while
-# other sifts are running. Tune with .tmpRetentionDays in config.json.
 sift_tmp_gc() {
-  # At most one sweep per process: the run entry points overlap (a pasted link
-  # goes through cmd_url and then cmd_run), so calling this twice must be free.
   [ -n "${SIFT_TMP_GC_DONE:-}" ] && return 0
   SIFT_TMP_GC_DONE=1
   [ -d "$RUNTMP" ] || return 0
@@ -55,30 +36,6 @@ sift_tmp_gc() {
   sift_cursor_chats_gc
 }
 
-# Sweep cursor-agent chat transcripts left behind by finished reviews.
-#
-# cursor-agent persists every `-p` run to ~/.cursor/chats/<bucket>/<id>/ (a
-# store.db plus a meta.json recording the run's cwd). It has no flag to disable
-# or relocate that, and nothing in Cursor prunes it, so a sift reviewing all
-# day grows it forever. Measured 2026-09-17 on this machine: 686 of 703 chats
-# were sift's, 1.27GB, still growing ~70MB/day while the human had not opened
-# Cursor in two weeks. RUNTMP was clean the whole time — this is the leak that
-# sift_tmp_gc cannot see, because it lands outside SIFT_HOME.
-#
-# Ownership and liveness both come from meta.json's cwd:
-#   - not under SIFT_HOME      -> a human's own Cursor chat. Never touched.
-#   - a scratch dir now GONE     -> the run's EXIT trap or sift_tmp_gc already
-#                                   reaped it, so that run is definitively over.
-#   - a path that still EXISTS   -> either a live run or the shared clone under
-#                                   repos/. Fall back to age so a shared-clone
-#                                   chat cannot leak forever, but a live one is
-#                                   far too young to match.
-#
-# Keying on "is the scratch still there" rather than a PID or a wall clock is
-# what makes this safe during a parallel fanout: five loops sharing one clone
-# each hold their own scratch dir for as long as they run, so none of their
-# chats can be swept mid-review. SIFT_CHAT_GRACE_MIN covers the seconds
-# between a run deleting its scratch and its last write to the chat.
 sift_cursor_chats_gc() {
   [ -d "$CURSOR_CHATS" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
@@ -95,7 +52,6 @@ sift_cursor_chats_gc() {
     [ -n "$meta" ] || continue
     dir="$(dirname "$meta")"
     cwd="$(jq -r '.cwd // ""' "$meta" 2>/dev/null)"
-    # Only ever our own runs, and never the store root itself.
     case "$cwd" in "$SIFT_HOME"/?*) ;; *) continue ;; esac
     if [ -d "$cwd" ]; then
       find "$dir" -maxdepth 0 -mtime "+$days" -exec rm -rf {} + 2>/dev/null || true
@@ -106,11 +62,9 @@ sift_cursor_chats_gc() {
 $(find "$CURSOR_CHATS" -mindepth 3 -maxdepth 3 -name meta.json -mmin "+$grace" 2>/dev/null)
 EOF
 
-  # Drop the bucket dirs that just lost their last chat.
   find "$CURSOR_CHATS" -mindepth 1 -maxdepth 1 -type d -empty -delete 2>/dev/null || true
 }
 
-# Scratch clone path for an owner/name slug.
 sift_repo_dir() {
   printf '%s/%s' "$REPOS_DIR" "$(printf '%s' "$1" | tr '/' '_' | tr -cd '[:alnum:]._-')"
 }

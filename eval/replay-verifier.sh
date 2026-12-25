@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# replay-verifier.sh — run the verifier over findings whose fate is known.
-#
-#   eval/replay-verifier.sh <set.json> <out-dir> [tools|notools] [graph]
-#
-# set.json: [{slug, pr, headSha, path, line, side, severity, title, body, label}]
-# with label "fixed" (the author acted on it) or "declined". Each item is checked
-# alone at its commit, through the same prompt and check the engine uses. Reads
-# GitHub (clone, fetch); writes nothing there. Results: <out-dir>/results.jsonl.
-# `graph` adds the code-graph section (lib/graph.sh) built at each item's commit.
 
 set -uo pipefail
 SIFT_APP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,18 +6,18 @@ SIFT_APP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 for f in brand paths core config; do . "$SIFT_APP/lib/$f.sh"; done
 . "$LIB_DIR/engine.sh"
 
-set_file="${1:?usage: replay-verifier.sh <set.json> <out-dir> [tools|notools]}"
-out_dir="${2:?usage: replay-verifier.sh <set.json> <out-dir> [tools|notools]}"
+set_file="${1:?usage: replay-verifier.sh <set.json> <out-dir> [tools|notools] [graph]}"
+out_dir="${2:?usage: replay-verifier.sh <set.json> <out-dir> [tools|notools] [graph]}"
 mode="${3:-tools}"; graph="${4:-}"
 case "$mode" in tools) tools="Read,Grep,Glob" ;; notools) tools="" ;; *) echo "mode is tools or notools" >&2; exit 2 ;; esac
 
 cfg_ensure; sift_ensure_dirs; providers_load
 engine_auth || exit 1
-mkdir -p "$out_dir"; out_dir="$(cd "$out_dir" && pwd)"; : > "$out_dir/results.jsonl"   # absolute: claude runs from inside each checkout
+mkdir -p "$out_dir"; out_dir="$(cd "$out_dir" && pwd)"; : > "$out_dir/results.jsonl"
 model="$(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL")"
 eff="$(cfg_get '.providers.claude.reasoningEffort' '')"
 
-record() { # record <item> <verdict> <evidence> <secs> <cost>
+record() {
   printf '%s' "$1" | jq -c --arg v "$2" --arg e "$3" --argjson s "${4:-0}" --argjson c "${5:-0}" \
     '{pr, title, label: .label, verdict:$v, evidence:$e, secs:$s, cost:$c}' >> "$out_dir/results.jsonl"
 }
@@ -41,13 +32,11 @@ while IFS= read -r item <&3; do
   git -C "$base" fetch --quiet origin "$sha" </dev/null 2>/dev/null
   git -C "$base" cat-file -e "$sha^{commit}" 2>/dev/null || { record "$item" unfetchable "$sha not fetchable"; continue; }
 
-  # A private scrubbed copy at the commit, like a reviewer's, plus the PR's diff.
   git clone --quiet --shared --no-checkout "$base" "$work/repo" 2>/dev/null \
     && git -C "$work/repo" checkout --quiet --detach "$sha" 2>/dev/null || { record "$item" unfetchable "checkout failed"; continue; }
   mb="$(git -C "$base" merge-base origin/HEAD "$sha" 2>/dev/null)" || { record "$item" unfetchable "no merge base"; continue; }
   git -C "$base" diff "$mb" "$sha" > "$work/diff.txt"
   if [ "$graph" = graph ]; then
-    # The PR's files at this commit, shaped like GitHub's /pulls/N/files (filename + patch).
     git -C "$base" diff --name-only "$mb" "$sha" | while IFS= read -r f; do
       git -C "$base" diff "$mb" "$sha" -- "$f" | sed '1,/^+++ /d' | jq -Rs --arg f "$f" '{filename: $f, patch: .}'
     done | jq -s . > "$work/files.json"
@@ -59,7 +48,7 @@ while IFS= read -r item <&3; do
   jq -c '{findings: [. + {id:"f1", side: (.side // "RIGHT")}]}' <<<"$item" > "$work/norm.json"
 
   verify_prompt "$work" "$slug" "$work/repo" "$work/prompt.txt"
-  reviewer_scrub "$work/repo"   # after the prompt: rules come from the unscrubbed tree, as in verify_run
+  reviewer_scrub "$work/repo"
   findings_scrub_env
   provider_claude_run "$work/prompt.txt" "$work/repo" "$SHARE_DIR/schema/verify.schema.json" \
     "$work/out.json" "$work/raw" "$model" "$eff" "$tools" </dev/null; rc=$?

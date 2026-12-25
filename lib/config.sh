@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# config.sh — the config plane.
 
-# Defaults are also what cfg_backfill_defaults adds to an older file: a missing
-# key is filled in, a user's value is never overwritten.
 sift_default_config() {
   cat <<JSON
 {
@@ -36,18 +33,14 @@ cfg_ensure() {
   fi
 }
 
-# cfg_get <jq-filter> <default>
 cfg_get() {
   local filter="$1" default="${2:-}" v
   v="$(cfg_read | jq -r "$filter" 2>/dev/null)"
   if [ -z "$v" ] || [ "$v" = "null" ]; then printf '%s' "$default"; else printf '%s' "$v"; fi
 }
 
-# cfg_lens_on <kind> — succeeds unless the config switches that extra check off.
 cfg_lens_on() { [ "$(cfg_get ".lenses[\"$1\"].enabled" true)" != false ]; }
 
-# cfg_set [jq-args...] <jq-assignment> — atomic read-modify-write.
-# Extra jq options (--arg/--argjson) may precede the filter.
 cfg_set() {
   cfg_ensure
   local out
@@ -59,8 +52,6 @@ cfg_set() {
   fi
 }
 
-# Add keys introduced by a newer version without clobbering existing values.
-# `*` in jq is a recursive merge where the RIGHT side wins, so defaults go left.
 cfg_backfill_defaults() {
   cfg_ensure
   local merged
@@ -68,7 +59,6 @@ cfg_backfill_defaults() {
   [ -n "$merged" ] && printf '%s\n' "$merged" > "$CONFIG.tmp" && mv "$CONFIG.tmp" "$CONFIG"
 }
 
-# The GitHub login Sift reviews as. Config first, then the active gh account.
 sift_login() {
   local l; l="$(cfg_get '.identity.githubLogin' '')"
   if [ -z "$l" ]; then l="$(gh api user --jq .login 2>/dev/null)"; fi

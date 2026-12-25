@@ -1,18 +1,10 @@
 #!/usr/bin/env bash
-# verify.sh — a second model re-reads the code for every candidate finding and
-# keeps only the ones it can confirm. Reviewers alone were posted unchecked.
 
-# verify_candidates <norm.json> — the candidates as JSON lines, quoted as data. Each gets
-# its own key c1..cN: finding ids are not unique (two reviewers, same path and title,
-# different lines share one), and a shared key would hand one verdict to both.
 verify_candidates() {
   jq -c '.findings | to_entries[] | .value + {id: "c\(.key + 1)"}
     | {id, severity, kind, path, start_line, line, side, title, body, suggestion}' "$1"
 }
 
-# verify_prompt <work> <slug> <rules_dir> <out> — the reviewer prompt with the
-# verifier's role and contract (and the findings already posted, $work/prior.txt, so it can
-# spot a repeat), then the candidates.
 verify_prompt() {
   local work="$1" slug="$2" rules_dir="$3" out="$4"
   prompt_build "$rules_dir" "$slug" "$work/pr.json" "$work/diff.txt" "$work/ticket.txt" \
@@ -24,9 +16,6 @@ verify_prompt() {
   } >> "$out"
 }
 
-# verify_check <results.json> <norm.json> <prior.json> — every candidate key exactly once, valid
-# enums. A duplicate names what it repeats (`same_as`): another candidate, or the id of a
-# finding already posted. It must not name itself, an unknown key, or close a cycle.
 verify_check() {
   jq -e --slurpfile n "$2" --slurpfile p "$3" '
     (.results | map({key: .id, value: .}) | from_entries) as $m
@@ -46,12 +35,6 @@ verify_check() {
              else true end))' "$1" >/dev/null 2>&1
 }
 
-# verify_apply <results.json> <work> <prior.json> — keep confirmed and unsure findings with the
-# verifier's priority and evidence; refuted ones go to dropped.json. Unsure is
-# posted, marked as such (owner: better safe than sorry, a real bug must not vanish).
-# A duplicate follows `same_as` to what it repeats: an already-posted finding or a refuted
-# candidate (dropped, listed), or a kept candidate (dropped, its reviewers join that one's).
-# A repeat of a posted finding that was closed as fixed may be a regression: kept as unsure.
 verify_apply() {
   local res="$1" work="$2" prior="$3"
   jq --slurpfile v "$res" --slurpfile p "$prior" '
@@ -63,7 +46,6 @@ verify_apply() {
     [.findings | to_entries[] | {k: "c\(.key + 1)", f: .value}] as $c
     | ([$c[] | select($r[.k].verdict == "duplicate" and (back(.k) | not)) | {t: term(.k), who: (.f.reviewers // [])}
         | select(kept(.t))] | group_by(.t) | map({key: .[0].t, value: (map(.who) | add)}) | from_entries) as $extra
-    # Several repeats of one fixed finding that came back: the first stands for all of them.
     | ([$c[] | select(back(.k))] | group_by(term(.k))
         | map({key: .[0].k, value: (map(.f.reviewers // []) | add)}) | from_entries) as $back
     | .findings = [$c[] | select((kept(.k) and (back(.k) | not)) or ($back[.k] != null)) | .k as $k | $r[$k] as $x | .f
@@ -93,10 +75,6 @@ verify_apply() {
   mv "$work/norm-verified.json" "$work/norm.json"
 }
 
-# verify_run <work> <slug> <pr> <source_dir>
-#
-# 0: norm.json now holds only confirmed findings (nothing to check: no call). 1: the check itself failed,
-# VERIFY_ERR says why. No fallback: an unchecked finding is never posted.
 verify_run() {
   local work="$1" slug="$2" pr="$3" src="$4"
   local raw="$work/raw-verifier" out="$work/verify-out.json" meta="$work/verify-meta.json"
@@ -107,8 +85,6 @@ verify_run() {
   total="$(jq '.findings | length' "$work/norm.json")"
   [ "$total" -gt 0 ] || return 0
 
-  # Its own private, scrubbed copy: the verifier reads the PR's code like a reviewer. Without
-  # the code it would refute what it cannot see, so no checkout fails the pass.
   rm -rf "$work/verifier-repo"
   reviewer_checkout "$src" "$work/verifier-repo" && [ -d "$work/verifier-repo/.git" ] \
     || { VERIFY_ERR="no checkout of the PR to check against"; return 1; }
@@ -132,8 +108,6 @@ verify_run() {
   dropped="$(jq -r 'map(.title | gsub("[\\n\\r]+"; " ")) | join("; ")' "$work/dropped.json")"
   log "  #$pr: verifier: kept $kept of $total, $unsure not confirmed${dropped:+ (dropped: $(trunc "$dropped" 200))}"
 
-  # The limit comes after the check, so a refuted candidate never takes a real finding's place;
-  # at the same priority a confirmed finding goes first.
   max="$(cfg_get '.maxFindings' 25)"
   over="$(jq --argjson max "$max" '[(.findings | length) - $max, 0] | max' "$work/norm.json")"
   jq --argjson max "$max" '.findings |= (sort_by([.severity, (.kind == "yap"), (.verdict != "confirmed")]) | .[0:$max])' "$work/norm.json" \

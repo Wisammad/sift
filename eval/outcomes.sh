@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# outcomes.sh — what happened to every finding Sift posted on merged PRs.
-#
-#   eval/outcomes.sh <owner/repo> <merged-since YYYY-MM-DD> [merged-until YYYY-MM-DD] <out-dir>
-#
-# Reads GitHub only (PR list, review comments, review threads); posts nothing.
-# Raw JSON is cached in <out-dir>/raw/, so a re-run only fetches what is missing.
-# Writes <out-dir>/findings.csv and <out-dir>/summary.txt (also printed).
-# The classification rules live in outcomes.jq.
 
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 die() { echo "outcomes: $*" >&2; exit 1; }
 
-# internal worker: fetch + cache one PR (run in parallel through xargs)
 if [ "${1:-}" = "--fetch-one" ]; then
   repo="$2"; n="$3"; raw="$4"
   owner="${repo%%/*}"; name="${repo##*/}"
@@ -46,13 +37,11 @@ case $# in
 esac
 case "$repo" in */*) ;; *) die "$usage" ;; esac
 command -v gh >/dev/null && command -v jq >/dev/null || die "gh and jq are required"
-# The cache is per repository: PR numbers and date windows mean nothing across repos.
 raw_rel="raw/$(printf '%s' "$repo" | tr '/' '_')"
 mkdir -p "$out/$raw_rel"; out="$(cd "$out" && pwd)"; raw="$out/$raw_rel"
 
 addday() { jq -nr --arg d "$1" --argjson n "$2" '($d + "T00:00:00Z" | fromdate) + $n * 86400 | todate | .[0:10]'; }
 
-# PR list, one search per 7-day window (a search returns at most 1000)
 today="$(date -u +%F)"; echo "[]" > "$out/prs.all"
 a="$since"
 while [ "$a" \< "$until" ] || [ "$a" = "$until" ]; do
@@ -71,11 +60,9 @@ jq 'unique_by(.number)' "$out/prs.all" > "$out/prs.json"; rm "$out/prs.all"
 total_prs="$(jq length "$out/prs.json")"
 echo "outcomes: $total_prs PRs merged $since..$until in $repo" >&2
 
-# raw comments + threads, 4 PRs at a time
 jq -r '.[].number' "$out/prs.json" | xargs -P 4 -I{} "$here/outcomes.sh" --fetch-one "$repo" {} "$raw" \
   || die "fetching failed; re-run to resume from the cache"
 
-# classify
 : > "$out/findings.jsonl"
 for n in $(jq -r '.[].number' "$out/prs.json"); do
   jq -c --argjson pr "$n" --slurpfile threads "$raw/$n.threads.json" -f "$here/outcomes.jq" "$raw/$n.comments.json" \
@@ -87,7 +74,6 @@ missing="$(jq -s '[.[] | select(.missing) | "#\(.pr) comment \(.comment_id)"] | 
   jq -r '[.pr,.comment_id,.created_at,.path,.line,.severity,.kind,.model,.verified,.code_changed,.status,.how,.title] | @csv' "$out/findings.jsonl"
 } > "$out/findings.csv"
 
-# summary
 jq -rs --slurpfile prs "$out/prs.json" --arg repo "$repo" --arg since "$since" --arg until "$until" '
 def pct(n; d): if d == 0 then "n/a" else "\(((n * 1000 / d) | round) / 10)%" end;
 def cnt(s): map(select(.status == s)) | length;
