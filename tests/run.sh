@@ -3634,6 +3634,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
   eq 0 "$(wc -l < "$GH_FAKE_LOG" | tr -d ' ')" "gh calls" || { cat "$GH_FAKE_LOG"; return 1; }
   eq "$before" "$(git -C "$lrepo" status --porcelain)" "the working tree changed" || return 1
   grep -qF 'Use the helper' "$SIFT_HOME/last-local.md" || { echo "the report was not saved"; return 1; }
+  grep -qE 'badges/reuse\.svg.*Use the helper' "$SIFT_HOME/last-local-page.md" || { echo "the page does not show the finding with its icon"; return 1; }
   teardown
 )
 

@@ -32,7 +32,7 @@ sift https://github.com/OWNER/REPO/pull/123           # review until clean
 sift https://github.com/OWNER/REPO/pull/123 --plan    # dry run: posts nothing
 sift https://github.com/OWNER/REPO/pulls              # every open PR, fanoutWorkers at a time
 sift codex https://github.com/OWNER/REPO/pull/123     # only that reviewer (claude|codex|cursor|opencode|agy)
-sift local [--base REF]                               # this repo's unpushed work (committed, uncommitted, untracked) against the merge-base with REF (default origin/HEAD): one pass, findings printed and saved to ~/.sift/last-local.md, nothing posted
+sift local [--base REF]                               # this repo's unpushed work (committed, uncommitted, untracked) against the merge-base with REF (default origin/HEAD): one pass, findings printed and saved to ~/.sift/last-local.md, and to ~/.sift/last-local-page.md as the review would look on GitHub, nothing posted
 sift run --repo OWNER/REPO --pr 123                   # one pass (a sweep runs this per pass)
 sift doctor                                           # gh, jq, git, and which reviewers are ready
 sift version | help
