@@ -7,7 +7,7 @@ The details behind the [README](../README.md).
 An agent (or you) runs `sift <PR URL>` after a push. Sift then:
 
 - reviews the PR in passes. Every pass reads the findings already posted, only raises what is new, and the sweep stops when a pass finds nothing new (cap: `maxPassesPerPr`, default 5);
-- runs the reviewers `claude`, `codex`, `cursor`, `opencode` and `agy` in parallel on every pass. It reads the commit trailers and PR text to find which coding agent wrote the PR and leaves that one out, so the author never grades its own work;
+- runs the reviewers `claude`, `codex`, `cursor`, `opencode` and `agy` in parallel on every pass. It reads the commit trailers and PR text to find which coding agent wrote the PR and leaves that one out. When fewer than two others finish, a new Claude session reviews too even if Claude helped write the PR, and the review says so;
 - follows the repo's own review guidelines when it has them (a review skill under `.agents/skills/`, a `.github` review file, `CONTRIBUTING.md`, or the `promptPath` named in the repo's `.sift/config.json`);
 - has a second model (the verifier) re-read the code for every candidate before it is posted: it confirms, refutes, marks one unsure (posted, labelled "Not confirmed") or drops it as a duplicate of another candidate or of a finding already posted on the PR (the reviewers it came from are credited on the one that stays);
 - posts ONE grouped GitHub review with inline comments, clearly marked as automated, and sets the `sift/review` commit status;

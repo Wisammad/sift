@@ -77,7 +77,7 @@ render_inline_body() {
     printf '\n```suggestion\n%s\n```\n' "$sug"
   fi
   if [ "$(printf '%s' "${agents:-[]}" | jq 'length' 2>/dev/null)" -gt 0 ] 2>/dev/null; then
-    printf '\n<sub>%s · independently reported by %s</sub>' "$SIFT_SHORT" \
+    printf '\n<sub>%s · reported by %s</sub>' "$SIFT_SHORT" \
       "$(printf '%s' "$agents" | jq -r 'map("`" + .provider + "/" + .model + "`") | join(" + ")')"
   else
     printf '\n<sub>%s · `%s/%s`</sub>' "$SIFT_SHORT" "$provider" "$model"
