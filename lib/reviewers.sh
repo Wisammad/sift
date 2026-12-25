@@ -207,7 +207,6 @@ reviewer_checkout() {
   mkdir -p "$dest"
 }
 
-# reviewer_stage <provider> <source> <work> — its copy in <work>/repo-<provider>, or the failure in its meta file.
 reviewer_stage() {
   reviewer_checkout "$2" "$3/repo-$1" && return 0
   jq -n --arg p "$1" '{provider:$p,ok:false,kind:"checkout",error:"could not stage a working copy"}' > "$3/meta-$1.json"
@@ -303,8 +302,9 @@ EOF
     reviewers_plan_append "$plan" claude
     if reviewer_stage claude "$dir" "$work" && reviewer_run_one claude "" "$prompt" "$work/repo-claude" "$work"; then
       ok=$((ok + 1))
-      jq '.note = (if .independent == false and .note != "" then .note + ". " else "" end)
-        + "Claude helped write this PR. It reviewed it too, in a new session, because fewer than two others could."' "$plan" > "$plan.tmp" && mv "$plan.tmp" "$plan"
+      jq --argjson ok "$ok" '.note = (if .independent == false and .note != "" then .note + ". " else "" end)
+        + "Claude helped write this PR. It reviewed it too, in a new session, because fewer than two others could."
+        | if $ok == 1 then .independent = false else . end' "$plan" > "$plan.tmp" && mv "$plan.tmp" "$plan"
     else failed=$((failed + 1)); fi
   fi
 

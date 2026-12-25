@@ -1120,8 +1120,9 @@ test_claude_joins_when_fewer_than_two_finish() (
   grep -q 'helped write this PR' <<<"$(jq -r .note "$work/final.json")" || { echo "the review does not say Claude wrote it"; return 1; }
   grep -q '#### CLAUDE — review' <<<"$(jq -r .summary "$work/merged.json")" || { echo "Claude's own review is called independent"; return 1; }
   eq "claude" "$(ran "claude")" || return 1
+  eq "false" "$(jq .independent "$SIFT_HOME/work-claude/final.json")" "only the author answered" || return 1
   eq "codex" "$(ran "codex")" || return 1
-  eq "" "$(SIFT_ONLY_REVIEWER=codex ran "claude")" "asked for codex only"
+  eq "" "$(SIFT_ONLY_REVIEWER=codex ran "claude")" "asked for codex only" || return 1
   teardown
 )
 
