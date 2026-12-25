@@ -115,11 +115,11 @@ local_review() {
 
 local_page() {
   local work="$1" head="$2" base="$3" f
-  diff_addressable "$work/files.json" "$work/addr.json" && diff_split_findings "$work/norm.json" "$work/addr.json" "$work/split.json" || return 1
+  jq '.findings | {inline: map(select(.severity != "P2")), minor: map(select(.severity == "P2")), demoted: []}' "$work/norm.json" > "$work/split.json" || return 1
   render_review_body "$work/norm.json" "$work/split.json" 0 "$head" "$base" local local "" "$work/files.json" COMMENT \
     "$work/review-plan-final.json" "$work/dropped.json" "" || return 1
   jq -c '(.inline // []) | sort_by([.severity, .path, .line])[]' "$work/split.json" | while IFS= read -r f; do
-    printf '\n---\n\n`%s`\n\n' "$(jq -r '"\(.path):\(.line)"' <<<"$f")"
+    printf '\n---\n\n`%s`\n\n' "$(jq -r '(.path // "repo") + (if .line then ":\(.line)" else "" end)' <<<"$f")"
     render_inline_body "$f" local local 0 "$head"; echo
   done
 }
