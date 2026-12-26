@@ -8,9 +8,12 @@ Review the diff for real problems, in this order of importance:
 
 1. **Bugs and regressions** — logic errors, wrong conditionals, off-by-one, unhandled
    null/error paths, race conditions, broken state transitions, security issues,
-   data loss, anything that breaks at runtime.
+   data loss, anything that breaks at runtime. For everything the change creates, holds or
+   starts (a temporary file, a lock, a job, saved progress), follow what happens when the next
+   step fails: what is left behind, and who cleans it up or tries again.
 2. **Violations of this repository's required standards** — the repo's own rules are
-   included below. Treat them as required, not advisory.
+   included below. Treat them as required, not advisory. Open the rule files and guides that
+   cover each changed path too, and check the added lines against every rule in them.
 3. **Plausible problems you cannot fully verify** — raise them too, and say what you could
    not confirm.
 
