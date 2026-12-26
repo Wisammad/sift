@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# reviewers.sh — detect the coding agent, run every reviewer in parallel,
-# and merge their normalized findings into one review.
-
 # The reviewer list (SIFT_PROVIDERS) lives in the provider registry.
 . "$(dirname "${BASH_SOURCE[0]}")/providers.sh"
 
@@ -152,6 +149,10 @@ reviewers_available() {
 reviewers_run() {
   local plan="$1" prompt="$2" dir="$3" work="$4" p override pid
   local jobs="$work/reviewer-jobs"   # separate `local`: see reviewers_merge
+  if [ "$(jq '.reviewers | length' "$plan")" = 0 ]; then
+    echo '{"provider":"sift","ok":false,"error":"no reviewer is ready on this machine"}' > "$work/meta-none.json"
+    return 1
+  fi
   : > "$jobs"
   while IFS="$(printf '\t')" read -r p override; do
     [ -n "$p" ] || continue

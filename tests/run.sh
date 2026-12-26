@@ -731,7 +731,6 @@ test_every_ready_reviewer_reviews() (
   eq "claude:opus codex: cursor:" \
     "$(jq -r '.reviewers[] | .provider + ":" + .modelOverride' "$plan" | paste -sd' ' -)" || return 1
 
-  # No cap: every available reviewer runs.
   provider_opencode_probe() { echo '{"name":"opencode","available":true,"authed":true}'; }
   echo 'Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>' > "$evidence"
   reviewers_plan "$evidence" "$plan"
@@ -984,7 +983,8 @@ test_one_answer_is_not_a_finished_review() (
     reviewers_plan "$work/evidence" "$work/plan.json"
     reviewers_run "$work/plan.json" "$work/prompt" "$work" "$work" >/dev/null \
       && reviewers_merge "$work/plan.json" "$work" "$work/norm.json" "$work/review-plan-final.json" \
-      && SIFT_PASS_RESULT="$work/pass" engine_publish "$work" o/r 1 abc main t u p "$work/prior.json" "" >/dev/null || return 1
+      || return 1
+    SIFT_PASS_RESULT="$work/pass" engine_publish "$work" o/r 1 abc main t u p "$work/prior.json" "" >/dev/null; echo "$?" > "$work/rc"
     jq -r .outcome "$work/pass"
   }
   eq posted "$(ran "claude codex")" || return 1
@@ -994,11 +994,15 @@ test_one_answer_is_not_a_finished_review() (
     || { cat "$work/review.json"; return 1; }
   grep -q 'only one reviewer answered.*claude: out of usage' <<<"$(ran codex)" || { echo "one answer counted as a finished review"; return 1; }
   work="$SIFT_HOME/work-codex"
+  eq 1 "$(cat "$work/rc")" "one answer exits as a success" || return 1
   grep -q '^error only one reviewer answered' "$work/status" || { cat "$work/status"; return 1; }
   grep -qF 'Not finished.' "$work/review.json" || { cat "$work/review.json"; return 1; }
   grep -qF 'Clean' "$work/review.json" && { echo "one answer was called clean"; return 1; }
   grep -qF 'Claude helped write' "$work/review.json" && { echo "named an author that did not answer"; return 1; }
   eq posted "$(SIFT_ONLY_REVIEWER=codex ran codex)" "asked for codex alone" || return 1
+  echo '{"reviewers":[]}' > "$work/plan.json"; rm -f "$work"/meta-*.json
+  reviewers_run "$work/plan.json" "$work/prompt" "$work" "$work" && { echo "nobody ready was a success"; return 1; }
+  grep -q 'no reviewer is ready' <<<"$(reviewers_timings "$work")" || { echo "nobody ready gives no reason"; return 1; }
   teardown
 )
 
@@ -1938,14 +1942,12 @@ test_render_names_who_reviewed() {
   echo '{"summary":"s","findings":[]}' > "$SIFT_HOME/norm.json"
   echo '{"inline":[],"demoted":[]}' > "$SIFT_HOME/split.json"
   echo '[{"additions":1,"deletions":0}]' > "$SIFT_HOME/files.json"
-  # One of the two reviewers never reported.
   cat > "$SIFT_HOME/plan.json" <<'JSON'
 {"contributor":{"detected":true,"provider":"claude","label":"Claude","matches":6,"signal":"Co-Authored-By: Claude Opus 5"},"contributors":[{"provider":"claude","label":"Claude","matches":6},{"provider":"codex","label":"OpenAI Codex","matches":2}],"note":"","reviewers":[{"provider":"cursor","label":"Cursor","model":"cursor-test","ok":true,"error":""},{"provider":"codex","label":"OpenAI Codex","model":"codex","ok":false,"error":"cursor-agent not installed"}]}
 JSON
   local body
   body="$(render_review_body "$SIFT_HOME/norm.json" "$SIFT_HOME/split.json" 7 abc main \
     'codex+cursor' 'codex/gpt-test + cursor/cursor-test' me "$SIFT_HOME/files.json" COMMENT "$SIFT_HOME/plan.json")"
-  # Only who answered, with its model.
   grep -q '^> \*\*Reviewers:\*\* <img [^>]*/reviewers/cursor.svg" alt="Cursor" title="Cursor · cursor-test" [^>]*> $' <<<"$body" \
     || { echo "only who answered is listed"; printf '%s\n' "$body" | grep Reviewers; return 1; }
   grep -q 'cursor-agent not installed' <<<"$body" && { echo "a failure reason leaked into the review"; return 1; }
@@ -2346,6 +2348,8 @@ test_fanout_assigns_each_open_pr_once() (
   eq "1 2 4 5" "$(ls "$SIFT_HOME"/swept-* 2>/dev/null | sed 's/.*swept-//' | sort | paste -sd' ' -)" \
     || return 1
   [ -f "$SIFT_HOME/swept-3" ] && { echo "a draft was swept"; return 1; }
+  engine_sweep() { return 1; }
+  engine_fanout acme/repo 5 >/dev/null 2>&1 && { echo "failed sweeps ended the run as a success"; return 1; }
   teardown
 )
 
@@ -2953,6 +2957,7 @@ test_cursor_defaults_to_the_latest_grok_fast() {
 
 test_cursor_falls_back_when_the_cli_rejects_the_model() {
   setup
+  . "$ROOT/lib/findings.sh"
   . "$ROOT/lib/providers.sh"; providers_load
   local raw="$SIFT_HOME/raw"; mkdir -p "$raw"
   local seen="$SIFT_HOME/seen"; : > "$seen"
@@ -3432,7 +3437,7 @@ _local_fixture() {
   printf 'ignored\n' > "$lrepo/skip.log"; printf '*.log\n' > "$lrepo/.gitignore"
   cfg_set ".providers.claude.bin = \"$ROOT/tests/fixtures/bin/claude\" | .providers.codex.enabled = false | .providers.cursor.enabled = false | .providers.opencode.enabled = false | .providers.agy.enabled = false"
   export GH_FAKE_LOG="$SIFT_HOME/gh.log"; : > "$GH_FAKE_LOG"
-  export FAKE_CLAUDE_REVIEW_PROMPT="$SIFT_HOME/review-prompt"
+  export FAKE_CLAUDE_REVIEW_PROMPT="$SIFT_HOME/review-prompt" SIFT_ONLY_REVIEWER=claude
 }
 
 _local_brief() {
@@ -3644,13 +3649,14 @@ test_local_file_replaced_by_a_directory_is_not_double_counted() (
 
 test_local_names_the_agent_that_wrote_the_branch() (
   setup; _local_fixture || return 1; _local_brief
+  unset SIFT_ONLY_REVIEWER
   local out rc=0
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
   grep -qF 'Claude Opus `' <<<"$out" || { echo "no contributor: claude reviews as Opus"; echo "$out"; return 1; }
   grep -qF 'Not finished.' <<<"$out" && ! grep -qF 'Clean' <<<"$out" || { echo "claude alone was called a finished review"; echo "$out"; return 1; }
   git -C "$lrepo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'c2' -m 'Co-Authored-By: Claude <noreply@anthropic.com>'
   out="$(cd "$lrepo" && "$ROOT/bin/sift" local 2>&1)" || rc=$?
-  eq 0 "$rc" "exit" || { echo "$out"; return 1; }
+  eq 1 "$rc" "one answer is not a success" || { echo "$out"; return 1; }
   grep -qF 'Claude Opus `' <<<"$out" && { echo "the plan ignored the Co-Authored-By trailer"; echo "$out"; return 1; }
   grep -qF 'Claude helped write this PR and reviewed it in a new session.' <<<"$out" || { echo "no disclosure"; echo "$out"; return 1; }
   teardown

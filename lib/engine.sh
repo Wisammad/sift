@@ -48,7 +48,6 @@ cmd_run() {
   engine_auth || return 1
 
   local provider="orchestrated"
-  # Load every adapter in THIS shell: contributor-aware reviews select two per PR.
   providers_load
 
   engine_repo "$ONLY_REPO" "$provider"
@@ -332,7 +331,7 @@ fanout_dequeue() {
 }
 
 engine_fanout_worker() {
-  local repo="$1" queue="$2" max="$3" id="$4" pr
+  local repo="$1" queue="$2" max="$3" id="$4" pr rc=0
   while :; do
     pr="$(fanout_dequeue "$queue")"
     [ -n "$pr" ] || break
@@ -341,10 +340,11 @@ engine_fanout_worker() {
       continue
     fi
     log "fanout $id: taking $repo#$pr"
-    engine_sweep "$repo" "$pr" "$max" || true
+    engine_sweep "$repo" "$pr" "$max" || rc=1
     log "fanout $id: finished $repo#$pr"
   done
   log "fanout $id: queue empty, stopping"
+  return "$rc"
 }
 
 # parse_pr_url <url> — "owner/repo N" for a pull request URL (any tab, query or
@@ -432,7 +432,7 @@ engine_repo() {
   gh_pr_meta "$slug" "$ONLY_PR" "$meta" || { log "$slug#$ONLY_PR: not found"; return 1; }
   entry="$(jq -c '{number, head, title, url, base}' "$meta")"
   rm -f "$meta"
-  engine_pr "$slug" "$entry" "$provider" || true
+  engine_pr "$slug" "$entry" "$provider"
 }
 
 # --- per PR ---------------------------------------------------------------
@@ -608,7 +608,6 @@ engine_review_pr() {
     rm -rf "$work"; return 1
   fi
 
-  # 5. run every reviewer concurrently, then merge their output.
   if ! reviewers_run "$work/review-plan.json" "$work/prompt.txt" "$repo_dir" "$work" \
      || ! reviewers_merge "$work/review-plan.json" "$work" "$work/norm.json" "$work/review-plan-final.json"; then
     local kind="reviewer_failure" errors
@@ -723,7 +722,7 @@ engine_publish() {
     "$(engine_found "$work/norm.json" 2>/dev/null || echo '[]')" \
     "$(jq -c '[.findings[] | select(.severity == "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')"
   log "  #$pr: posted — $counts ($inline_n inline)${cost:+, \$$cost}"
-  return 0
+  [ "$outcome" = posted ]
 }
 
 engine_dry_run() {

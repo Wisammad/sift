@@ -144,7 +144,6 @@ sift_verdict_img() { sift_img "verdicts/$1" "$1" "$(sift_hover "$1")"; }
 # it: an earlier revision announced "smells an unhandled exception" over a
 # single em-dash convention hit, which reads as noise and trains people to skip
 # the header.
-#   sift_verdict_line <P0 count> <total> <event> <what> [alone]   (what: the notes' badges; alone: true when one reviewer answered)
 sift_verdict_line() {
   local blockers="${1:-0}" total="${2:-0}" event="${3:-COMMENT}" SIFT_IMG_H=32
   # Never plain text (owner): a red X blocks, a ! has notes, a green tick is clean.

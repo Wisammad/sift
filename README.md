@@ -71,7 +71,7 @@ With [txkn](https://github.com/Wisammad/txkn) you can also borrow Claude or Code
 
 ## Start
 
-You need `git`, `jq`, Claude Code and [`gh`](https://cli.github.com), logged in to GitHub.
+You need `git`, `jq`, [`gh`](https://cli.github.com) logged in to GitHub, Claude Code and one more reviewer from the list above.
 
 ```bash
 git clone https://github.com/Wisammad/sift.git && cd sift

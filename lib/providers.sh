@@ -49,8 +49,7 @@ SIFT_QUOTA_WORDS='usage limit|rate limit|quota|too many requests|out of usage|sp
 # sift_quota_line <file> — the first out-of-usage message in a CLI's error output, trimmed.
 sift_quota_line() { grep -Eio -m1 ".{0,60}($SIFT_QUOTA_WORDS).{0,140}" "$1" 2>/dev/null; }
 
-# Map a CLI's error text onto a stable kind so the engine can react (a quota
-# error should fall back to another provider; a transient one should retry).
+# Map a CLI's error text onto a stable kind so the log and the review can name why a reviewer did not answer.
 provider_classify_error() {
   local t; t="$(lc "${1:-}")"
   if printf '%s' "$t" | grep -Eq "$SIFT_QUOTA_WORDS"; then echo quota; return; fi

@@ -149,7 +149,8 @@ cmd_local() {
   case "$rc" in
     0) # The work dir goes with the run, so the report is kept beside last-dry-run.
        cp "$work/report.md" "$SIFT_HOME/last-local.md" && cp "$work/page.md" "$SIFT_HOME/last-local-page.md" || return 1
-       cat "$work/report.md"; echo "saved: $SIFT_HOME/last-local.md and $SIFT_HOME/last-local-page.md" ;;
+       cat "$work/report.md"; echo "saved: $SIFT_HOME/last-local.md and $SIFT_HOME/last-local-page.md"
+       [ "$(jq '.alone' "$work/review-plan-final.json")" = true ] && rc=1 ;;
     2) echo "nothing to review: no changes against $base" ;;
   esac
   [ "$rc" = 2 ] && rc=0

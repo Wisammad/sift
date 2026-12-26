@@ -17,7 +17,7 @@ Nothing is sent anywhere except GitHub and the AI CLIs you already use.
 
 ## Install
 
-You need `gh` (logged in), `jq`, `git` and `claude`, which the verifier always runs on. `codex`, `cursor-agent`, `opencode` and `agy` are optional extra reviewers.
+You need `gh` (logged in), `jq`, `git` and `claude`, which the verifier always runs on, plus at least one of `codex`, `cursor-agent`, `opencode` and `agy`: a review needs two reviewers. With `claude` alone, use `sift claude <url>`.
 
 ```bash
 git clone https://github.com/Wisammad/sift.git && cd sift
