@@ -51,10 +51,10 @@ local_report() {
   printf '# %s\n\n' "$4"
   printf 'Reviewers: %s\n\n' "$(jq -r '[.reviewers[] | select(.ok) | .label + " `" + (.model // .provider) + "`"] | join(" · ")' "$plan")"
   # The same disclosure the PR review carries (render.sh), in plain text.
-  jq -r 'if .independent == false then "**Not an independent review.** \(.note)\n"
-         elif (.note // "") != "" then "**Note:** \(.note)\n" else empty end' "$plan"
+  jq -r 'if (.note // "") != "" then "**Note:** \(.note)\n" else empty end' "$plan"
   if [ "$blockers" -gt 0 ]; then printf 'Sift blocks the merge. %s\n\n' "$(render_counts "$norm")"
   elif [ "$(jq '.findings | length' "$norm")" -gt 0 ]; then printf '%s\n\n' "$(render_counts "$norm")"
+  elif [ "$(jq '.alone' "$plan")" = true ]; then printf 'Not finished.\n\n'
   else printf 'Clean: nothing found.\n\n'; fi
   render_graph_line "$(dirname "$norm")/graph.md"
   jq -r --argjson ktags "$(sift_kind_tags)" '.findings | sort_by(.severity)[] | ($ktags[.kind // "bug"] // "") as $tag |
@@ -101,7 +101,7 @@ local_review() {
     || { log "the verifier needs claude, installed and signed in, and it is not"; return 1; }
   if ! reviewers_run "$work/review-plan.json" "$work/prompt.txt" "$snap" "$work" \
      || ! reviewers_merge "$work/review-plan.json" "$work" "$work/norm.json" "$work/review-plan-final.json"; then
-    log "independent review failed: $(jq -rs '[.[] | select(.ok != true) | (.provider + ": " + (.error // "failed"))] | join("; ")' "$work"/meta-*.json)"
+    log "review failed: $(jq -rs '[.[] | select(.ok != true) | (.provider + ": " + (.error // "failed"))] | join("; ")' "$work"/meta-*.json)"
     return 1
   fi
   log "reviewers: $(reviewers_timings "$work")"
@@ -149,7 +149,8 @@ cmd_local() {
   case "$rc" in
     0) # The work dir goes with the run, so the report is kept beside last-dry-run.
        cp "$work/report.md" "$SIFT_HOME/last-local.md" && cp "$work/page.md" "$SIFT_HOME/last-local-page.md" || return 1
-       cat "$work/report.md"; echo "saved: $SIFT_HOME/last-local.md and $SIFT_HOME/last-local-page.md" ;;
+       cat "$work/report.md"; echo "saved: $SIFT_HOME/last-local.md and $SIFT_HOME/last-local-page.md"
+       [ "$(jq '.alone' "$work/review-plan-final.json")" = true ] && rc=1 ;;
     2) echo "nothing to review: no changes against $base" ;;
   esac
   [ "$rc" = 2 ] && rc=0

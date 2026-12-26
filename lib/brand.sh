@@ -144,7 +144,6 @@ sift_verdict_img() { sift_img "verdicts/$1" "$1" "$(sift_hover "$1")"; }
 # it: an earlier revision announced "smells an unhandled exception" over a
 # single em-dash convention hit, which reads as noise and trains people to skip
 # the header.
-#   sift_verdict_line <P0 count> <total> <event> <what>   (what: the notes' badges)
 sift_verdict_line() {
   local blockers="${1:-0}" total="${2:-0}" event="${3:-COMMENT}" SIFT_IMG_H=32
   # Never plain text (owner): a red X blocks, a ! has notes, a green tick is clean.
@@ -154,6 +153,8 @@ sift_verdict_line() {
     printf '%s Sift blocks the merge.' "$(sift_verdict_img diverges)"
   elif [ "${total:-0}" -gt 0 ] 2>/dev/null; then
     printf '%s %s' "$(sift_verdict_img incomplete)" "${4:-}"
+  elif [ "${5:-}" = true ]; then
+    printf '%s Not finished.' "$(sift_verdict_img incomplete)"
   else
     printf '%s Clean: nothing found.' "$(sift_verdict_img fulfils)"
   fi

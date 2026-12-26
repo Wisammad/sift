@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# reviewers.sh — detect the coding agent, run independent reviewers in parallel,
-# and merge their normalized findings into one review.
-
 # The reviewer list (SIFT_PROVIDERS) lives in the provider registry.
 . "$(dirname "${BASH_SOURCE[0]}")/providers.sh"
 
@@ -11,16 +8,9 @@ reviewer_label() {
 }
 
 # reviewers_plan <evidence.txt> <out.json>
-#
-# EVERY agent whose signature appears is a contributor, and none of them may
-# review. Keeping only the highest-scoring one routed reviews straight back to a
-# co-author: with Claude and Codex tied at one signature each, `-gt` is strict so
-# Claude won on iteration order alone, and the plan then asked Codex — an actual
-# author of the diff — to review its own work.
 reviewers_plan() {
   local evidence="$1" out="$2" p pattern n one
-  local contributors="" independent="" best="" best_n=0 signal=""
-  local counts='{}' sigs='[]'
+  local best="" best_n=0 signal="" sigs='[]'
 
   for p in $SIFT_PROVIDERS; do
     case "$p" in
@@ -31,9 +21,7 @@ reviewers_plan() {
       agy)      pattern='co-authored-by:.*((^|[^[:alpha:]])(agy|gemini)([^[:alpha:]]|$)|antigravity|antigravity\.google)|generated (with|by).*((^|[^[:alpha:]])(agy|gemini)([^[:alpha:]]|$)|antigravity)' ;;
     esac
     n="$(grep -Eic "$pattern" "$evidence" 2>/dev/null || true)"; n="${n:-0}"
-    counts="$(printf '%s' "$counts" | jq -c --arg p "$p" --argjson n "$n" '. + {($p):$n}')"
     if [ "$n" -gt 0 ]; then
-      contributors="${contributors:+$contributors }$p"
       # This line comes straight from the PR title, body, branch name or a
       # commit message — all author-controlled. render.sh puts it inside a
       # single backtick code span; a backtick in the text would close that
@@ -43,89 +31,17 @@ reviewers_plan() {
       one="$(grep -Ei "$pattern" "$evidence" 2>/dev/null | head -1 | tr -d '\000-\037`' | cut -c 1-180)"
       sigs="$(printf '%s' "$sigs" | jq -c --arg p "$p" --arg l "$(reviewer_label "$p")" \
         --argjson n "$n" --arg s "$one" '. + [{provider:$p,label:$l,matches:$n,signal:$s}]')"
-      # `best` is now only the headline for the posted review; exclusion uses the
-      # whole contributor set below.
       if [ "$n" -gt "$best_n" ]; then best="$p"; best_n="$n"; signal="$one"; fi
-    else
-      independent="${independent:+$independent }$p"
     fi
   done
 
-  # Not a contributor is necessary but not sufficient: the plan must also only
-  # pick reviewers actually installed and authenticated here. Planning by
-  # signature alone routed a Claude-only machine straight at "codex cursor" for
-  # a Claude-authored PR — both probes were guaranteed to fail, reviewers_run
-  # returned total failure, and nothing was ever posted even though Claude
-  # itself was sitting there ready to review (with disclosure), same as the
-  # "every agent contributed" fallback below already does.
-  local n_ind_raw=0; for p in $independent; do n_ind_raw=$((n_ind_raw + 1)); done
-  local avail="" probe
-  for p in $SIFT_PROVIDERS; do
-    command -v "provider_${p}_probe" >/dev/null 2>&1 || continue
-    probe="$("provider_${p}_probe" 2>/dev/null)"
-    [ "$(printf '%s' "$probe" | jq -r '.available and .authed' 2>/dev/null)" = true ] \
-      && avail="${avail:+$avail }$p"
-  done
-  local independent_raw="$independent"; independent=""
-  for p in $independent_raw; do
-    case " $avail " in *" $p "*) independent="${independent:+$independent }$p" ;; esac
-  done
-
-  local n_ind=0; for p in $independent; do n_ind=$((n_ind + 1)); done
-
-  local reviewers="" overrides='' note='' is_independent=true
-  local only="${SIFT_ONLY_REVIEWER:-}"
-
-  if [ -n "$only" ]; then
-    reviewers="$only"
-    [ "$only" = claude ] && overrides='claude=opus'
-    case " $contributors " in
-      *" $only "*)
-        is_independent=false
-        note="$(reviewer_label "$only") was requested as the only reviewer and also contributed to this PR — not an independent review" ;;
-      *) note="$(reviewer_label "$only") was requested as the only reviewer" ;;
-    esac
-  elif [ -z "$contributors" ]; then
-    # Nothing to exclude: every available provider reviews (below), Claude as Opus.
-    overrides='claude=opus'
-  fi
-
-  if [ -n "$reviewers" ]; then
-    true  # the one reviewer asked for by name
-  elif [ "$n_ind" -ge 2 ]; then
-    # Every available reviewer that did not write the PR runs, in parallel.
-    # reviewers_run waits for all of them, so the slowest one sets the pace.
-    reviewers="$independent"
-  elif [ "$n_ind" -eq 1 ]; then
-    reviewers="$independent"
-    note="only $(reviewer_label "$independent") is both independent and available here, so it reviewed alone"
-  else
-    # No candidate is both uninvolved and actually usable — either every agent
-    # contributed, or the ones that didn't are not installed/authed here.
-    # Prefer the least-involved CONTRIBUTOR that IS available; fall back to
-    # least-involved overall only if nothing on this machine is usable at all.
-    reviewers="$(printf '%s' "$counts" | jq -r --arg avail "$avail" '
-      ($avail | split(" ") | map(select(length > 0))) as $av
-      | to_entries
-      | (map(select(.key as $k | $av | index($k)))) as $usable
-      | (if ($usable | length) > 0 then $usable else . end)
-      | sort_by(.value) | .[0].key')"
-    is_independent=false
-    if [ -z "$contributors" ]; then
-      note="no coding-agent signature was detected, and no provider is installed/authenticated here; reviewing with $(reviewer_label "$reviewers") instead"
-    elif [ "$n_ind_raw" -gt 0 ]; then
-      local unavail_labels="" up
-      for up in $independent_raw; do unavail_labels="${unavail_labels:+$unavail_labels, }$(reviewer_label "$up")"; done
-      note="$unavail_labels did not contribute but is not installed/authenticated on this machine; reviewing with $(reviewer_label "$reviewers") instead — not an independent review"
-    else
-      note="every available agent contributed to this PR; $(reviewer_label "$reviewers") had the fewest signatures and is reviewing its own work"
-    fi
-  fi
+  local only="${SIFT_ONLY_REVIEWER:-}" reviewers
+  reviewers="${only:-$(reviewers_available)}"
 
   local list='[]' override label
   for p in $reviewers; do
     override=""
-    [ "$p" = claude ] && [ "$overrides" = 'claude=opus' ] && override=opus
+    [ "$p" = claude ] && [ "$sigs" = '[]' ] && override=opus
     label="$(reviewer_label "$p")"
     [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus'
     list="$(printf '%s' "$list" | jq -c --arg p "$p" --arg l "$label" --arg o "$override" \
@@ -134,11 +50,9 @@ reviewers_plan() {
 
   jq -n --arg p "$best" --arg l "$(reviewer_label "$best")" --arg s "$signal" \
     --argjson n "$best_n" --argjson reviewers "$list" \
-    --argjson contributors "$sigs" --argjson counts "$counts" \
-    --argjson ind "$is_independent" --arg note "$note" \
+    --argjson contributors "$sigs" --arg note "${only:+$(reviewer_label "$only") was asked to review alone.}" \
     '{contributor:{detected:($p != ""),provider:$p,label:$l,matches:$n,signal:$s},
-      contributors:$contributors, matchCounts:$counts,
-      independent:$ind, note:$note, reviewers:$reviewers}' > "$out"
+      contributors:$contributors, note:$note, reviewers:$reviewers}' > "$out"
 }
 
 reviewer_run_one() {
@@ -225,42 +139,6 @@ reviewers_available() {
   printf '%s' "$avail"
 }
 
-reviewers_contributors() {
-  jq -r '(.contributors[]?.provider // empty), (.contributor.provider // empty)
-         | select(. != "")' "$1" 2>/dev/null | sort -u
-}
-
-reviewers_is_contributor() {
-  local p="$1" contributors="$2"
-  printf '%s\n' "$contributors" | grep -qxF "$p" 2>/dev/null
-}
-
-# Spare providers to try when every planned reviewer failed at runtime — ordered
-# by providerFallback, then claude/codex/cursor. Contributors are never asked.
-reviewers_spare_list() {
-  local plan="$1" tried="$2" contributors="$3"
-  local avail fallbacks ordered="" p pp
-  avail="$(reviewers_available)"
-  fallbacks="$(cfg_read | jq -r '.providerFallback[]?' 2>/dev/null)"
-  for pp in $fallbacks $SIFT_PROVIDERS; do
-    case " $ordered " in *" $pp "*) continue ;; esac
-    case " $avail " in *" $pp "*) ;; *) continue ;; esac
-    case " $tried " in *" $pp "*) continue ;; esac
-    reviewers_is_contributor "$pp" "$contributors" && continue
-    ordered="${ordered:+$ordered }$pp"
-  done
-  printf '%s\n' $ordered
-}
-
-reviewers_plan_append() {
-  local plan="$1" p="$2" override="${3:-}" label
-  label="$(reviewer_label "$p")"
-  [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus'
-  jq --arg p "$p" --arg l "$label" --arg o "$override" \
-    '.reviewers += [{provider:$p,label:$l,modelOverride:$o,spare:true}]' \
-    "$plan" > "$plan.tmp" 2>/dev/null && mv "$plan.tmp" "$plan"
-}
-
 # reviewers_run <plan.json> <prompt> <repo-dir> <work-dir>
 #
 # Succeeds when AT LEAST ONE reviewer produced a review. Failing because a single
@@ -271,6 +149,10 @@ reviewers_plan_append() {
 reviewers_run() {
   local plan="$1" prompt="$2" dir="$3" work="$4" p override pid
   local jobs="$work/reviewer-jobs"   # separate `local`: see reviewers_merge
+  if [ "$(jq '.reviewers | length' "$plan")" = 0 ]; then
+    echo '{"provider":"sift","ok":false,"error":"no reviewer is ready on this machine"}' > "$work/meta-none.json"
+    return 1
+  fi
   : > "$jobs"
   while IFS="$(printf '\t')" read -r p override; do
     [ -n "$p" ] || continue
@@ -295,45 +177,8 @@ EOF
     if wait "$pid"; then ok=$((ok + 1)); else failed=$((failed + 1)); fi
   done < "$jobs"
 
-  if [ "$ok" -lt 2 ] && [ -z "${SIFT_ONLY_REVIEWER:-}" ] \
-     && jq -e '([.contributors[]?.provider] | index("claude")) and ([.reviewers[].provider] | index("claude") | not)' "$plan" >/dev/null \
-     && grep -qw claude <<<"$(reviewers_available)"; then
-    log "  only $ok other reviewer(s) finished, so Claude reviews too, though it helped write this PR"
-    reviewers_plan_append "$plan" claude
-    if reviewer_stage claude "$dir" "$work" && reviewer_run_one claude "" "$prompt" "$work/repo-claude" "$work"; then
-      ok=$((ok + 1))
-      jq --argjson ok "$ok" '.note = (if .independent == false and .note != "" then .note + ". " else "" end)
-        + "Claude helped write this PR. It reviewed it too, in a new session, because fewer than two others could."
-        | if $ok == 1 then .independent = false else . end' "$plan" > "$plan.tmp" && mv "$plan.tmp" "$plan"
-    else failed=$((failed + 1)); fi
-  fi
-
-  if [ "$ok" -gt 0 ]; then
-    [ "$failed" -gt 0 ] \
-      && log "  $failed reviewer(s) failed; continuing with the $ok that finished"
-    return 0
-  fi
-
-  # A reviewer the user asked for by name is never silently swapped for another.
-  [ -n "${SIFT_ONLY_REVIEWER:-}" ] && return 1
-
-  # Every planned reviewer failed — often quota on one subscription and a local
-  # setup fault on another, while a third CLI was never in the plan at all.
-  local contributors tried spare p reviewer_dir
-  contributors="$(reviewers_contributors "$plan")"
-  tried="$(jq -r '.reviewers[].provider' "$plan" 2>/dev/null | paste -sd' ' -)"
-  for p in $(reviewers_spare_list "$plan" "$tried" "$contributors"); do
-    log "  planned reviewer(s) all failed — trying spare $(reviewer_label "$p")"
-    reviewers_plan_append "$plan" "$p" ""
-    tried="${tried:+$tried }$p"
-    reviewer_dir="$work/repo-$p"
-    reviewer_stage "$p" "$dir" "$work" || continue
-    if reviewer_run_one "$p" "" "$prompt" "$reviewer_dir" "$work"; then
-      ok=1
-      break
-    fi
-  done
-
+  [ "$ok" -gt 0 ] && [ "$failed" -gt 0 ] \
+    && log "  $failed reviewer(s) failed; continuing with the $ok that finished"
   [ "$ok" -gt 0 ]
 }
 
@@ -369,12 +214,10 @@ reviewers_merge() {
 
     [ "$ok" = true ] || continue
     ok_any=true
-    # "independent" only when the plan says so: a self-review is flagged as one
-    # in the banner, and the heading under it must not contradict that.
     jq --slurpfile r "$norm" --slurpfile m "$meta" --slurpfile pl "$plan" --arg p "$p" '
       .summary += (if .summary == "" then "" else "\n\n" end)
         + "#### " + ($p | ascii_upcase)
-        + (if $pl[0].independent == false or any($pl[0].contributors[]?; .provider == $p) then " — review" else " — independent review" end)
+        + (if any($pl[0].contributors[]?; .provider == $p) then " — review" else " — independent review" end)
         + "\n\n" + ($r[0].summary // "")
       | .findings += [ $r[0].findings[]? + {reviewer:$p, reviewerModel:($m[0].model // $p)} ]
       | .intent_notes += [($r[0].intent_note // empty) + {reviewer:$p}]
@@ -385,6 +228,14 @@ reviewers_merge() {
   done
 
   [ "$ok_any" = true ] || { log "  no reviewer produced a usable review"; return 1; }
+  jq --arg only "${SIFT_ONLY_REVIEWER:-}" '
+    [.reviewers[] | select(.ok) | .provider] as $ran
+    | [.contributors[]? | select(.provider as $p | $ran | index($p)) | .label] as $own
+    | .alone = ($only == "" and ($ran | length) < 2)
+    | .note = ([.note // "",
+        if $own == [] then "" else ($own | join(" and ")) + " helped write this PR and reviewed it in a new session." end,
+        if .alone then "Only one reviewer answered and two are needed, so this review is not finished." else "" end]
+      | map(select(. != "")) | join(" "))' "$final" > "$final.next" && mv "$final.next" "$final" || return 1
 
   jq '
     def rank: {P0:0,P1:1,P2:2}[.] // 9;

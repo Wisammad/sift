@@ -48,7 +48,6 @@ cmd_run() {
   engine_auth || return 1
 
   local provider="orchestrated"
-  # Load every adapter in THIS shell: contributor-aware reviews select two per PR.
   providers_load
 
   engine_repo "$ONLY_REPO" "$provider"
@@ -133,11 +132,6 @@ engine_sweep() {
     # is nothing to converge on either way, so stop rather than pay for another.
     outcome="$(jq -r '.outcome // ""' "$result" 2>/dev/null)"
 
-    if [ "$outcome" != "posted" ]; then
-      log "sweep stopped after pass $pass: ${outcome:-the pass reported no outcome}"
-      break
-    fi
-
     ids="$(jq -c '(.ids // []) | map(select(. != null))' "$result" 2>/dev/null)"
     printf '%s' "$ids" | jq -e 'type == "array"' >/dev/null 2>&1 || ids='[]'
     fresh="$(jq -n --argjson ids "$ids" --slurpfile seen "$seen" \
@@ -156,6 +150,13 @@ engine_sweep() {
       && mv "$SWEEP_FOUND.t" "$SWEEP_FOUND"
     jq -n --argjson ids "$ids" --argjson minor "$minor" --slurpfile seen "$seen" '($seen[0] + $ids + $minor) | unique' \
       > "$seen.t" 2>/dev/null && mv "$seen.t" "$seen"
+
+    if [ "$outcome" != "posted" ]; then
+      total=$((total + fresh))
+      [ "$fresh" -gt 0 ] && per_pass="${per_pass:+$per_pass, }pass $pass: $fresh"
+      log "sweep stopped after pass $pass: ${outcome:-the pass reported no outcome}"
+      break
+    fi
 
     if [ "$fresh" -eq 0 ]; then
       rm -f "$result" "$seen" "$brief" 2>/dev/null
@@ -330,7 +331,7 @@ fanout_dequeue() {
 }
 
 engine_fanout_worker() {
-  local repo="$1" queue="$2" max="$3" id="$4" pr
+  local repo="$1" queue="$2" max="$3" id="$4" pr rc=0
   while :; do
     pr="$(fanout_dequeue "$queue")"
     [ -n "$pr" ] || break
@@ -339,10 +340,11 @@ engine_fanout_worker() {
       continue
     fi
     log "fanout $id: taking $repo#$pr"
-    engine_sweep "$repo" "$pr" "$max" || true
+    engine_sweep "$repo" "$pr" "$max" || rc=1
     log "fanout $id: finished $repo#$pr"
   done
   log "fanout $id: queue empty, stopping"
+  return "$rc"
 }
 
 # parse_pr_url <url> — "owner/repo N" for a pull request URL (any tab, query or
@@ -430,7 +432,7 @@ engine_repo() {
   gh_pr_meta "$slug" "$ONLY_PR" "$meta" || { log "$slug#$ONLY_PR: not found"; return 1; }
   entry="$(jq -c '{number, head, title, url, base}' "$meta")"
   rm -f "$meta"
-  engine_pr "$slug" "$entry" "$provider" || true
+  engine_pr "$slug" "$entry" "$provider"
 }
 
 # --- per PR ---------------------------------------------------------------
@@ -506,7 +508,7 @@ engine_review_pr() {
   local work="$RUNTMP/pr-$pr-$$"; rm -rf "$work"; mkdir -p "$work/raw"
   ACTIVE_WORK="$work"
 
-  [ "$DRY_RUN" != true ] && gh_status "$slug" "$head" pending "selecting independent reviewers"
+  [ "$DRY_RUN" != true ] && gh_status "$slug" "$head" pending "choosing reviewers"
 
   # 1. the diff, from GitHub (source of truth for what is commentable)
   diff_fetch_files "$slug" "$pr" "$work/files.json"
@@ -566,14 +568,8 @@ engine_review_pr() {
   gh_pr_meta "$slug" "$pr" "$work/pr.json" || printf '{"number":%s,"title":"%s","body":"","base":"%s","author":""}' "$pr" "$title" "$base" > "$work/pr.json"
   gh_pr_agent_evidence "$slug" "$pr" "$work/pr.json" "$work/agent-evidence.txt"
   reviewers_plan "$work/agent-evidence.txt" "$work/review-plan.json"
-  local contributor plan_note
-  # Every contributor left out of the review; one kept as the last reviewer standing, or
-  # named with `sift <name>`, is in .reviewers and the plan note says so.
-  contributor="$(jq -r '[.reviewers[].provider] as $ran
-                        | [(.contributors // [])[] | select(.provider as $p | $ran | index($p) | not) | .label]
-                        | join(" + ")' "$work/review-plan.json")"
+  local plan_note
   plan_note="$(jq -r '.note // ""' "$work/review-plan.json")"
-  [ -n "$contributor" ] && log "  #$pr: written with $contributor, so it does not review"
   [ -n "$plan_note" ] && log "  #$pr: $plan_note"
   gh_ticket_context "$slug" "$pr" "$work/pr.json" "$work/ticket.txt" >/dev/null
   : > "$work/prior.txt"
@@ -612,12 +608,11 @@ engine_review_pr() {
     rm -rf "$work"; return 1
   fi
 
-  # 5. run both non-contributor reviewers concurrently, then merge their output.
   if ! reviewers_run "$work/review-plan.json" "$work/prompt.txt" "$repo_dir" "$work" \
      || ! reviewers_merge "$work/review-plan.json" "$work" "$work/norm.json" "$work/review-plan-final.json"; then
     local kind="reviewer_failure" errors
     errors="$(jq -rs '[.[] | select(.ok != true) | (.provider + ": " + (.error // "failed"))] | join("; ")' "$work"/meta-*.json 2>/dev/null)"
-    log "  #$pr: independent review failed ${errors:+($errors)}"
+    log "  #$pr: review failed ${errors:+($errors)}"
     log "  #$pr: reviewers: $(reviewers_timings "$work")"
     # Keep the evidence. Without this a failure is unreproducible — you'd have
     # to pay for another review just to see what the model actually said.
@@ -708,20 +703,26 @@ engine_publish() {
   local counts inline_n
   counts="$(render_counts "$work/norm.json")"
   inline_n="$(jq '.inline | length' "$work/split.json")"
-  gh_status "$slug" "$head" success "$counts · $model" "$review_url"
+  local outcome=posted
+  if [ "$(jq '.alone' "$plan")" = true ]; then
+    outcome="only one reviewer answered and two are needed ($(jq -r '[.reviewers[] | select(.ok | not) | .provider + ": " + .error] | join("; ") | if . == "" then "no other is ready on this machine" else . end' "$plan"))"
+    gh_status "$slug" "$head" error "only one reviewer answered · $counts" "$review_url"
+  else
+    gh_status "$slug" "$head" success "$counts · $model" "$review_url"
+  fi
 
   # What a sweep converges on: the findings NEW in this review, after the ones
   # already posted on the PR were dropped above. The ids matter more than the
   # count — the sweep ends when a pass carries no id it has not already seen,
   # which is the only way a finding GitHub never anchored inline stops being
   # re-raised forever.
-  engine_pass_write posted \
+  engine_pass_write "$outcome" \
     "$(jq '.findings | length' "$work/norm.json" 2>/dev/null || echo 0)" "$head" \
     "$(jq -c '[.findings[] | select(.severity != "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')" \
     "$(engine_found "$work/norm.json" 2>/dev/null || echo '[]')" \
     "$(jq -c '[.findings[] | select(.severity == "P2") | .id]' "$work/norm.json" 2>/dev/null || echo '[]')"
   log "  #$pr: posted — $counts ($inline_n inline)${cost:+, \$$cost}"
-  return 0
+  [ "$outcome" = posted ]
 }
 
 engine_dry_run() {
