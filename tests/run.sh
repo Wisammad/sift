@@ -687,6 +687,16 @@ test_a_reviewer_set_off_never_reviews() (
   ( unset -f provider_claude_run; providers_load; command -v provider_claude_run >/dev/null ) || { echo "the verifier lost claude"; return 1; }
 )
 
+test_doctor_needs_two_reviewers_that_are_on() (
+  setup
+  local bin="$ROOT/tests/fixtures/bin/claude" said='a review needs two reviewers'
+  cfg_set ".providers.claude.bin = \"$bin\" | .providers.codex = {enabled: false, bin: \"$bin\", baseUrl: \"http://127.0.0.1:1\"} | .providers.cursor.enabled = false | .providers.opencode.enabled = false | .providers.agy.enabled = false"
+  grep -qF "$said" <<<"$("$ROOT/bin/sift" doctor 2>&1)" || { echo "a reviewer that is off counted"; "$ROOT/bin/sift" doctor; return 1; }
+  cfg_set '.providers.codex.enabled = true'
+  grep -qF "$said" <<<"$("$ROOT/bin/sift" doctor 2>&1)" && { echo "two ready reviewers were refused"; "$ROOT/bin/sift" doctor; return 1; }
+  teardown
+)
+
 test_doctor_lists_reviewers_with_none_off() (
   setup
   trap teardown EXIT
@@ -3701,6 +3711,7 @@ t "diff: addressable + split"            test_addressable_and_split
 t "diff: annotate line numbers"          test_annotate_numbers_lines
 t "providers: adapters load in caller shell" test_adapters_are_loaded_in_the_callers_shell
 t "providers: a reviewer set off never reviews" test_a_reviewer_set_off_never_reviews
+t "providers: doctor needs two that are on" test_doctor_needs_two_reviewers_that_are_on
 t "providers: doctor with no reviewer off" test_doctor_lists_reviewers_with_none_off
 t "reviewers: every ready one reviews" test_every_ready_reviewer_reviews
 t "reviewers: start concurrently"          test_reviewers_start_in_parallel

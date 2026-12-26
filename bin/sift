@@ -70,11 +70,10 @@ cmd_doctor() {
   fi
   if command -v jq >/dev/null 2>&1; then
     echo "reviewers:"
-    . "$LIB_DIR/providers.sh"
+    . "$LIB_DIR/reviewers.sh"
     providers_report
     provider_claude_probe | jq -e '.available and .authed' >/dev/null \
       || { echo "FAILED   claude is not ready, and the verifier runs on it"; bad=1; }
-    . "$LIB_DIR/reviewers.sh"
     [ "$(reviewers_available | wc -w)" -ge 2 ] \
       || { echo "FAILED   a review needs two reviewers, and fewer are ready"; bad=1; }
   fi
