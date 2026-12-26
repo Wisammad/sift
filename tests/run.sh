@@ -1051,7 +1051,7 @@ _verify_fixture() {
 }
 _verify_answer() {
   jq -nc --argjson r "$1" '{type:"result",is_error:false,num_turns:1,total_cost_usd:0.41,
-    usage:{input_tokens:1,output_tokens:1},structured_output:{results:$r}}' > "$w/answer.json"
+    usage:{input_tokens:1,output_tokens:1},structured_output:{results:($r | map({author_acts:50} + .))}}' > "$w/answer.json"
   export FAKE_CLAUDE_VERIFY_OUT="$w/answer.json"
 }
 
@@ -1194,31 +1194,46 @@ test_verifier_an_unconfirmed_finding_never_blocks() (
   teardown
 )
 
+test_verifier_a_note_the_author_would_leave_is_minor() (
+  setup; _verify_fixture
+  jq '.findings |= map(.severity = "P1") | .findings += [.findings[0] | .id = "dd" | .kind = "reuse"]' "$w/norm.json" > "$w/n" && cp "$w/n" "$w/n4.json"; mv "$w/n" "$w/norm.json"
+  _verify_answer '[{"id":"c1","verdict":"confirmed","severity":"P0","author_acts":5,"evidence":"e"},
+    {"id":"c2","verdict":"confirmed","severity":"P1","author_acts":39,"evidence":"e"},
+    {"id":"c3","verdict":"confirmed","severity":"P1","author_acts":40,"evidence":"e"},
+    {"id":"c4","verdict":"confirmed","severity":"P1","author_acts":5,"evidence":"e"}]'
+  verify_run "$w" acme/repo 7 "$src" > "$w/log" || { echo "verifier failed: $VERIFY_ERR"; return 1; }
+  verify_check "$w/verify-out.json" "$w/n4.json" "$w/prior.json" || { echo "refused a full answer"; return 1; }
+  eq '["aa:P0","bb:P2","cc:P1","dd:P1"]' "$(jq -c '[.findings[] | "\(.id):\(.severity)"] | sort' "$w/norm.json")" || return 1
+  jq 'del(.results[1].author_acts)' "$w/verify-out.json" > "$w/res.json"
+  verify_check "$w/res.json" "$w/n4.json" "$w/prior.json" && { echo "accepted an answer without the estimate"; return 1; }
+  teardown
+)
+
 test_verifier_rejects_a_bad_duplicate_answer() (
   setup; _verify_fixture; _verify_dup_fixture
   echo '[{"id":"abcdef123456"}]' > "$w/prior.json"
-  local ok='{"id":"c3","verdict":"confirmed","severity":"P1","evidence":"e"}' bad
+  local ok='{"id":"c3","verdict":"confirmed","severity":"P1","author_acts":50,"evidence":"e"}' bad
   for bad in \
-    '{"id":"c1","verdict":"duplicate","severity":"P0","evidence":"e"}' \
-    '{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"c1","evidence":"e"}' \
-    '{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"c9","evidence":"e"}' \
-    '{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"ffffffffffff","evidence":"e"}'; do
-    jq -n --argjson a "$bad" --argjson o "$ok" '{results:[$a,{id:"c2",verdict:"confirmed",severity:"P1",evidence:"e"},$o]}' > "$w/res.json"
+    '{"id":"c1","verdict":"duplicate","severity":"P0","author_acts":50,"evidence":"e"}' \
+    '{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"c1","author_acts":50,"evidence":"e"}' \
+    '{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"c9","author_acts":50,"evidence":"e"}' \
+    '{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"ffffffffffff","author_acts":50,"evidence":"e"}'; do
+    jq -n --argjson a "$bad" --argjson o "$ok" '{results:[$a,{id:"c2",verdict:"confirmed",severity:"P1",author_acts:50,evidence:"e"},$o]}' > "$w/res.json"
     verify_check "$w/res.json" "$w/norm.json" "$w/prior.json" && { echo "accepted: $bad"; return 1; }
   done
   jq -n --argjson o "$ok" '{results:[
-    {id:"c1",verdict:"duplicate",severity:"P0",same_as:"c2",evidence:"e"},
-    {id:"c2",verdict:"duplicate",severity:"P1",same_as:"c1",evidence:"e"},$o]}' > "$w/res.json"
+    {id:"c1",verdict:"duplicate",severity:"P0",same_as:"c2",author_acts:50,evidence:"e"},
+    {id:"c2",verdict:"duplicate",severity:"P1",same_as:"c1",author_acts:50,evidence:"e"},$o]}' > "$w/res.json"
   verify_check "$w/res.json" "$w/norm.json" "$w/prior.json" && { echo "accepted a cycle"; return 1; }
-  jq -n --argjson o "$ok" '{results:[{id:"c1",verdict:"confirmed",severity:"blocker",evidence:"e"},
-    {id:"c2",verdict:"confirmed",severity:"P1",evidence:"e"},$o]}' > "$w/res.json"
+  jq -n --argjson o "$ok" '{results:[{id:"c1",verdict:"confirmed",severity:"blocker",author_acts:50,evidence:"e"},
+    {id:"c2",verdict:"confirmed",severity:"P1",author_acts:50,evidence:"e"},$o]}' > "$w/res.json"
   verify_check "$w/res.json" "$w/norm.json" "$w/prior.json" && { echo "accepted an old severity"; return 1; }
-  jq -n --argjson o "$ok" '{results:[{id:"c1",verdict:"duplicate",severity:"P0",same_as:"abcdef123456",evidence:"e"},
-    {id:"c2",verdict:"duplicate",severity:"P1",same_as:"c3",evidence:"e"},$o]}' > "$w/res.json"
+  jq -n --argjson o "$ok" '{results:[{id:"c1",verdict:"duplicate",severity:"P0",same_as:"abcdef123456",author_acts:50,evidence:"e"},
+    {id:"c2",verdict:"duplicate",severity:"P1",same_as:"c3",author_acts:50,evidence:"e"},$o]}' > "$w/res.json"
   verify_check "$w/res.json" "$w/norm.json" "$w/prior.json" || { echo "rejected a valid answer"; return 1; }
-  _verify_answer '[{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"c2","evidence":"e"},
-    {"id":"c2","verdict":"duplicate","severity":"P1","same_as":"c1","evidence":"e"},
-    {"id":"c3","verdict":"confirmed","severity":"P1","evidence":"e"}]'
+  _verify_answer '[{"id":"c1","verdict":"duplicate","severity":"P0","same_as":"c2","author_acts":50,"evidence":"e"},
+    {"id":"c2","verdict":"duplicate","severity":"P1","same_as":"c1","author_acts":50,"evidence":"e"},
+    {"id":"c3","verdict":"confirmed","severity":"P1","author_acts":50,"evidence":"e"}]'
   verify_run "$w" acme/repo 7 "$src" >/dev/null && { echo "a cycle was applied"; return 1; }
   eq 3 "$(jq '.findings | length' "$w/norm.json")" || return 1
   teardown
@@ -3218,7 +3233,7 @@ test_local_reviews_committed_uncommitted_and_untracked_work() (
       {severity:"P1",kind:"bug",title:"No tests at all",body:"Nothing is tested."}]}}' > "$SIFT_HOME/review.json"
   export FAKE_CLAUDE_REVIEW_OUT="$SIFT_HOME/review.json" FAKE_CLAUDE_REVIEW_FILES="$SIFT_HOME/review-files"
   jq -nc '{type:"result",is_error:false,num_turns:1,total_cost_usd:0,usage:{input_tokens:1,output_tokens:1},
-    structured_output:{results:[{id:"c1",verdict:"confirmed",severity:"P1",evidence:"b.txt:2"},{id:"c2",verdict:"confirmed",severity:"P2",evidence:"c.txt:1"},{id:"c3",verdict:"confirmed",severity:"P1",evidence:"no tests"}]}}' > "$SIFT_HOME/verify.json"
+    structured_output:{results:[{id:"c1",verdict:"confirmed",severity:"P1",author_acts:50,evidence:"b.txt:2"},{id:"c2",verdict:"confirmed",severity:"P2",author_acts:50,evidence:"c.txt:1"},{id:"c3",verdict:"confirmed",severity:"P1",author_acts:50,evidence:"no tests"}]}}' > "$SIFT_HOME/verify.json"
   export FAKE_CLAUDE_VERIFY_OUT="$SIFT_HOME/verify.json"
   _local_brief
   local out rc=0 before; before="$(git -C "$lrepo" status --porcelain)"
@@ -3483,6 +3498,7 @@ t "providers: classify quota and setup"    test_provider_classify_cursor_out_of_
 t "providers: claude effort only when set" test_claude_effort_is_passed_only_when_set
 t "providers: a gateway serves the claude and codex reviewers" test_a_gateway_serves_the_claude_and_codex_reviewers
 t "verifier: drops only what it refutes" test_verifier_drops_only_refuted
+t "verifier: a should-fix the author would leave is a minor note, a blocker never" test_verifier_a_note_the_author_would_leave_is_minor
 t "verifier: maxFindings counts only checked findings" test_max_findings_counts_only_checked_findings
 t "verifier: one key per candidate"     test_verifier_keys_each_candidate
 t "verifier: duplicate of a candidate merges reviewers" test_verifier_duplicate_of_a_candidate_merges_reviewers

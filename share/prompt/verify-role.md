@@ -22,6 +22,12 @@ suggestion is wrong, answer unsure and say why (an unsure finding is posted with
 Do not take a candidate's own reasoning as evidence; check the code yourself. Do not add
 new findings: judge only the candidates given. The priority (`P0`, `P1`, `P2`) is yours to set, by the Priority table.
 
+**`author_acts`.** For each candidate, whatever its verdict, estimate from 0 to 100 how likely the PR's author is to
+change code in this PR because of it. High: the fault is in a line this PR adds or changes, a reader sees it there, and
+ordinary use reaches it. Low: it needs another failure first (a lost connection, a crash), misuse or a wrong setup; it
+behaved this way before the PR; or it lives in code the PR does not touch. Judge what an author does, not how well the
+candidate argues, and use the whole range. It never changes the verdict or the priority you give.
+
 **Duplicates.** Answer `duplicate` when a candidate is the same defect as another candidate,
 or as a finding listed under "Findings already posted on this PR" (same root cause, even
 with different wording or on different lines). Not merely the same area or file. Put the

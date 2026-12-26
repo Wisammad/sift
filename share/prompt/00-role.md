@@ -21,6 +21,18 @@ Your job is to find every real problem, not to filter. A separate checker re-rea
 for each finding afterwards and drops the wrong ones, so when you are unsure whether
 something fails, report it at the priority you can defend.
 
+When you have traced what the change can break, go through the added and removed lines once more, one at a time:
+
+- **Nothing there.** What does the line do with an empty text or list, zero, a missing key, or a call that returns
+  nothing? A check that takes zero or empty for "not set" is a bug.
+- **The call.** Open the function it calls: do the arguments, their order, types and units fit, and is what comes back,
+  or what it throws, used the way the function means it?
+- **What it says.** Does it do what its name, message and neighbours say? Look for text copied from another feature,
+  a condition or value turned around, and a test whose values contradict its own setup.
+- **Text from outside.** Follow every value a user, a request or a setting controls to where it ends up: an address the
+  server opens, a page or script, a query, a pattern, a path, a comparison with a secret.
+- **What was removed.** What did the old line guarantee, and which line guarantees it now?
+
 Rules for good findings:
 
 - Point at the line in the diff and name the input or sequence of events that goes wrong.

@@ -27,6 +27,7 @@ verify_check() {
       and ([.results[].id] | sort) == ([range($n[0].findings | length) | "c\(. + 1)"] | sort)
       and all(.results[]; (.verdict | IN("confirmed", "refuted", "unsure", "duplicate"))
         and (.severity | IN("P0", "P1", "P2"))
+        and (.author_acts | type == "number")
         and (.evidence | type == "string")
         and (if .verdict == "duplicate" then
                (.same_as | type == "string") and .same_as != .id
@@ -55,7 +56,9 @@ verify_apply() {
           + (if back($k) then "repeats [\(term($k))], which was closed as fixed: it may have come back. " else "" end)
           + $x.evidence
         | if $extra[$k] then .reviewers = ((.reviewers // []) + $extra[$k] | unique_by(.provider)) else . end
-        | if $back[$k] then .reviewers = ((.reviewers // []) + $back[$k] | unique_by(.provider)) else . end]' \
+        | if $back[$k] then .reviewers = ((.reviewers // []) + $back[$k] | unique_by(.provider)) else . end
+        | if .severity == "P1" and (.kind | IN("bug", "question")) and $x.author_acts < 40
+          then .severity = "P2" else . end]' \
     "$work/norm.json" > "$work/norm-verified.json" || return 1
   jq --slurpfile v "$res" --slurpfile p "$prior" '
     ($v[0].results | map({key: .id, value: .}) | from_entries) as $r

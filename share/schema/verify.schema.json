@@ -10,11 +10,12 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "verdict", "severity", "evidence"],
+        "required": ["id", "verdict", "severity", "author_acts", "evidence"],
         "properties": {
           "id": { "type": "string" },
           "verdict": { "type": "string", "enum": ["confirmed", "refuted", "unsure", "duplicate"] },
           "severity": { "type": "string", "enum": ["P0", "P1", "P2"] },
+          "author_acts": { "type": "integer", "description": "0-100: how likely the author is to change this PR's code because of this finding." },
           "same_as": { "type": "string", "description": "Only for a duplicate: the candidate key (c1..cN) or the [id] of an already-posted finding it repeats." },
           "evidence": { "type": "string", "description": "One or two sentences with file:line." }
         }
