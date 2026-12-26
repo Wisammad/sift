@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# local.sh — `sift local`: one review pass over the current branch's unpushed work, before any PR
-# exists. The pipeline is engine_review_pr's, fed from git instead of GitHub; nothing is posted.
 
-# local_snapshot <root> <dest> <parent> — prints the commit of <root>'s working tree (tracked and untracked,
-# not ignored) on top of <parent>, checked out in <dest>; the caller's files and index stay untouched.
 local_snapshot() {
   local root="$1" dest="$2" idx="$ACTIVE_WORK/index" tree commit g=(git -c core.hooksPath=/dev/null -C "$1")
-  # Seeded from the caller's index so a file added with `git add -f` stays in; assume-unchanged and,
-  # for a file on disk, skip-worktree are cleared there (not in the caller's) or `add -A` skips edits.
   (cd "$root" && cp "$(git rev-parse --git-path index)" "$idx") \
     && (set -o pipefail; export GIT_INDEX_FILE="$idx"
         for f in assume-unchanged skip-worktree; do
@@ -22,17 +16,12 @@ local_snapshot() {
   printf '%s' "$commit"
 }
 
-# local_files <root> <from> <to> <out.json> — the changed files in the shape GitHub's
-# /pulls/{n}/files gives (filename, status, additions, deletions, patch), which diff.sh reads.
 local_files() {
   local root="$1" st p raw="$4.raw" patch="$4.patch" gd=(git --literal-pathspecs -C "$1" diff --no-ext-diff --no-color --no-textconv --no-renames --ignore-submodules=none --submodule=short)
-  # Files, not arguments or process substitution: a patch past 128 KiB does not fit in an argv
-  # on Linux, and a failing git diff must not read as "nothing changed".
   "${gd[@]}" -z --name-status "$2" "$3" > "$4.list" || return 1
   : > "$4.lines"
   while IFS= read -r -d '' st && IFS= read -r -d '' p; do
     "${gd[@]}" --diff-filter="$st" "$2" "$3" -- "$p" > "$raw" || return 1
-    # Hunks only: a type change (file to symlink) is two patches, and the second one's headers are not lines.
     awk '/^diff --git /{h=1; next} /^@@/{h=0} !h' "$raw" > "$patch"
     jq -nc --arg f "$p" --arg s "$st" --rawfile raw "$patch" '
       ($raw | sub("\n+$"; "")) as $patch | ($patch | split("\n")) as $l
@@ -43,14 +32,11 @@ local_files() {
   jq -s '.' "$4.lines" > "$4" && rm -f "$4.lines" "$4.list" "$raw" "$patch"
 }
 
-# local_report <norm.json> <plan.json> <dropped.json> <title> — the findings as markdown with no
-# HTML, so the terminal and the saved file read the same.
 local_report() {
   local norm="$1" plan="$2" dropped="$3" blockers
   blockers="$(jq '[.findings[] | select(.severity == "P0")] | length' "$norm")"
   printf '# %s\n\n' "$4"
   printf 'Reviewers: %s\n\n' "$(jq -r '[.reviewers[] | select(.ok) | .label + " `" + (.model // .provider) + "`"] | join(" · ")' "$plan")"
-  # The same disclosure the PR review carries (render.sh), in plain text.
   jq -r 'if (.note // "") != "" then "**Note:** \(.note)\n" else empty end' "$plan"
   if [ "$blockers" -gt 0 ]; then printf 'Sift blocks the merge. %s\n\n' "$(render_counts "$norm")"
   elif [ "$(jq '.findings | length' "$norm")" -gt 0 ]; then printf '%s\n\n' "$(render_counts "$norm")"
@@ -67,8 +53,6 @@ local_report() {
   fi
 }
 
-# local_review <root> <base> <work> — steps 1-7 of engine_review_pr. 0 with <work>/report.md,
-# 1 when the review itself failed, 2 when there is nothing to review.
 local_review() {
   local root="$1" base="$2" work="$3" mb snap commit slug branch dirty head gitdir
   head="$(git -C "$root" rev-parse HEAD)" && branch="$(git -C "$root" rev-parse --abbrev-ref HEAD)" || return 1
@@ -132,7 +116,7 @@ cmd_local() {
       *) echo "sift local: unknown option $1" >&2; return 2 ;;
     esac
   done
-  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE   # a caller's hook or alias may export them; the snapshot must not act on that repo
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "sift local: not inside a git repository" >&2; return 2; }
   [ -n "$base" ] || base="$(git -C "$root" symbolic-ref --short -q refs/remotes/origin/HEAD)" \
     || { echo "sift local: cannot resolve the remote's default branch (origin/HEAD); pass --base <ref>" >&2; return 2; }
@@ -144,10 +128,9 @@ cmd_local() {
   providers_load
   work="$RUNTMP/local-$$"; rm -rf "$work"; mkdir -p "$work/raw"; ACTIVE_WORK="$work"
 
-  # The engine logs to stdout; here stdout is the report.
   local_review "$root" "$base" "$work" >&2; rc=$?
   case "$rc" in
-    0) # The work dir goes with the run, so the report is kept beside last-dry-run.
+    0)
        cp "$work/report.md" "$SIFT_HOME/last-local.md" && cp "$work/page.md" "$SIFT_HOME/last-local-page.md" || return 1
        cat "$work/report.md"; echo "saved: $SIFT_HOME/last-local.md and $SIFT_HOME/last-local-page.md"
        [ "$(jq '.alone' "$work/review-plan-final.json")" = true ] && rc=1 ;;

@@ -1,36 +1,9 @@
-# prior-findings.jq — Sift's findings already posted on a pull request, and which
-# of them the people on the PR declined. Ported from upstream Sift, without its
-# marker-author filter: a marker counts whoever posted it.
-#
-# Input: EVERY review comment on the PR, as one array (all pages merged).
-# Named args (read through $ARGS so the file compiles on its own):
-#   ns        marker namespace ("sift"); legacy: the pre-rename ones ("goblin|bob")
-#   resolved  REST ids of the first comment of every RESOLVED review thread
-#
-# Output: [{…marker fields (id, severity, …), commentId, path, line, title,
-#           declined, declinedBy, declinedHow, fixedReplied}]
-# fixedReplied: the thread was already told "no longer flagged"; never say it twice.
-#
-# DECLINED — a heuristic, kept small and readable on purpose:
-#   * the thread is resolved, or
-#   * the LAST reply in the thread that takes a side says one of the phrases below
-#     ("intentional", "won't fix", "by design", "not a bug", "false positive", …), and
-#     does not also say something that means the opposite ("not intentional",
-#     "not a false positive", "good catch", "will fix", "fixed", "you're right").
-#     A question ("is this intentional?") takes no side.
-# `sift close` replies: "Not fixing:" / "False positive:" decline, "Fixed in " accepts.
-# Replies that carry one of our markers, our own "no longer flagged" note, and replies
-# from bots are never read as a decline.
-
 ($ARGS.named.ns // "sift") as $ns
 | ($ARGS.named.legacy // "goblin|bob") as $legacy
 | ($ARGS.named.resolved // []) as $resolved
 | def norm: gsub("[‘’ʼ]"; "'") | ascii_downcase;
   def decline_re: "\\b(intentional(ly)?|intended|by design|won'?t fix|wont ?fix|will not fix|(not|isn'?t|wasn'?t) (a bug|an issue)|false positive|deliberate(ly)?|working as intended|expected behaviou?r|won'?t change|wont change|as designed)\\b";
   def accept_re: "\\b(not|isn'?t|wasn'?t|un) ?(intentional|intended|deliberate|by design)|\\b(not|isn'?t) (a )?false positive\\b|\\b(good|nice|great) catch\\b|\\bwill fix\\b|\\bi'?ll fix\\b|\\bfixed\\b|\\bfixing\\b|\\byou'?re right\\b";
-  # A question ("is this intentional?") decides nothing.
-  # Replies written by `sift close` start with a fixed prefix and decide on it alone: the
-  # free-text rules below would read "Not fixing: ..." as accepting (it says "fixing").
   def closes_declined: norm | test("^\\s*(not fixing|false positive):");
   def closes_fixed: norm | test("^\\s*fixed in ");
   def decides: closes_declined or closes_fixed
@@ -66,8 +39,6 @@
       + ( if $d != null then
             { declined: true, declinedBy: ($d.user.login // ""),
               declinedHow: ("replied “" + ($d.body | phrase) + "”") }
-          # A thread resolved because the finding was fixed is not a decline: if the bug
-          # comes back, it must be raised again.
           elif ($resolved | index($c.id)) != null and ($fx | not) and ($cf | not) then
             { declined: true, declinedBy: "", declinedHow: "resolved the thread" }
           else { declined: false } end ) ]

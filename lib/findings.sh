@@ -1,36 +1,22 @@
 #!/usr/bin/env bash
-# findings.sh — turn whatever the model said into a validated findings object.
 
-# findings_extract <candidate_text_file> <out_json>
-# Models wrap JSON in prose or fences even when told not to. Try, in order:
-#   1. the whole file is JSON
-#   2. a ```json fenced block
-#   3. the widest {...} span
 findings_extract() {
   local src="$1" out="$2"
   [ -s "$src" ] || return 1
 
   if json_ok < "$src"; then cp "$src" "$out"; return 0; fi
 
-  # Content of fenced code blocks.
   local tmp="$out.cand"
   awk 'BEGIN{inb=0}
        /^[[:space:]]*```/ { inb = !inb; next }
        inb { print }' "$src" > "$tmp" 2>/dev/null
   if json_ok < "$tmp"; then mv "$tmp" "$out"; return 0; fi
 
-  # Widest brace span, sliced by CHARACTER not by line: models routinely put the
-  # preamble on the same line as the JSON ("I'll review the diff...{...}"), which
-  # a line-based slice keeps and jq then rejects.
   perl -0777 -ne 'my $i = index($_, "{"); my $j = rindex($_, "}");
                   print substr($_, $i, $j - $i + 1) if $i >= 0 && $j > $i;' \
     "$src" > "$tmp" 2>/dev/null
   if json_ok < "$tmp"; then mv "$tmp" "$out"; return 0; fi
 
-  # First complete object from the first "{", ignoring whatever follows. The
-  # widest span above includes any stray trailing brace: cursor-agent returned a
-  # complete, valid review on #2177 followed by one extra "}" on its own line,
-  # and both attempts were thrown away as "invalid output" over that one byte.
   perl -0777 -ne 'my $i = index($_, "{"); print substr($_, $i) if $i >= 0;' \
     "$src" 2>/dev/null | jq -n 'input | objects' > "$tmp" 2>/dev/null
   if json_ok < "$tmp"; then mv "$tmp" "$out"; return 0; fi
@@ -41,12 +27,10 @@ findings_extract() {
 
 findings_validate() { jq -e -f "$SHARE_DIR/jq/validate.jq" "$1" >/dev/null 2>"$2"; }
 
-# findings_normalize <in> <out> — defaults, dedupe, severity sort, stable ids.
 findings_normalize() {
   local in="$1" out="$2"
   jq -f "$SHARE_DIR/jq/normalize.jq" "$in" > "$out.stage" 2>/dev/null || return 1
 
-  # Hash idRaw -> short stable id (jq has no hash function).
   local n i raw id
   n="$(jq '.findings | length' "$out.stage" 2>/dev/null || echo 0)"
   cp "$out.stage" "$out"
@@ -62,23 +46,6 @@ findings_normalize() {
   return 0
 }
 
-# The model subprocess runs a third-party CLI with an untrusted PR checkout as
-# its working directory. engine_auth exports GH_TOKEN and the GIT_CONFIG_* URL
-# rewrite process-wide so git can authenticate without the keychain (launchd
-# cannot reach it), which means the model would otherwise inherit a live
-# credential for every repo the reviewer can see. Adapters disable tools, but
-# that is a per-provider flag and the only thing standing between a prompt
-# injection in a diff and a usable token — so the credential does not go in the
-# environment at all.
-#
-# Scrub/restore live here because findings_run is the single place any provider
-# CLI is executed, so a future adapter cannot forget it. They are not wrapped in
-# a subshell: adapters must set their SIFT_P_* result globals in the caller's
-# shell. Indirect expansion is done with eval, not ${!v}, for bash 3.2.
-#
-# SIFT_GATEWAY_TOKEN is scrubbed with them: it is the credential for a gateway one
-# reviewer may use (providers.<name>.baseUrl), and no other reviewer's process should
-# hold it. The adapter that has a gateway gets it back by name (sift_gateway_token).
 findings_scrub_env() {
   local v
   for v in $SIFT_SCRUB_VARS; do
@@ -96,15 +63,11 @@ findings_restore_env() {
   local v had
   for v in $SIFT_SCRUB_VARS; do
     eval "had=\${SIFT_HAD_${v}:-0}"
-    # An empty value is still a value: restore only what was actually set, so a
-    # scrub can never invent GH_TOKEN="" and mask a real auth failure later.
     [ "$had" = 1 ] && eval "export ${v}=\${SIFT_SAVED_${v}}"
     eval "unset SIFT_SAVED_${v} SIFT_HAD_${v}"
   done
 }
 
-# findings_invoke <provider> <prompt_file> <repo_dir> <out> <raw_dir>
-# The only call site of a provider adapter. Returns the adapter's exit code.
 findings_invoke() {
   local prov="$1" rc=0
   findings_scrub_env
@@ -113,8 +76,6 @@ findings_invoke() {
   return $rc
 }
 
-# findings_run <provider> <prompt_file> <repo_dir> <out_json> <raw_dir>
-# One repair retry, then give up. Returns 0 with a validated, normalized file.
 findings_run() {
   local prov="$1" pf="$2" dir="$3" out="$4" raw="$5"
   local rc errf="$raw/validate.err" tmp="$raw/raw-findings.json"
@@ -124,7 +85,6 @@ findings_run() {
   if [ "$rc" -eq 0 ] && findings_validate "$tmp" "$errf"; then
     findings_normalize "$tmp" "$out"; return $?
   fi
-  # A transport failure, timeout or used-up plan is not something a reprompt can fix.
   if [ "$rc" -eq 1 ] || [ "$rc" -eq 124 ] || [ "$rc" -eq 125 ]; then return "$rc"; fi
 
   log "  output rejected ($(head -c 120 "$errf" 2>/dev/null)) — retrying once"

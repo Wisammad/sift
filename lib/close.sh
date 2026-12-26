@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# close.sh — `sift close`: answer one finding on a PR and resolve its thread.
-# The reply prefixes below are read by measuring tools and by prior-findings.jq.
 
-# cmd_close <PR URL> <comment-id> fixed <sha> | false-positive <why> | not-fixing <why>
 cmd_close() {
   local url="${1:-}" cid="${2:-}" kind="${3:-}" parsed slug pr arg body prefix
   shift 3 2>/dev/null || shift $#
@@ -39,8 +36,6 @@ cmd_close() {
   thread="$(gh_thread_for_comment "$slug" "$pr" "$cid")" \
     || { echo "sift close: no review thread found for comment $cid" >&2; return 1; }
   th_id="${thread%% *}"; th_resolved="${thread##* }"
-  # Skip only when the latest decision on the thread is this exact one: an older reply
-  # with the same prefix must not hide a later, different decision.
   latest="$(printf '%s' "$all" | jq -r --argjson c "$cid" \
     '[ .[] | select(.in_reply_to_id == $c and ((.body // "") | test("^(Fixed in |False positive:|Not fixing:)"))) ]
      | sort_by(.id) | last | .body // ""')"

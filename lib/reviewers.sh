@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# The reviewer list (SIFT_PROVIDERS) lives in the provider registry.
 . "$(dirname "${BASH_SOURCE[0]}")/providers.sh"
 
 reviewer_label() {
@@ -7,7 +6,6 @@ reviewer_label() {
     cursor) printf 'Cursor' ;; opencode) printf 'OpenCode' ;; agy) printf 'Gemini' ;; *) printf '%s' "$1" ;; esac
 }
 
-# reviewers_plan <evidence.txt> <out.json>
 reviewers_plan() {
   local evidence="$1" out="$2" p pattern n one
   local best="" best_n=0 signal="" sigs='[]'
@@ -22,12 +20,6 @@ reviewers_plan() {
     esac
     n="$(grep -Eic "$pattern" "$evidence" 2>/dev/null || true)"; n="${n:-0}"
     if [ "$n" -gt 0 ]; then
-      # This line comes straight from the PR title, body, branch name or a
-      # commit message — all author-controlled. render.sh puts it inside a
-      # single backtick code span; a backtick in the text would close that
-      # span early and let the rest render as live Markdown in a comment that
-      # otherwise reads as a trusted, automated review. Stripped here, once,
-      # rather than at every place this field is later rendered.
       one="$(grep -Ei "$pattern" "$evidence" 2>/dev/null | head -1 | tr -d '\000-\037`' | cut -c 1-180)"
       sigs="$(printf '%s' "$sigs" | jq -c --arg p "$p" --arg l "$(reviewer_label "$p")" \
         --argjson n "$n" --arg s "$one" '. + [{provider:$p,label:$l,matches:$n,signal:$s}]')"
@@ -70,7 +62,6 @@ reviewer_run_one() {
   if [ -n "$override" ]; then export SIFT_MODEL_OVERRIDE="$override"
   else unset SIFT_MODEL_OVERRIDE
   fi
-  # Timed here, around findings_run, so a failed run and any retry inside it count too.
   local t0; t0="$(now_epoch)"
   if findings_run "$provider" "$prompt" "$dir" "$out" "$raw"; then
     jq -n --arg p "$provider" --arg m "${SIFT_P_MODEL:-$provider}" \
@@ -84,22 +75,17 @@ reviewer_run_one() {
   return 1
 }
 
-# reviewers_timings <work-dir> — one log line: each reviewer, how long it took, and
-# whether it answered. A failed one says why, so a quota error is not silent for days.
 reviewers_timings() {
   jq -rs 'def why: (.error // "" | gsub("\\s+"; " ") | if length > 80 then .[0:80] + "…" else . end);
     map("\(.provider) \(if .durationMs then "\(.durationMs / 1000 | floor)s" else "not run" end) \(if .ok then "ok" else "\(if .kind == "quota" then "skipped" else "failed" end)\(why | if . == "" then "" else " (" + . + ")" end)" end)") | join(", ")' "$1"/meta-*.json
 }
 
-# Agent CLIs load these from the cwd and run their hooks and MCP servers, so a PR
-# that ships them gets code run on this machine (proven on the Pi).
 reviewer_scrub() {
   local f d
   for f in .mcp.json .claude .cursor .codex .opencode opencode.json opencode.jsonc .gemini; do
     rm -rf "${1:?}/$f" || return 1
   done
   for d in .agents .agent _agents _agent; do
-    # Unlink symlinks directly so rm -rf never traverses outside the checkout.
     if [ -L "${1:?}/$d" ]; then rm -f "${1:?}/$d" || return 1; continue; fi
     [ -d "${1:?}/$d" ] || continue
     rm -rf "${1:?}/$d/hooks.json" "${1:?}/$d/mcp_config.json" "${1:?}/$d/agents" "${1:?}/$d/agents.json" "${1:?}/$d"/[Pp][Ll][Uu][Gg][Ii][Nn][Ss]* || return 1
@@ -107,7 +93,7 @@ reviewer_scrub() {
 }
 
 reviewer_checkout() {
-  local source="$1" dest="$2" sha="${3:-}"   # <sha> defaults to the source's HEAD
+  local source="$1" dest="$2" sha="${3:-}"
   mkdir -p "$dest"
   if git -C "$source" rev-parse --git-dir >/dev/null 2>&1; then
     [ -n "$sha" ] || sha="$(git -C "$source" rev-parse HEAD 2>/dev/null)"
@@ -115,9 +101,8 @@ reviewer_checkout() {
     git clone --quiet --shared --no-checkout "$source" "$dest" >/dev/null 2>&1 \
       && git -C "$dest" checkout --quiet --detach "$sha" >/dev/null 2>&1 \
       && reviewer_scrub "$dest" && return 0
-    return 1   # a git source that will not clone is a failure: an empty copy would read as "no such code"
+    return 1
   fi
-  # Diff-only fallback (the source is not a repo): the prompt holds the complete review input.
   mkdir -p "$dest"
 }
 
@@ -127,7 +112,6 @@ reviewer_stage() {
   return 1
 }
 
-# Installed and signed in right now — not whether a subscription still has quota.
 reviewers_available() {
   local p probe avail=""
   for p in $SIFT_PROVIDERS; do
@@ -139,16 +123,9 @@ reviewers_available() {
   printf '%s' "$avail"
 }
 
-# reviewers_run <plan.json> <prompt> <repo-dir> <work-dir>
-#
-# Succeeds when AT LEAST ONE reviewer produced a review. Failing because a single
-# provider was missing used to throw away the other's finished work: engine_review_pr
-# short-circuits on a non-zero return, so a Claude-authored PR on a machine without
-# cursor logged a failure and posted nothing, while codex sat there having
-# completed.
 reviewers_run() {
   local plan="$1" prompt="$2" dir="$3" work="$4" p override pid
-  local jobs="$work/reviewer-jobs"   # separate `local`: see reviewers_merge
+  local jobs="$work/reviewer-jobs"
   if [ "$(jq '.reviewers | length' "$plan")" = 0 ]; then
     echo '{"provider":"sift","ok":false,"error":"no reviewer is ready on this machine"}' > "$work/meta-none.json"
     return 1
@@ -158,9 +135,6 @@ reviewers_run() {
     [ -n "$p" ] || continue
     local reviewer_dir="$work/repo-$p"
     if ! reviewer_stage "$p" "$dir" "$work"; then
-      # Record it as this reviewer's failure and carry on. Returning here
-      # abandoned reviewers already running in the background — their pids were
-      # never waited on, so they were killed with the work dir.
       continue
     fi
     reviewer_run_one "$p" "$override" "$prompt" "$reviewer_dir" "$work" &
@@ -171,8 +145,6 @@ $(jq -r '.reviewers[] | [.provider,.modelOverride] | @tsv' "$plan")
 EOF
 
   local ok=0 failed=0
-  # `done < "$jobs"`, not a pipe: a pipe would run this in a subshell and the
-  # counters would not survive it.
   while IFS="$(printf '\t')" read -r p pid; do
     if wait "$pid"; then ok=$((ok + 1)); else failed=$((failed + 1)); fi
   done < "$jobs"
@@ -182,16 +154,8 @@ EOF
   [ "$ok" -gt 0 ]
 }
 
-# reviewers_merge <plan.json> <work-dir> <findings.json> <final-plan.json>
-#
-# A reviewer that failed keeps its metadata in the final plan — so the run record
-# shows who was asked and why they did not answer — but contributes no findings.
-# Slurping norm-<p>.json unconditionally aborted the whole merge for a provider
-# that never wrote one, which turned one reviewer's absence into a total loss.
 reviewers_merge() {
   local plan="$1" work="$2" out="$3" final="$4" p ok_any=false
-  # Separate statement: in one `local`, every value is expanded before any is
-  # assigned, so $work here was the CALLER's $work, not the argument.
   local merged="$work/merged-stage.json"
   jq '. + {results:[]}' "$plan" > "$final"
   printf '{"schema_version":1,"summary":"","suggested_verdict":"comment","intent_notes":[],"idea_notes":[],"lint_note":null,"findings":[],"fixed_prior":[]}' > "$merged"
@@ -203,8 +167,6 @@ reviewers_merge() {
       '{provider:$p,ok:false,error:"reviewer never reported"}' > "$meta"
     [ "$(jq -r '.ok // false' "$meta" 2>/dev/null)" = true ] && [ -s "$norm" ] && ok=true
 
-    # Metadata is folded in either way: a failure that leaves no trace is how you
-    # end up staring at a half-empty review with nothing to explain it.
     jq --slurpfile m "$meta" --arg p "$p" '
       .reviewers |= map(if .provider == $p then . + {
         model:($m[0].model // $p), costUsd:($m[0].costUsd // 0), durationMs:($m[0].durationMs // 0),
@@ -239,33 +201,12 @@ reviewers_merge() {
 
   jq '
     def rank: {P0:0,P1:1,P2:2}[.] // 9;
-    # Two reviewers describing the SAME defect must collapse into one comment.
-    # Grouping by .id could never do that: the id is a hash of path + title, and
-    # independent models do not choose byte-identical titles. The proof was this
-    # feature reviewing itself — codex called it "Continue when one reviewer
-    # succeeds", cursor called it "Treat any reviewer failure as total failure",
-    # same file, same line, and it posted two blockers for one bug.
-    #
-    # Position is the reliable join: same file, same side, same line is the same
-    # defect in practice. Merging is lossless — every reviewer body is kept and
-    # attributed — so the worst case for two genuinely distinct remarks on one
-    # line is a single comment with two labelled paragraphs, which still beats
-    # two comments. Findings with no line keep the old title-based key so that
-    # file-level remarks do not all collapse into one.
     def posn:
       [ (.path // "repo"),
         (.side // "RIGHT"),
         (if (.line // 0) > 0 then (.line | tostring)
          else "t/" + (.title | ascii_downcase) end) ];
     def key: if .kind == "yap" then [(.path // "repo"), "yap"] else posn + ["-"] end;
-    # Position alone is not a safe merge key: it also collapsed two DISTINCT
-    # findings from the SAME reviewer at the same line into one, keeping only
-    # the title, severity and suggestion of the FIRST while burying the body
-    # of the second underneath it — the opposite of a lossless merge. _slot
-    # ranks each finding among the findings that same reviewer raised at that
-    # position, so two different reviewers still merge at one line (both at
-    # slot 0), while two distinct findings from one reviewer at that same
-    # line stay two findings (slot 0 and slot 1) instead of one.
     ( [ .findings
         | group_by([.reviewer] + key)
         | .[]
@@ -279,8 +220,6 @@ reviewers_merge() {
         | ($g | map(.reviewer) | unique) as $who
         | $g[0] + {
             reviewers: ($g | map({provider:.reviewer,model:.reviewerModel}) | unique_by(.provider)),
-            # Only attribute when more than one reviewer is in the group;
-            # prefixing a lone reviewer with its own name is noise.
             body: (if ($who | length) <= 1 then ($g | map(.body) | join("\n\n"))
                    else ($g | map("**" + (.reviewer|ascii_upcase) + ":** " + .body) | join("\n\n")) end)
           }

@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# render.sh — Sift's voice.
-#
-# These reviews post from a HUMAN's GitHub account (subscription CLIs have no bot
-# identity), so every artifact has to work hard to not be mistaken for that
-# person's own review:
-#   1. it opens as Sift, naming the model that wrote it
-#   2. it closes by naming the account and explicitly disclaiming it
-#   3. it never uses first person about the code
-# The hidden marker on each artifact is what makes re-runs idempotent.
 
-# The bunny and the SIFT block act as the avatar, then what this comment is, in small text.
 sift_badge() {
   printf '%s %s <sub>%s</sub>' "$SIFT_ICON_IMG" "$SIFT_WORDMARK_IMG" "${1:-automated review}"
 }
@@ -21,22 +11,16 @@ sift_footer() {
     "$SIFT_SHORT" "$login" "$login" "${extra:+ $extra}"
 }
 
-# render_marker <type> <json-object>
 render_marker() { printf '<!-- %s:%s %s -->' "$SIFT_MARKER_NS" "$1" "$(printf '%s' "$2" | jq -c .)"; }
 
-# render_counts <findings.json> [badges] — "1 P0 · 2 P1", or with `badges` the badge images.
 render_counts() {
   local out imgs='{}'
   [ "${2:-}" = badges ] && imgs="$(jq -nc --arg a "$(sift_priority_img P0)" --arg b "$(sift_priority_img P1)" \
     --arg c "$(sift_priority_img P2)" '{P0:$a,P1:$b,P2:$c}')"
   out="$(jq -r --argjson imgs "$imgs" -f "$SHARE_DIR/jq/counts.jq" "$1" 2>/dev/null)"
-  # Never return empty: this goes straight into the review body, and a silent
-  # failure here once shipped a literal "****" to a real pull request.
   if [ -n "$out" ]; then printf '%s' "$out"; else printf 'findings below'; fi
 }
 
-# render_what <findings.json> [names] — the headline: a badge per kind of note, ×N when repeated;
-# bugs, and any P0, by their priority badge. `names`: the badge files' names, for the sweep summary.
 render_what() {
   local img=sift_priority_img bimgs pimgs kbadge SIFT_IMG_H=32; [ "${2:-}" = names ] && img=sift_priority_badge
   pimgs="$(jq -nc --arg a "$($img P0)" --arg b "$($img P1)" --arg c "$($img P2)" '{P0:$a,P1:$b,P2:$c}')"
@@ -53,7 +37,6 @@ render_what() {
     | join(" ")' "$1"
 }
 
-# render_inline_body <finding-json> <provider> <model> <pr> <head>
 render_inline_body() {
   local f="$1" provider="$2" model="$3" pr="$4" head="$5"
   local sev kind tag="" kbadge="" title body sug marker agents
@@ -72,8 +55,6 @@ render_inline_body() {
   tag="$(sift_kind_tag "$kind")"
   [ -n "$tag" ] && { kbadge=" $(sift_kind_img "$kind")"; tag=" · $tag"; }
   printf '%s\n%s%s **%s**%s\n\n%s\n' "$marker" "$(sift_priority_img "$sev")" "$kbadge" "$title" "$tag" "$body"
-  # A suggestion block only renders as applyable if it replaces exactly the
-  # commented range, so only emit one when the model gave a clean replacement.
   if [ -n "$sug" ] && [ "$sug" != "null" ]; then
     printf '\n```suggestion\n%s\n```\n' "$sug"
   fi
@@ -99,7 +80,6 @@ render_graph_line() {
   printf '**%s%s\n\n' "$at_least" "$deps"
 }
 
-# render_review_body <norm.json> <split.json> <pr> <head> <base> <provider> <model> <login> <files.json> <event> [plan] [dropped.json] [slug]
 render_review_body() {
   local norm="$1" split="$2" pr="$3" head="$4" base="$5" provider="$6" model="$7" login="$8" files="$9"
   local event="${10:-COMMENT}" plan="${11:-}" dropped="${12:-}" slug="${13:-}"
@@ -107,8 +87,6 @@ render_review_body() {
   cfg_lens_on idea && idea="$(jq -r '.idea_note.verdict // empty' "$norm" 2>/dev/null)"
 
   ids="$(jq -c '[.findings[].id]' "$norm" 2>/dev/null)"
-  # Findings this body lists but no line comment holds (P2 notes, unanchored ones): the
-  # marker names them, so the next pass reads them back as posted (gh_prior_findings).
   body_only="$(jq -c '[(.minor // [])[], (.demoted // [])[] | {id, severity, path, line, title}]' "$split" 2>/dev/null)"
   counts="$(jq -c '[.findings[]?.severity] | group_by(.) | map({key: .[0], value: length}) | from_entries' "$norm" 2>/dev/null)"
   adds="$(jq '[.[].additions] | add // 0' "$files" 2>/dev/null)"
@@ -125,15 +103,12 @@ render_review_body() {
      + (if $firstCode == null then {} else {firstCode:$firstCode} end)
      + (if $idea == "" then {} else {idea:$idea} end)')"
   printf '\n%s\n\n' "$(sift_badge "$SIFT_TAGLINE")"
-  # The verdict and the notes' badges first, before who reviewed: how bad this is, at a glance.
   printf '### %s\n\n' "$(sift_verdict_line "${blockers:-0}" "${total:-0}" "$event" "$(render_what "$norm")" "$(jq -r '.alone // false' "$plan" 2>/dev/null)")"
 
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
     local who checked note p m
-    # A reviewer that failed or was skipped is only in the log's `reviewers:` line.
     who="$(jq -r '.reviewers[] | select((has("ok") | not) or .ok) | [.provider, (.model // .provider | gsub("[[:cntrl:]]"; ""))] | join("\u001f")' "$plan" \
       | while IFS=$'\037' read -r p m; do printf '%s ' "$(sift_reviewer_img "$p" "$m")"; done)"
-    # The verifier ran only when there was something to check: a finding kept, or one dropped.
     checked=""
     if [ "${total:-0}" -gt 0 ] || { [ -s "$dropped" ] && [ "$(jq 'length' "$dropped")" -gt 0 ]; }; then
       checked="**Checked by** $(sift_reviewer_img claude "$(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL")")"
@@ -149,7 +124,6 @@ render_review_body() {
   printf '`%s` · %s files, +%s −%s against `%s`\n\n' \
     "$(trunc "$head" 7)" \
     "$(jq 'length' "$files" 2>/dev/null)" "$adds" "$dels" "$base"
-  # The counts only when there is something to count: "Clean: nothing found." already says none.
   [ "${total:-0}" -gt 0 ] 2>/dev/null && printf '%s\n\n' "$(render_counts "$norm" badges)"
   if [ -n "$idea" ]; then
     local ilabel
@@ -166,9 +140,6 @@ render_review_body() {
       "$(render_lint_note "$norm" | head -1)" "$(render_lint_note "$norm" | tail -n +3)"
   fi
 
-  # The list a reader scans first: the line comments, P0 then P1, each linking to its line in
-  # the PR's diff (GitHub names a file's diff anchor by the sha256 of its path). Findings with
-  # no line have their own section below, so none is listed twice.
   local sev path line side at kbadge ptitle ptag anchor kimgs ktags; kimgs="$(sift_kind_imgs)"; ktags="$(sift_kind_tags)"
   if jq -e '(.inline // []) | length > 0' "$split" >/dev/null 2>&1; then
     printf '**Findings**\n\n'
@@ -185,7 +156,6 @@ render_review_body() {
     printf '\n'
   fi
 
-  # P2 is never an inline comment: listed here, so it is read and not forgotten.
   local nmin; nmin="$(jq '.minor | length' "$split" 2>/dev/null || echo 0)"
   if [ "${nmin:-0}" -gt 0 ]; then
     printf '<details><summary>%s minor note(s) (P2), not posted as line comments</summary>\n\n' "$nmin"
@@ -194,8 +164,6 @@ render_review_body() {
     printf '\n</details>\n\n'
   fi
 
-  # Findings that couldn't be anchored to a diff line are reported here rather
-  # than silently dropped.
   local ndem; ndem="$(jq '.demoted | length' "$split" 2>/dev/null || echo 0)"
   if [ "${ndem:-0}" -gt 0 ]; then
     printf '<details><summary><b>%s finding(s) Sift could not pin to a diff line</b></summary>\n\n' "$ndem"
@@ -204,7 +172,6 @@ render_review_body() {
     printf '\n</details>\n\n'
   fi
 
-  # What the verifier refuted or could not confirm: disclosed, never posted as a finding.
   if [ -s "$dropped" ] && [ "$(jq 'length' "$dropped")" -gt 0 ]; then
     printf '<details><summary>%s candidate(s) the verifier dropped</summary>\n\n' "$(jq 'length' "$dropped")"
     jq -r --argjson max "$(cfg_get '.maxFindings' 25)" '(.[0:$max][] | "- **\(.title | gsub("[\n\r]+"; " "))** — \(.verdict): \(.evidence | gsub("[\n\r]+"; " "))"),

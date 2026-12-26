@@ -1,10 +1,3 @@
-# changed-lines.jq — the NEW-file lines a PR touches, as ranges.
-# Input: the /pulls/{n}/files payload as an array. Output: [{p, s, e}] (path, first, last line).
-#
-# An added (+) line counts. A run of removed (-) lines counts once, at the new-file line
-# where the deletion happened, so a deletion-only hunk still lands in its enclosing symbol.
-# Context lines are not changes.
-
 [ .[]
   | select(.patch != null)
   | .filename as $p

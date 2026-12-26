@@ -1,28 +1,23 @@
 #!/usr/bin/env bash
-# Fake `claude` for tests and CI: enough of the real interface that
-# the probe path works, without a subscription, a network call or any cost.
 case "${1:-}" in
   --version)   echo "0.0.0-fake (bob test fixture)" ;;
   auth)        echo '{"loggedIn":true,"authMethod":"fake","subscriptionType":"test"}' ;;
   -p|--print)
     [ -z "${FAKE_CLAUDE_ARGS:-}" ] || printf '%s\n' "$@" > "$FAKE_CLAUDE_ARGS"
     prompt="$(cat)"
-    # A brief-builder prompt gets the canned answer in $FAKE_CLAUDE_BRIEF_OUT; each call is counted and its prompt kept.
     if grep -q 'You are learning a software project' <<<"$prompt"; then
       echo x >> "${FAKE_CLAUDE_BRIEF_CALLS:-/dev/null}"; printf '%s' "$prompt" > "${FAKE_CLAUDE_BRIEF_PROMPT:-/dev/null}"
       [ -z "${FAKE_CLAUDE_BRIEF_AGENTS:-}" ] || cat AGENTS.md > "$FAKE_CLAUDE_BRIEF_AGENTS"
       if [ -n "${FAKE_CLAUDE_BRIEF_FIXED:-}" ] && grep -q 'Your first answer was rejected' <<<"$prompt"; then cat "$FAKE_CLAUDE_BRIEF_FIXED"; exit 0; fi
       cat "$FAKE_CLAUDE_BRIEF_OUT"; exit 0
     fi
-    # A verifier prompt gets the canned answer in $FAKE_CLAUDE_VERIFY_OUT (a whole envelope).
     if [ -n "${FAKE_CLAUDE_VERIFY_OUT:-}" ] && grep -q 'Candidate findings to verify' <<<"$prompt"; then
       cat "$FAKE_CLAUDE_VERIFY_OUT"; exit 0
     fi
     [ -z "${FAKE_CLAUDE_REVIEW_PROMPT:-}" ] || printf '%s' "$prompt" > "$FAKE_CLAUDE_REVIEW_PROMPT"
-    [ -z "${FAKE_CLAUDE_REVIEW_FILES:-}" ] || cat b.txt c.txt > "$FAKE_CLAUDE_REVIEW_FILES"   # what the reviewer's cwd holds
+    [ -z "${FAKE_CLAUDE_REVIEW_FILES:-}" ] || cat b.txt c.txt > "$FAKE_CLAUDE_REVIEW_FILES"
     [ "${FAKE_CLAUDE_REVIEW_FAIL:-0}" = 1 ] && { echo 'quota exhausted' >&2; exit 1; }
     [ -z "${FAKE_CLAUDE_REVIEW_OUT:-}" ] || { cat "$FAKE_CLAUDE_REVIEW_OUT"; exit 0; }
-    # Return a minimal valid findings object so the contract can be exercised.
     cat <<'JSON'
 {"type":"result","is_error":false,"num_turns":1,"total_cost_usd":0,
  "usage":{"input_tokens":0,"output_tokens":0},

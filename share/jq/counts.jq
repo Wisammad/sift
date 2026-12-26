@@ -1,9 +1,3 @@
-# counts.jq — the priority summary line, e.g. "1 P0 · 2 P1".
-#   --argjson imgs {"P0": "<img…>", …}   optional: a badge image in place of the text label
-#
-# NB: the helper is NOT called `label` — that is a reserved keyword in jq
-# (`label $out | ... break $out`) and defining it is a syntax error.
-
 ($ARGS.named.imgs // {}) as $imgs
 | [ .findings[]?.severity ] as $s
 | [ "P0", "P1", "P2" ]

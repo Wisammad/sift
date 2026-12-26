@@ -1,11 +1,3 @@
-# addressable.jq — every (path, side, line) a review comment can legally anchor to.
-# Input: the /pulls/{n}/files payload as an array.
-#
-# GitHub rejects the ENTIRE grouped review if one comment points at a line that
-# isn't in the diff, so this set is what stands between us and losing a review.
-#   RIGHT = added (+) and context lines, numbered in the NEW file
-#   LEFT  = removed (-) and context lines, numbered in the OLD file
-
 [ .[]
   | select(.patch != null)
   | .filename as $p

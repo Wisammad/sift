@@ -1,15 +1,3 @@
-# validate.jq — bash has no JSON-Schema validator, so jq is the real gate.
-# Rejects wrong VALUES; tolerates missing optional keys (normalize.jq fills them),
-# which keeps schemaless providers (cursor) usable.
-# Usage: jq -e -f validate.jq findings.json >/dev/null
-#
-# It gates STRUCTURE and the fields that actually decide what gets posted
-# (finding severity and kind, non-empty body). It does NOT gate the advisory verdict
-# vocabulary: `suggested_verdict` and `intent_note.verdict` are coerced to the
-# canonical set in normalize.jq, so rejecting a synonym here would only burn a
-# retry and can fail an otherwise-good review (Grok 4.5 says "matches", not
-# "fulfils"). The renderer already falls back gracefully on an unknown verdict.
-
 def bad($m): ("VALIDATE: " + $m) | halt_error(3);
 
 if type != "object" then bad("root is not an object") else . end
@@ -24,9 +12,6 @@ if type != "object" then bad("root is not an object") else . end
   then bad("idea_note is neither object nor null") else . end
 | if (.lint_note != null) and ((.lint_note | type) != "object")
   then bad("lint_note is neither object nor null") else . end
-# Collected into an array on purpose: `.findings[] | ... as $_` yields NOTHING
-# when findings is empty, so `jq -e` would exit non-zero and reject a perfectly
-# valid clean review. An array comprehension always produces exactly one value.
 | ( [ .findings[]
     | if (.severity | IN("P0","P1","P2")) | not
         then bad("finding.severity=\(.severity)") else . end

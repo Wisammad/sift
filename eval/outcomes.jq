@@ -1,17 +1,8 @@
-# outcomes.jq: what happened to every finding Sift posted on one PR.
-#   jq -c --argjson pr N --slurpfile threads T.json -f outcomes.jq comments.json
-# comments.json: all REST review comments of the PR; T.json: its review threads
-# ({isResolved,isOutdated,comments:{nodes:[{databaseId}]}}). One object per finding.
-# jq 1.6 compatible: no `label` shorthand, no 1.7-only builtins.
-
-# Legacy replies (no standard prefix), matched on the lowercased text. Keep these small.
 def fp_re: "\\b(intentional(ly)?|intended|by design|(not|isn'?t|wasn'?t) (a bug|an issue)|false positive|deliberate(ly)?|working as intended|expected behaviou?r|as designed)\\b|^(not a bug|false positive|not real|this is how|by design)";
-# Says the finding itself is wrong; checked before the not-fixing words, which such replies often also use.
 def fp_strong_re: "(don'?t|doesn'?t|does not) apply|is not (the|a) rule|\\b(not|isn'?t|wasn'?t) (a bug|an issue)\\b|false positive|^not real";
 def fp_not_re: "\\b(not|isn'?t|wasn'?t|un) ?(intentional|intended|deliberate|by design)|\\bnot (a )?false positive";
 def nf_re: "out of scope|not changing this here|not (changing|fixing|taking) (this|it)|^not changing|tracked in|follow-?up|known limit|same known|not biting|leaving it|no tests added|owner explicitly|not worth it|keeping (the|it)|pre-existing|not this pr|its own issue|not (scoping|narrowing)|won'?t (fix|change)|will not fix";
 def fixed_re: "\\b(fixed|addressed|taken|done in|good catch|you'?re right)\\b";
-# A reply that names the fixing commit or PR, or opens with "real", is a fix wherever it landed.
 def fixed_cited_re: "\\bfixed (in )?\\(?(#[0-9]+|`?[0-9a-f]{7,})";
 
 def norm: gsub("[‘’ʼ]"; "'") | ascii_downcase;
@@ -32,8 +23,6 @@ $threads[0] as $th
   | (.body | capture("<!-- (sift|goblin|bob):finding (?<j>\\{.*?\\}) -->") // empty) as $mk
   | (try ($mk.j | fromjson) catch empty) as $pf | select(($pf | type) == "object")
   | ([ $th[] | select(any(.comments.nodes[]; .databaseId == $c.id)) ] | first) as $t
-  # jq 1.6 drops an error() raised after a try in the same pipeline, so a missing thread
-  # is a marked row instead; outcomes.sh fails on it.
   | ($t // {missing: true, isOutdated: false, isResolved: false}) as $thread
   | $thread.isOutdated as $changed
   | [ $replies[] | select(.in_reply_to_id == $c.id) ] as $rs
@@ -44,14 +33,11 @@ $threads[0] as $th
   | (if $lastrep == null then "" else ($lastrep.body | norm | gsub("\\s+"; " ")) end) as $lt
   | (any($rs[]; (.body // "") | siftfix)) as $sf
   | (if $explicit != null then { status: ($explicit | std), how: "explicit" }
-     # Sift's own re-check: audited 5/5 real fixes, often on other lines or files, so the
-     # outdated flag is not required (it misses those and fires on mere line shifts).
      elif $sf then { status: "FIXED", how: "sift-recheck" }
      elif $lastrep != null and ($lt | test(fixed_cited_re)) then { status: "FIXED", how: "legacy" }
      elif $lastrep != null and ($lt | test(fp_strong_re)) and ($lt | test(fp_not_re) | not) then { status: "FALSE_POSITIVE", how: "legacy" }
      elif $lastrep != null and ($lt | test(nf_re)) then { status: "NOT_FIXING", how: "legacy" }
      elif $lastrep != null and ($lt | test(fp_re)) and ($lt | test(fp_not_re) | not) then { status: "FALSE_POSITIVE", how: "legacy" }
-     # "real: ..." after the not-fixing checks, so "real, but not fixing" is not a fix.
      elif $lastrep != null and ($lt | test("^real\\b")) then { status: "FIXED", how: "legacy" }
      elif $lastrep != null and ($lt | test(fixed_re)) and $changed then { status: "FIXED", how: "legacy" }
      elif $lastrep != null then { status: "REPLIED_UNCLEAR", how: "legacy" }

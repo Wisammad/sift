@@ -1,41 +1,11 @@
 #!/usr/bin/env bash
-#
-# Fake `gh` for offline tests.
-#
-# Two jobs:
-#   1. log every invocation to $GH_FAKE_LOG, so a test can assert what was called
-#      AND — more usefully — what was *not*. "this gate makes zero API calls" is a
-#      property worth pinning, and it is unprovable without a call log.
-#   2. serve canned responses from $GH_FAKE_DIR.
-#
-# Controls:
-#   GH_FAKE_LOG      file to append one line per invocation (default: none)
-#   GH_FAKE_DIR      directory of canned responses
-#   GH_FAKE_USER     login that `gh api user` and `gh auth token` resolve to
-#   GH_FAKE_PRS      file whose contents `gh pr list` returns
-#   GH_FAKE_SEARCH   file returned by `gh api search/issues`
-#   GH_FAKE_PULLS_DIR  files named owner__repo__PR.json for pull metadata
-#   GH_FAKE_REFS     newline list of refs `git/matching-refs/...` returns
-#   GH_FAKE_STATUS_POST_REFS   http code for POST git/refs (default 201)
-#   GH_FAKE_THREADS  file served for the reviewThreads GraphQL query, in the shape
-#                    `gh api graphql --paginate --slurp` prints: an array of pages
-#   GH_FAKE_COMMENTS file served for GET pulls/N/comments, same slurped array of pages
-#   GH_FAKE_RESOLVE_FAIL  set: the resolveReviewThread mutation exits 1
-#   GH_FAKE_REPLY_FAIL    set: POST pulls/N/comments/C/replies exits 1
-#
-# Anything unrecognised exits 0 with empty output: these tests are about the
-# engine's decisions, not about reimplementing GitHub.
 
 [ -n "${GH_FAKE_LOG:-}" ] && printf '%s\n' "$*" >> "$GH_FAKE_LOG"
 
-# --- auth -----------------------------------------------------------------
 case "${1:-}" in
   auth)
     case "${2:-}" in
       token)
-        # `gh auth token --user X` exits non-zero for an account gh has no
-        # credential for. doctor_identity branches on exactly that, so the fake
-        # has to draw the same line instead of handing out a token for any name.
         u=""
         while [ $# -gt 0 ]; do
           case "$1" in -u|--user) u="${2:-}"; shift 2 ;; *) shift ;; esac
@@ -47,15 +17,12 @@ case "${1:-}" in
     esac ;;
 esac
 
-# --- pr list --------------------------------------------------------------
 if [ "${1:-}" = "pr" ] && [ "${2:-}" = "list" ]; then
   if [ -n "${GH_FAKE_PRS:-}" ] && [ -f "$GH_FAKE_PRS" ]; then cat "$GH_FAKE_PRS"; else printf '[]\n'; fi
   exit 0
 fi
 
-# --- api ------------------------------------------------------------------
 if [ "${1:-}" = "api" ]; then
-  # Find the method and the path among the args.
   method=GET; path=""; include=false; gqlquery=""
   shift
   while [ $# -gt 0 ]; do
@@ -85,7 +52,6 @@ if [ "${1:-}" = "api" ]; then
     GET:repos/*/pulls/*/comments|GET:repos/*/pulls/*/comments\?*)
       [ -n "${GH_FAKE_COMMENTS:-}" ] && [ -f "$GH_FAKE_COMMENTS" ] && cat "$GH_FAKE_COMMENTS"
       exit 0 ;;
-    # What the caller's --jq would print: one review marker's JSON per line.
     GET:repos/*/pulls/*/reviews\?*)
       [ -n "${GH_FAKE_REVIEW_MARKERS:-}" ] && [ -f "$GH_FAKE_REVIEW_MARKERS" ] && cat "$GH_FAKE_REVIEW_MARKERS"
       exit 0 ;;
@@ -126,7 +92,6 @@ if [ "${1:-}" = "api" ]; then
       exit 0 ;;
     repos/*/commits/*) printf 'anchorsha000000\n'; exit 0 ;;
     repos/*)
-      # `gh api repos/o/n --jq .default_branch`
       printf 'main\n'; exit 0 ;;
   esac
   exit 0

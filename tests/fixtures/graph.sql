@@ -1,4 +1,3 @@
--- A CodeGraph db in miniature: only the columns Sift reads.
 CREATE TABLE nodes(id TEXT PRIMARY KEY, kind TEXT, name TEXT, qualified_name TEXT, file_path TEXT, language TEXT, start_line INT, end_line INT);
 CREATE TABLE edges(id INTEGER PRIMARY KEY, source TEXT, target TEXT, kind TEXT, line INT);
 INSERT INTO nodes VALUES
