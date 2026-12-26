@@ -11,7 +11,6 @@ sift_default_config() {
     "opencode": { "model": "$SIFT_OPENCODE_DEFAULT_MODEL", "bin": "" },
     "agy": { "model": "", "bin": "" }
   },
-  "providerFallback": [],
   "verifier": { "model": "" },
   "timeoutSecs": 900,
   "maxFindings": 25,

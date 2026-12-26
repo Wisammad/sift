@@ -28,8 +28,9 @@ usage() {
 $SIFT_EMOJI $SIFT_NAME v$SIFT_VERSION — $SIFT_TAGLINE
 
 Reviews a PR in passes until a pass finds nothing new. Each pass runs every
-installed reviewer (claude, codex, cursor, opencode, agy) in parallel, skipping the
-one that wrote the PR, and posts one comment review. It never approves or blocks.
+installed reviewer (claude, codex, cursor, opencode, agy) in parallel, and
+posts one comment review. At least two must answer, or the sweep stops as not
+finished. It never approves or blocks.
 
   sift https://github.com/O/R/pull/N       review that PR until it is clean
           [--plan]                           dry run: post nothing
@@ -58,10 +59,12 @@ cmd_doctor() {
   fi
   if command -v jq >/dev/null 2>&1; then
     echo "reviewers:"
-    . "$LIB_DIR/providers.sh"
+    . "$LIB_DIR/reviewers.sh"
     providers_report
     provider_claude_probe | jq -e '.available and .authed' >/dev/null \
       || { echo "FAILED   claude is not ready, and the verifier runs on it"; bad=1; }
+    [ "$(reviewers_available | wc -w)" -ge 2 ] \
+      || { echo "FAILED   a review needs two reviewers, and fewer are ready"; bad=1; }
   fi
   if [ "$(cfg_get '.graph.enabled' false)" = true ]; then
     local cgv; cgv="$(codegraph --version 2>/dev/null)"

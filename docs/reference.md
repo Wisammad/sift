@@ -7,7 +7,7 @@ The details behind the [README](../README.md).
 An agent (or you) runs `sift <PR URL>` after a push. Sift then:
 
 - reviews the PR in passes. Every pass reads the findings already posted, only raises what is new, and the sweep stops when a pass finds nothing new (cap: `maxPassesPerPr`, default 5);
-- runs the reviewers `claude`, `codex`, `cursor`, `opencode` and `agy` in parallel on every pass. It reads the commit trailers and PR text to find which coding agent wrote the PR and leaves that one out, so the author never grades its own work;
+- runs the reviewers `claude`, `codex`, `cursor`, `opencode` and `agy` in parallel on every pass, each in a new session. It reads the commit trailers and PR text to find which coding agent wrote the PR, and when that one is also a reviewer the review says so. At least two must answer: with one, its findings are posted, but the status is an error and the sweep stops as not finished. `sift <name> <url>` asks for one reviewer on purpose;
 - follows the repo's own review guidelines when it has them (a review skill under `.agents/skills/`, a `.github` review file, `CONTRIBUTING.md`, or the `promptPath` named in the repo's `.sift/config.json`);
 - has a second model (the verifier) re-read the code for every candidate before it is posted: it confirms, refutes, marks one unsure (posted, labelled "Not confirmed") or drops it as a duplicate of another candidate or of a finding already posted on the PR (the reviewers it came from are credited on the one that stays);
 - posts ONE grouped GitHub review with inline comments, clearly marked as automated, and sets the `sift/review` commit status;
@@ -17,7 +17,7 @@ Nothing is sent anywhere except GitHub and the AI CLIs you already use.
 
 ## Install
 
-You need `gh` (logged in), `jq`, `git` and `claude`, which the verifier always runs on. `codex`, `cursor-agent`, `opencode` and `agy` are optional extra reviewers.
+You need `gh` (logged in), `jq`, `git` and `claude`, which the verifier always runs on, plus at least one of `codex`, `cursor-agent`, `opencode` and `agy`: a review needs two reviewers. With `claude` alone, use `sift claude <url>`.
 
 ```bash
 git clone https://github.com/Wisammad/sift.git && cd sift
@@ -32,7 +32,7 @@ sift https://github.com/OWNER/REPO/pull/123           # review until clean
 sift https://github.com/OWNER/REPO/pull/123 --plan    # dry run: posts nothing
 sift https://github.com/OWNER/REPO/pulls              # every open PR, fanoutWorkers at a time
 sift codex https://github.com/OWNER/REPO/pull/123     # only that reviewer (claude|codex|cursor|opencode|agy)
-sift local [--base REF]                               # this repo's unpushed work (committed, uncommitted, untracked) against the merge-base with REF (default origin/HEAD): one pass, findings printed and saved to ~/.sift/last-local.md, nothing posted
+sift local [--base REF]                               # this repo's unpushed work (committed, uncommitted, untracked) against the merge-base with REF (default origin/HEAD): one pass, findings printed and saved to ~/.sift/last-local.md, and to ~/.sift/last-local-page.md as the review would look on GitHub, nothing posted
 sift run --repo OWNER/REPO --pr 123                   # one pass (a sweep runs this per pass)
 sift doctor                                           # gh, jq, git, and which reviewers are ready
 sift version | help
@@ -63,11 +63,10 @@ The kind is `bug`, `cost` (a cost missing or wrong, money spent without approval
 |---|---|
 | `identity.githubLogin` | the GitHub account to review as; empty means the account `gh` is using |
 | `providers.<name>` | `model` (and `reasoningEffort` for codex, `bin` to point at a CLI) for claude, codex, cursor, opencode, agy |
-| `providers.<name>.enabled` | `false` takes that reviewer out: it never reviews, and is never a fallback. `sift <name> <url>` refuses it |
+| `providers.<name>.enabled` | `false` takes that reviewer out: it never reviews. `sift <name> <url>` refuses it |
 | `providers.claude.baseUrl`, `providers.codex.baseUrl` | a gateway that serves that reviewer's model instead of this machine's own login, for example a [txkn](https://github.com/Wisammad/txkn) gateway (`http://127.0.0.1:8770`) in front of another machine's Claude. `model` is then the gateway's name for the model. The reviewer counts as ready without a login here. `SIFT_GATEWAY_TOKEN` is sent as the token when the gateway asks for one, and only to a reviewer that has a gateway. The verifier runs on claude, so it goes the same way: set `verifier.model` to a model name that gateway serves too, or every pass with a finding to check fails |
 | `lenses.yap.enabled`, `lenses.cant-fail.enabled`, `lenses.flaky.enabled`, `lenses.stale-doc.enabled`, `lenses.idea.enabled`, `lenses.reuse.enabled`, `lenses.half-fix.enabled`, `lenses.cost.enabled`, `lenses.lint-rule.enabled` | each defaults to true. An extra check reviewers and the verifier look for, with its own finding kind, pixel badge and tag: `yap` (any comment on an added line that is not absolutely necessary, P1), `cant-fail` (a new or changed test that proves nothing, or that misses the PR's main change breaking; never one more case for a test that works), `flaky` (a test that depends on clock, randomness, network, sleeps or shared state), `stale-doc` (a doc the diff makes wrong and the PR left alone; Sift lists the brief's docs that cover the changed files and are not in the PR), `idea` (the diff contradicts a core line of the brief, plus a lightbulb in the review body: in line, drifting or against), `reuse` (added code the PR does not need: it repeats what exists, nothing uses it, nobody asked for it, or it could be much shorter; P0 for a repeat, unused code or code nobody asked for, P2 when it could only be shorter; each finding shows the smaller version; recycle badge; when the PR adds 1.4 times and at least 50 more lines of code than at its first review, tests, docs, lock and generated files, told by their common names, not counted, the review says so and one P0 names what can be removed). False removes that check's instructions from the prompt; `idea` false also stops the lightbulb. `half-fix` finds the problem the PR fixes where it still happens elsewhere in the codebase, as a `bug`, P0, with no badge of its own. `cost` finds work that costs more than the job needs: repeated queries or calls, reads that grow with all the data, timers that run too often, oversized models, and logs nobody needs; P0 when it grows with use, repeats without a limit or calls something paid too often, P1 for a small fixed waste. `lint-rule` is not a finding: one review per PR may carry one line suggesting a lint rule or CI check that would catch the mistake every time, with an example and what was searched for an existing one. An engineer decides; it is never counted, never blocks and never starts another pass. A repo's own written rule beats a check's default |
 | `verifier.model` | the Claude model that re-checks every candidate finding against the code before it is posted (default `claude-opus-5-6`, which needs Claude Code 2.1.354 or later and an account with 30-day data retention; set `claude-opus-5-5` otherwise). Empty follows that default; a config written by an older Sift holds the old default as a fixed value, so empty it to follow. A failed check fails the pass, nothing is posted |
-| `providerFallback` | spare reviewers to try first, in order, when every planned reviewer failed |
 | `maxPassesPerPr` | most passes in one sweep (default 5) |
 | `fanoutWorkers` | PRs swept at once on a `/pulls` run (default 3) |
 | `maxFindings` | most findings posted per review, counted after the verifier (default 25); the log says how many were left out |

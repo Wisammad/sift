@@ -110,6 +110,8 @@ sift_verdict_line() {
     printf '%s Sift blocks the merge.' "$(sift_verdict_img diverges)"
   elif [ "${total:-0}" -gt 0 ] 2>/dev/null; then
     printf '%s %s' "$(sift_verdict_img incomplete)" "${4:-}"
+  elif [ "${5:-}" = true ]; then
+    printf '%s Not finished.' "$(sift_verdict_img incomplete)"
   else
     printf '%s Clean: nothing found.' "$(sift_verdict_img fulfils)"
   fi

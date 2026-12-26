@@ -9,7 +9,7 @@ An AI code reviewer for GitHub pull requests that runs on the AI subscriptions y
 ## How it works
 
 1. **It learns your project.** What it is for, and the rules you wrote down.
-2. **Several AIs read the change at once.** The one that wrote the code sits out, so nobody grades their own work.
+2. **Several AIs read the change at once.** Each starts fresh, without having seen the code being written. If one of them helped write it, the review says so. At least two have to answer, or the review doesn't count as finished.
 3. **A second look at every finding.** Another model checks each one against the code. What it can disprove is dropped, and what it can't settle says so.
 4. **You get one review**, with short comments on the exact lines and a ready-made fix when there is a simple one.
 5. **It goes again**, until a round finds nothing new (five rounds at most).
@@ -71,7 +71,7 @@ With [txkn](https://github.com/Wisammad/txkn) you can also borrow Claude or Code
 
 ## Start
 
-You need `git`, `jq`, Claude Code and [`gh`](https://cli.github.com), logged in to GitHub.
+You need `git`, `jq`, [`gh`](https://cli.github.com) logged in to GitHub, Claude Code and one more reviewer from the list above.
 
 ```bash
 git clone https://github.com/Wisammad/sift.git && cd sift

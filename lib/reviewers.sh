@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-
 . "$(dirname "${BASH_SOURCE[0]}")/providers.sh"
 
 reviewer_label() {
@@ -9,8 +8,7 @@ reviewer_label() {
 
 reviewers_plan() {
   local evidence="$1" out="$2" p pattern n one
-  local contributors="" independent="" best="" best_n=0 signal=""
-  local counts='{}' sigs='[]'
+  local best="" best_n=0 signal="" sigs='[]'
 
   for p in $SIFT_PROVIDERS; do
     case "$p" in
@@ -21,79 +19,21 @@ reviewers_plan() {
       agy)      pattern='co-authored-by:.*((^|[^[:alpha:]])(agy|gemini)([^[:alpha:]]|$)|antigravity|antigravity\.google)|generated (with|by).*((^|[^[:alpha:]])(agy|gemini)([^[:alpha:]]|$)|antigravity)' ;;
     esac
     n="$(grep -Eic "$pattern" "$evidence" 2>/dev/null || true)"; n="${n:-0}"
-    counts="$(printf '%s' "$counts" | jq -c --arg p "$p" --argjson n "$n" '. + {($p):$n}')"
     if [ "$n" -gt 0 ]; then
-      contributors="${contributors:+$contributors }$p"
       one="$(grep -Ei "$pattern" "$evidence" 2>/dev/null | head -1 | tr -d '\000-\037`' | cut -c 1-180)"
       sigs="$(printf '%s' "$sigs" | jq -c --arg p "$p" --arg l "$(reviewer_label "$p")" \
         --argjson n "$n" --arg s "$one" '. + [{provider:$p,label:$l,matches:$n,signal:$s}]')"
       if [ "$n" -gt "$best_n" ]; then best="$p"; best_n="$n"; signal="$one"; fi
-    else
-      independent="${independent:+$independent }$p"
     fi
   done
 
-  local n_ind_raw=0; for p in $independent; do n_ind_raw=$((n_ind_raw + 1)); done
-  local avail="" probe
-  for p in $SIFT_PROVIDERS; do
-    command -v "provider_${p}_probe" >/dev/null 2>&1 || continue
-    probe="$("provider_${p}_probe" 2>/dev/null)"
-    [ "$(printf '%s' "$probe" | jq -r '.available and .authed' 2>/dev/null)" = true ] \
-      && avail="${avail:+$avail }$p"
-  done
-  local independent_raw="$independent"; independent=""
-  for p in $independent_raw; do
-    case " $avail " in *" $p "*) independent="${independent:+$independent }$p" ;; esac
-  done
-
-  local n_ind=0; for p in $independent; do n_ind=$((n_ind + 1)); done
-
-  local reviewers="" overrides='' note='' is_independent=true
-  local only="${SIFT_ONLY_REVIEWER:-}"
-
-  if [ -n "$only" ]; then
-    reviewers="$only"
-    [ "$only" = claude ] && overrides='claude=opus'
-    case " $contributors " in
-      *" $only "*)
-        is_independent=false
-        note="$(reviewer_label "$only") was requested as the only reviewer and also contributed to this PR — not an independent review" ;;
-      *) note="$(reviewer_label "$only") was requested as the only reviewer" ;;
-    esac
-  elif [ -z "$contributors" ]; then
-    overrides='claude=opus'
-  fi
-
-  if [ -n "$reviewers" ]; then
-    true
-  elif [ "$n_ind" -ge 2 ]; then
-    reviewers="$independent"
-  elif [ "$n_ind" -eq 1 ]; then
-    reviewers="$independent"
-    note="only $(reviewer_label "$independent") is both independent and available here, so it reviewed alone"
-  else
-    reviewers="$(printf '%s' "$counts" | jq -r --arg avail "$avail" '
-      ($avail | split(" ") | map(select(length > 0))) as $av
-      | to_entries
-      | (map(select(.key as $k | $av | index($k)))) as $usable
-      | (if ($usable | length) > 0 then $usable else . end)
-      | sort_by(.value) | .[0].key')"
-    is_independent=false
-    if [ -z "$contributors" ]; then
-      note="no coding-agent signature was detected, and no provider is installed/authenticated here; reviewing with $(reviewer_label "$reviewers") instead"
-    elif [ "$n_ind_raw" -gt 0 ]; then
-      local unavail_labels="" up
-      for up in $independent_raw; do unavail_labels="${unavail_labels:+$unavail_labels, }$(reviewer_label "$up")"; done
-      note="$unavail_labels did not contribute but is not installed/authenticated on this machine; reviewing with $(reviewer_label "$reviewers") instead — not an independent review"
-    else
-      note="every available agent contributed to this PR; $(reviewer_label "$reviewers") had the fewest signatures and is reviewing its own work"
-    fi
-  fi
+  local only="${SIFT_ONLY_REVIEWER:-}" reviewers
+  reviewers="${only:-$(reviewers_available)}"
 
   local list='[]' override label
   for p in $reviewers; do
     override=""
-    [ "$p" = claude ] && [ "$overrides" = 'claude=opus' ] && override=opus
+    [ "$p" = claude ] && [ "$sigs" = '[]' ] && override=opus
     label="$(reviewer_label "$p")"
     [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus'
     list="$(printf '%s' "$list" | jq -c --arg p "$p" --arg l "$label" --arg o "$override" \
@@ -102,11 +42,9 @@ reviewers_plan() {
 
   jq -n --arg p "$best" --arg l "$(reviewer_label "$best")" --arg s "$signal" \
     --argjson n "$best_n" --argjson reviewers "$list" \
-    --argjson contributors "$sigs" --argjson counts "$counts" \
-    --argjson ind "$is_independent" --arg note "$note" \
+    --argjson contributors "$sigs" --arg note "${only:+$(reviewer_label "$only") was asked to review alone.}" \
     '{contributor:{detected:($p != ""),provider:$p,label:$l,matches:$n,signal:$s},
-      contributors:$contributors, matchCounts:$counts,
-      independent:$ind, note:$note, reviewers:$reviewers}' > "$out"
+      contributors:$contributors, note:$note, reviewers:$reviewers}' > "$out"
 }
 
 reviewer_run_one() {
@@ -168,6 +106,12 @@ reviewer_checkout() {
   mkdir -p "$dest"
 }
 
+reviewer_stage() {
+  reviewer_checkout "$2" "$3/repo-$1" && return 0
+  jq -n --arg p "$1" '{provider:$p,ok:false,kind:"checkout",error:"could not stage a working copy"}' > "$3/meta-$1.json"
+  return 1
+}
+
 reviewers_available() {
   local p probe avail=""
   for p in $SIFT_PROVIDERS; do
@@ -179,51 +123,18 @@ reviewers_available() {
   printf '%s' "$avail"
 }
 
-reviewers_contributors() {
-  jq -r '(.contributors[]?.provider // empty), (.contributor.provider // empty)
-         | select(. != "")' "$1" 2>/dev/null | sort -u
-}
-
-reviewers_is_contributor() {
-  local p="$1" contributors="$2"
-  printf '%s\n' "$contributors" | grep -qxF "$p" 2>/dev/null
-}
-
-reviewers_spare_list() {
-  local plan="$1" tried="$2" contributors="$3"
-  local avail fallbacks ordered="" p pp
-  avail="$(reviewers_available)"
-  fallbacks="$(cfg_read | jq -r '.providerFallback[]?' 2>/dev/null)"
-  for pp in $fallbacks $SIFT_PROVIDERS; do
-    case " $ordered " in *" $pp "*) continue ;; esac
-    case " $avail " in *" $pp "*) ;; *) continue ;; esac
-    case " $tried " in *" $pp "*) continue ;; esac
-    reviewers_is_contributor "$pp" "$contributors" && continue
-    ordered="${ordered:+$ordered }$pp"
-  done
-  printf '%s\n' $ordered
-}
-
-reviewers_plan_append() {
-  local plan="$1" p="$2" override="${3:-}" label
-  label="$(reviewer_label "$p")"
-  [ "$p" = claude ] && [ "$override" = opus ] && label='Claude Opus'
-  jq --arg p "$p" --arg l "$label" --arg o "$override" \
-    '.reviewers += [{provider:$p,label:$l,modelOverride:$o,spare:true}]' \
-    "$plan" > "$plan.tmp" 2>/dev/null && mv "$plan.tmp" "$plan"
-}
-
 reviewers_run() {
   local plan="$1" prompt="$2" dir="$3" work="$4" p override pid
   local jobs="$work/reviewer-jobs"
+  if [ "$(jq '.reviewers | length' "$plan")" = 0 ]; then
+    echo '{"provider":"sift","ok":false,"error":"no reviewer is ready on this machine"}' > "$work/meta-none.json"
+    return 1
+  fi
   : > "$jobs"
   while IFS="$(printf '\t')" read -r p override; do
     [ -n "$p" ] || continue
     local reviewer_dir="$work/repo-$p"
-    if ! reviewer_checkout "$dir" "$reviewer_dir"; then
-      jq -n --arg p "$p" \
-        '{provider:$p,ok:false,kind:"checkout",error:"could not stage a working copy"}' \
-        > "$work/meta-$p.json"
+    if ! reviewer_stage "$p" "$dir" "$work"; then
       continue
     fi
     reviewer_run_one "$p" "$override" "$prompt" "$reviewer_dir" "$work" &
@@ -238,34 +149,8 @@ EOF
     if wait "$pid"; then ok=$((ok + 1)); else failed=$((failed + 1)); fi
   done < "$jobs"
 
-  if [ "$ok" -gt 0 ]; then
-    [ "$failed" -gt 0 ] \
-      && log "  $failed reviewer(s) failed; continuing with the $ok that finished"
-    return 0
-  fi
-
-  [ -n "${SIFT_ONLY_REVIEWER:-}" ] && return 1
-
-  local contributors tried spare p reviewer_dir
-  contributors="$(reviewers_contributors "$plan")"
-  tried="$(jq -r '.reviewers[].provider' "$plan" 2>/dev/null | paste -sd' ' -)"
-  for p in $(reviewers_spare_list "$plan" "$tried" "$contributors"); do
-    log "  planned reviewer(s) all failed — trying spare $(reviewer_label "$p")"
-    reviewers_plan_append "$plan" "$p" ""
-    tried="${tried:+$tried }$p"
-    reviewer_dir="$work/repo-$p"
-    if ! reviewer_checkout "$dir" "$reviewer_dir"; then
-      jq -n --arg p "$p" \
-        '{provider:$p,ok:false,kind:"checkout",error:"could not stage a working copy"}' \
-        > "$work/meta-$p.json"
-      continue
-    fi
-    if reviewer_run_one "$p" "" "$prompt" "$reviewer_dir" "$work"; then
-      ok=1
-      break
-    fi
-  done
-
+  [ "$ok" -gt 0 ] && [ "$failed" -gt 0 ] \
+    && log "  $failed reviewer(s) failed; continuing with the $ok that finished"
   [ "$ok" -gt 0 ]
 }
 
@@ -294,7 +179,7 @@ reviewers_merge() {
     jq --slurpfile r "$norm" --slurpfile m "$meta" --slurpfile pl "$plan" --arg p "$p" '
       .summary += (if .summary == "" then "" else "\n\n" end)
         + "#### " + ($p | ascii_upcase)
-        + (if $pl[0].independent == false then " — review" else " — independent review" end)
+        + (if any($pl[0].contributors[]?; .provider == $p) then " — review" else " — independent review" end)
         + "\n\n" + ($r[0].summary // "")
       | .findings += [ $r[0].findings[]? + {reviewer:$p, reviewerModel:($m[0].model // $p)} ]
       | .intent_notes += [($r[0].intent_note // empty) + {reviewer:$p}]
@@ -305,6 +190,14 @@ reviewers_merge() {
   done
 
   [ "$ok_any" = true ] || { log "  no reviewer produced a usable review"; return 1; }
+  jq --arg only "${SIFT_ONLY_REVIEWER:-}" '
+    [.reviewers[] | select(.ok) | .provider] as $ran
+    | [.contributors[]? | select(.provider as $p | $ran | index($p)) | .label] as $own
+    | .alone = ($only == "" and ($ran | length) < 2)
+    | .note = ([.note // "",
+        if $own == [] then "" else ($own | join(" and ")) + " helped write this PR and reviewed it in a new session." end,
+        if .alone then "Only one reviewer answered and two are needed, so this review is not finished." else "" end]
+      | map(select(. != "")) | join(" "))' "$final" > "$final.next" && mv "$final.next" "$final" || return 1
 
   jq '
     def rank: {P0:0,P1:1,P2:2}[.] // 9;

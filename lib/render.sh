@@ -6,6 +6,7 @@ sift_badge() {
 
 sift_footer() {
   local login="$1" extra="${2:-}"
+  [ -n "$login" ] || { printf '<sub>local review by **%s**: nothing was posted.</sub>' "$SIFT_SHORT"; return; }
   printf '<sub>posted automatically by **%s** running on @%s'"'"'s machine — this is **not** a human review from @%s. advisory only: it neither approves nor blocks. re-runs on every push.%s</sub>' \
     "$SIFT_SHORT" "$login" "$login" "${extra:+ $extra}"
 }
@@ -58,7 +59,7 @@ render_inline_body() {
     printf '\n```suggestion\n%s\n```\n' "$sug"
   fi
   if [ "$(printf '%s' "${agents:-[]}" | jq 'length' 2>/dev/null)" -gt 0 ] 2>/dev/null; then
-    printf '\n<sub>%s · independently reported by %s</sub>' "$SIFT_SHORT" \
+    printf '\n<sub>%s · reported by %s</sub>' "$SIFT_SHORT" \
       "$(printf '%s' "$agents" | jq -r 'map("`" + .provider + "/" + .model + "`") | join(" + ")')"
   else
     printf '\n<sub>%s · `%s/%s`</sub>' "$SIFT_SHORT" "$provider" "$model"
@@ -102,33 +103,21 @@ render_review_body() {
      + (if $firstCode == null then {} else {firstCode:$firstCode} end)
      + (if $idea == "" then {} else {idea:$idea} end)')"
   printf '\n%s\n\n' "$(sift_badge "$SIFT_TAGLINE")"
-  printf '### %s\n\n' "$(sift_verdict_line "${blockers:-0}" "${total:-0}" "$event" "$(render_what "$norm")")"
+  printf '### %s\n\n' "$(sift_verdict_line "${blockers:-0}" "${total:-0}" "$event" "$(render_what "$norm")" "$(jq -r '.alone // false' "$plan" 2>/dev/null)")"
 
   if [ -n "$plan" ] && jq -e '.reviewers | length > 0' "$plan" >/dev/null 2>&1; then
-    local who sat checked note independent p m
+    local who checked note p m
     who="$(jq -r '.reviewers[] | select((has("ok") | not) or .ok) | [.provider, (.model // .provider | gsub("[[:cntrl:]]"; ""))] | join("\u001f")' "$plan" \
       | while IFS=$'\037' read -r p m; do printf '%s ' "$(sift_reviewer_img "$p" "$m")"; done)"
-    sat="$(jq -r '[.reviewers[] | select((has("ok") | not) or .ok) | .provider] as $ran
-           | [(.contributors // [])[] | select(.provider as $p | $ran | index($p) | not) | .label]
-           | if length == 0 then "" else "written with " + join(" and ") + ", so "
-               + (if length > 1 then "they" else "it" end) + " did not review" end' "$plan")"
     checked=""
     if [ "${total:-0}" -gt 0 ] || { [ -s "$dropped" ] && [ "$(jq 'length' "$dropped")" -gt 0 ]; }; then
       checked="**Checked by** $(sift_reviewer_img claude "$(cfg_get '.verifier.model' "$SIFT_VERIFIER_DEFAULT_MODEL")")"
     fi
     note="$(jq -r '.note // ""' "$plan" | tr -d '\000-\037')"
-    independent="$(jq -r 'if has("independent") then .independent else true end' "$plan")"
     printf '> **Reviewers:** %s' "$who"
-    if [ -n "$checked" ] && [ -n "$sat" ]; then printf '<br>\n> %s · %s' "$checked" "$sat"
-    elif [ -n "$checked" ]; then printf '<br>\n> %s' "$checked"
-    elif [ -n "$sat" ]; then printf '<br>\n> W%s' "${sat#w}"
-    fi
+    [ -n "$checked" ] && printf '<br>\n> %s' "$checked"
     printf '\n'
-    if [ "$independent" = false ]; then
-      printf '>\n> **Not an independent review.** %s\n' "$note"
-    elif [ -n "$note" ]; then
-      printf '>\n> **Note:** %s\n' "$note"
-    fi
+    [ -n "$note" ] && printf '>\n> **Note:** %s\n' "$note"
     printf '\n'
   fi
 
@@ -151,17 +140,18 @@ render_review_body() {
       "$(render_lint_note "$norm" | head -1)" "$(render_lint_note "$norm" | tail -n +3)"
   fi
 
-  local sev path line side kbadge ptitle ptag anchor kimgs ktags; kimgs="$(sift_kind_imgs)"; ktags="$(sift_kind_tags)"
-  if [ -n "$slug" ] && jq -e '(.inline // []) | length > 0' "$split" >/dev/null 2>&1; then
+  local sev path line side at kbadge ptitle ptag anchor kimgs ktags; kimgs="$(sift_kind_imgs)"; ktags="$(sift_kind_tags)"
+  if jq -e '(.inline // []) | length > 0' "$split" >/dev/null 2>&1; then
     printf '**Findings**\n\n'
     jq -r --argjson kimgs "$kimgs" --argjson ktags "$ktags" '(.inline // []) | sort_by([.severity, .path, .line])[]
       | [.severity, .path, .line, (.side // "RIGHT"), ($kimgs[.kind // "bug"] // ""), ($ktags[.kind // "bug"] // ""),
-         (.title | gsub("[\n\r]+"; " ") | gsub("\\[|\\]"; ""))]
+         (.title | gsub("[\n\r]+"; " ") | gsub("\\[|\\]"; "")), (.path // "repo") + (if .line then ":\(.line)" else "" end)]
       | map(tostring) | join("\u001f")' "$split" |
-    while IFS=$'\037' read -r sev path line side kbadge ptag ptitle; do
+    while IFS=$'\037' read -r sev path line side kbadge ptag ptitle at; do
       anchor="#diff-$(sift_sha256 "$path")$([ "$side" = LEFT ] && echo L || echo R)$line"
-      printf -- '- %s%s [%s](https://github.com/%s/pull/%s/files%s)%s · `%s:%s`\n' \
-        "$(sift_priority_img "$sev")" "${kbadge:+ $kbadge}" "$ptitle" "$slug" "$pr" "$anchor" "${ptag:+ · $ptag}" "$path" "$line"
+      [ -z "$slug" ] || ptitle="[$ptitle](https://github.com/$slug/pull/$pr/files$anchor)"
+      printf -- '- %s%s %s%s · `%s`\n' \
+        "$(sift_priority_img "$sev")" "${kbadge:+ $kbadge}" "$ptitle" "${ptag:+ · $ptag}" "$at"
     done
     printf '\n'
   fi
