@@ -37,9 +37,9 @@ usage() {
 $SIFT_EMOJI $SIFT_NAME v$SIFT_VERSION — $SIFT_TAGLINE
 
 Reviews a PR in passes until a pass finds nothing new. Each pass runs every
-installed reviewer (claude, codex, cursor, opencode, agy) in parallel, skipping the
-one that wrote the PR (Claude still joins when fewer than two others finish), and
-posts one comment review. It never approves or blocks.
+installed reviewer (claude, codex, cursor, opencode, agy) in parallel, and
+posts one comment review. At least two must answer, or the sweep stops as not
+finished. It never approves or blocks.
 
   sift https://github.com/O/R/pull/N       review that PR until it is clean
           [--plan]                           dry run: post nothing

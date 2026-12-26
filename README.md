@@ -9,7 +9,7 @@ An AI code reviewer for GitHub pull requests that runs on the AI subscriptions y
 ## How it works
 
 1. **It learns your project.** What it is for, and the rules you wrote down.
-2. **Several AIs read the change at once.** The one that wrote the code sits out. If that leaves fewer than two, a new Claude that has not seen the work being written joins in, and the review says so.
+2. **Several AIs read the change at once.** Each starts fresh, without having seen the code being written. If one of them helped write it, the review says so. At least two have to answer, or the review doesn't count as finished.
 3. **A second look at every finding.** Another model checks each one against the code. What it can disprove is dropped, and what it can't settle says so.
 4. **You get one review**, with short comments on the exact lines and a ready-made fix when there is a simple one.
 5. **It goes again**, until a round finds nothing new (five rounds at most).
