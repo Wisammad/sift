@@ -11,6 +11,8 @@ Review the diff for real problems, in this order of importance:
    data loss, anything that breaks at runtime. For everything the change creates, holds or
    starts (a temporary file, a lock, a job, saved progress), follow what happens when the next
    step fails: what is left behind, and who cleans it up or tries again.
+   For every value the changed code reads, try it missing, empty, zero, malformed and of
+   another type: find where it comes from, whether it can arrive like that, and what happens then.
 2. **Violations of this repository's required standards** — the repo's own rules are
    included below. Treat them as required, not advisory. Open the rule files and guides that
    cover each changed path too, and check the added lines against every rule in them.
