@@ -39,6 +39,7 @@ sift_hover() {
     P2) echo "Minor: worth a look" ;;
     rule) echo "Breaks a rule this repo wrote down" ;;
     question) echo "Needs an answer from the author" ;;
+    security) echo "Security: someone could get in, see or change what they should not" ;;
     cost) echo "Money: a wrong or missing cost, unapproved spending, or wasted compute, calls or logs" ;;
     yap) echo "Too much yap: a comment the code does not need" ;;
     test) echo "A test that proves nothing, or whose result can change between runs" ;;
@@ -74,13 +75,13 @@ sift_kind_badge() {
 
 sift_kind_tag() {
   case "$1" in
-    rule) echo "rules forbid" ;; question) echo "question" ;; cost) echo "cost" ;; yap) echo "too much yap" ;;
+    security) echo "security" ;; rule) echo "rules forbid" ;; question) echo "question" ;; cost) echo "cost" ;; yap) echo "too much yap" ;;
     cant-fail) echo "test can't fail" ;; flaky) echo "flaky test" ;; stale-doc) echo "stale doc" ;;
     idea) echo "against the core idea" ;; reuse) echo "less code" ;;
   esac
 }
 
-SIFT_KINDS="cost rule question yap cant-fail flaky stale-doc idea reuse"
+SIFT_KINDS="security cost rule question yap cant-fail flaky stale-doc idea reuse"
 
 sift_kind_imgs() {
   local k

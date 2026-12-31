@@ -2378,7 +2378,7 @@ test_each_extra_kind_renders_its_badge_and_tag() {
   . "$ROOT/lib/render.sh"
   local k kind svg tag body f line
   f='{"id":"aa","severity":"P2","title":"T","body":"Why."}'
-  for k in "cost|cost|cost" "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|less code"; do
+  for k in "security|security|security" "cost|cost|cost" "yap|yap|too much yap" "cant-fail|test|test can't fail" "flaky|test|flaky test" "stale-doc|stale-doc|stale doc" "idea|idea-against|against the core idea" "reuse|reuse|less code"; do
     IFS='|' read -r kind svg tag <<<"$k"
     body="$(render_inline_body "$(printf '%s' "$f" | jq -c --arg k "$kind" '.kind = $k')" codex m 7 abc)"
     line="$(printf '%s\n' "$body" | sed -n 2p)"
@@ -2506,7 +2506,7 @@ test_a_lens_switched_off_is_absent_from_the_prompt() (
   . "$ROOT/lib/prompt.sh"
   : > "$w/ticket.txt"; echo '{"number":1,"title":"t","body":"","base":"main","author":""}' > "$w/pr.json"; echo d > "$w/diff.txt"
   prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/on.txt"
-  grep -qF 'Check: flaky test' "$w/on.txt" && grep -qF 'Check: half fix' "$w/on.txt" && grep -qF 'Check: wasted money' "$w/on.txt" && grep -qF '`idea_note`' "$w/on.txt" || { echo "a lens is missing by default"; return 1; }
+  grep -qF 'Check: flaky test' "$w/on.txt" && grep -qF 'Check: security' "$w/on.txt" && grep -qF 'Check: half fix' "$w/on.txt" && grep -qF 'Check: wasted money' "$w/on.txt" && grep -qF '`idea_note`' "$w/on.txt" || { echo "a lens is missing by default"; return 1; }
   cfg_set '.lenses["flaky"].enabled = false | .lenses.idea.enabled = false'
   prompt_build "$gpr" acme/repo "$w/pr.json" "$w/diff.txt" "$w/ticket.txt" "$w/ticket.txt" "$w/off.txt"
   grep -qF 'Check: flaky test' "$w/off.txt" && { echo "flaky is still asked for"; return 1; }
@@ -2533,7 +2533,7 @@ test_stale_doc_list_has_covering_docs_the_pr_did_not_edit() {
 test_validate_accepts_the_extra_kinds_and_rejects_an_unknown_one() {
   setup
   local k
-  for k in bug cost rule question yap cant-fail flaky stale-doc idea reuse; do
+  for k in bug security cost rule question yap cant-fail flaky stale-doc idea reuse; do
     jq -n --arg k "$k" '{summary:"s",findings:[{severity:"P2",kind:$k,title:"t",body:"b"}]}' \
       | jq -e -f "$SHARE_DIR/jq/validate.jq" >/dev/null 2>&1 || { echo "$k rejected"; return 1; }
   done

@@ -3,7 +3,7 @@
 PROMPT_MAX_RULES_BYTES=24000
 PROMPT_MAX_GUIDE_BYTES=20000
 
-PROMPT_LENSES="yap cant-fail flaky stale-doc idea reuse half-fix cost lint-rule"
+PROMPT_LENSES="security yap cant-fail flaky stale-doc idea reuse half-fix cost lint-rule"
 
 prompt_discover() {
   local dir="$1" slug="$2" p

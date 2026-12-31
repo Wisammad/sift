@@ -39,6 +39,7 @@ Bugs first. Then the things that slip in when AI writes the code:
 | | |
 |---|---|
 | <img src="share/ui/badges/reuse.svg" width="28" alt="Less code"> | **Less code.** It repeats something you already have, nothing uses it, or nobody asked for it. Also speaks up when a pull request keeps growing during review. |
+| <img src="share/ui/badges/security.svg" width="28" alt="Security"> | **Security.** Ways someone could get in, or see or change what they should not. |
 | <img src="share/ui/badges/cost.svg" width="28" alt="Cost"> | **Money.** A wrong cost, spending nobody approved, or wasted computing, calls and logs. |
 | <img src="share/ui/badges/yap.svg" width="28" alt="Too much yap"> | **Too much yap.** Comments the code does not need. |
 | <img src="share/ui/badges/test.svg" width="28" alt="Test"> | **Tests that don't help.** They can never fail, or fail at random. |

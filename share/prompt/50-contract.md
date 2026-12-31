@@ -15,7 +15,7 @@ fence around it.
       "start_line": 40,
       "side": "RIGHT",
       "severity": "P0" | "P1" | "P2",
-      "kind": "bug" | "cost" | "rule" | "question" | "yap" | "cant-fail" | "flaky" | "stale-doc" | "idea" | "reuse",
+      "kind": "bug" | "security" | "cost" | "rule" | "question" | "yap" | "cant-fail" | "flaky" | "stale-doc" | "idea" | "reuse",
       "title": "what goes wrong, at most 8 words",
       "body": "the trigger, then the fix; at most about 70 words. markdown.",
       "suggestion": "optional replacement code for exactly those lines"
@@ -46,6 +46,7 @@ in the diff below:
 | value | use for |
 |---|---|
 | `bug` | something fails at runtime or gives a wrong result |
+| `security` | instead of `bug`, when an attacker can use it (extra check, if listed above) |
 | `cost` | instead of `bug`, when the problem is money: a price, cost or amount that is missing, wrong or shown as zero, money spent that nobody approved, or compute, reads, calls or logs that cost more than the job needs (extra check, if listed above) |
 | `rule` | breaks a required repo standard listed above |
 | `question` | genuinely needs the author's answer |
